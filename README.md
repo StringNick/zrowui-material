@@ -19,14 +19,13 @@
 You need Blood 0.0.25 in `PATH`. In the `app` folder of a project made with `zrowui new`:
 
 ```sh
-blood pkg add github:StringNick/zrowui-material@v0.1.1 --name zrowui_material --path pkg/material --caps Clock,Env,Fs,Random,Scheduler,Stdio --allow-ffi
+blood pkg add github:StringNick/zrowui-material@latest --name zrowui_material --path pkg/material --caps Clock,Env,Fs,Random,Scheduler,Stdio --allow-ffi
 blood pkg lock
 ```
 
-It is built and tested against zrowui **v0.2.4**. Use the same version of `zrowui_ui` in your app.
+`latest` is the newest release, built with the newest zrowui. `package.lock` keeps your commit until you run `blood pkg update`.
 
-> [!NOTE]
-> This repository and zrowui are private for now. The commands work if you have access to both: sign in with the GitHub CLI and run `gh auth setup-git` once.
+Blood wants one name for one package, so your app has to say `latest` for `zrowui_ui` too. If it names a version, take the pair that belongs together: `zrowui-material@v0.1.1` goes with `zrowui@v0.2.4`. An app made with `zrowui new` 0.2.4 names its version.
 
 ## A whole app
 
@@ -144,7 +143,7 @@ target/material_gallery --look --shots shots --dark --phone
 ```sh
 blood test pkg/material pkg/material_gallery_views
 python3 tools/gen_api.py              # after a change of a public type or function: the API the gallery shows
-python3 tools/engine_version.py v0.2.4  # another version of zrowui in all manifests, then `blood pkg lock`
+python3 tools/engine_version.py latest  # another version of zrowui in all manifests, then `blood pkg lock`
 tools/readme_media.sh                 # the pictures of this page
 ```
 
