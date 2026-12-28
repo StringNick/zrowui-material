@@ -1,0 +1,359 @@
+namespace zrowui_material_gallery_views
+
+// Two demos: TextFields and SearchBar.
+
+pub struct FieldsDemosState {
+    pub trip_name: str
+    pub trip_name_st: zrowui_material.TextFieldState
+    pub trip_city: str
+    pub trip_city_st: zrowui_material.TextFieldState
+    pub trip_budget: str
+    pub trip_budget_st: zrowui_material.TextFieldState
+    pub trip_currency: str
+    pub trip_currency_st: zrowui_material.TextFieldState
+    pub search_st: zrowui_material.SearchBarState
+    pub search_local: bool
+    pub search_status: str
+}
+
+pub fn FieldsDemosState.init() -> FieldsDemosState {
+    FieldsDemosState {
+        trip_name: "Lake District",
+        trip_name_st: zrowui_material.TextFieldState.new(),
+        trip_city: "",
+        trip_city_st: zrowui_material.TextFieldState.new(),
+        trip_budget: "120",
+        trip_budget_st: zrowui_material.TextFieldState.new(),
+        trip_currency: "British pound",
+        trip_currency_st: zrowui_material.TextFieldState.new(),
+        search_st: zrowui_material.SearchBarState.new(""),
+        search_local: false,
+        search_status: "",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FieldsDemosMsg {
+    Noop,
+    NameChange,
+    NameFocus,
+    NameBlur,
+    NameClear,
+    CityChange,
+    CityFocus,
+    CityBlur,
+    CityClear,
+    BudgetChange,
+    BudgetFocus,
+    BudgetBlur,
+    CurrencyFocus,
+    CurrencyBlur,
+    CurrencyEndIcon,
+    CurrencySelect(u64),
+    CurrencyDismiss,
+    SearchChange,
+    SearchSubmit,
+    SearchOpen,
+    SearchClose,
+    SearchSelect(u64),
+    SearchKeyDown,
+    SearchScopeSelect(u64),
+}
+
+fn fld_currency_select_msg(idx: u64) -> FieldsDemosMsg { .CurrencySelect(idx) }
+fn fld_search_select_msg(idx: u64) -> FieldsDemosMsg { .SearchSelect(idx) }
+fn fld_search_scope_msg(idx: u64) -> FieldsDemosMsg { .SearchScopeSelect(idx) }
+
+fn fld_currencies() -> Vec<str> {
+    ["British pound", "Euro", "US dollar"]
+}
+
+fn fld_currency_symbol(currency: str) -> str {
+    if currency == "British pound" { "£" }
+    else if currency == "Euro" { "€" }
+    else if currency == "US dollar" { "$" }
+    else { "" }
+}
+
+fn fld_utf8_len(s: str) -> u32 {
+    let count = 0u32
+    for i in 0u64..s.len() {
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            count += 1u32
+        }
+    }
+    count
+}
+
+fn fld_budget_error(value: str) -> str {
+    let trimmed = value.trim()
+    if trimmed.is_empty() { return "" }
+    let parsed: Option<f64> = try std.num.parse_f64(trimmed)
+    match parsed {
+        .Some(n) => if n > 0.0f64 { "" } else { "Enter an amount above zero" },
+        .None => "Enter an amount above zero",
+    }
+}
+
+fn fld_search_suggestions(local: bool) -> Vec<zrowui_material.SearchSuggestion> {
+    let items: Vec<zrowui_material.SearchSuggestion> = [
+        zrowui_material.SearchSuggestion.new("bath", "Bath").with_subtitle("United Kingdom").with_icon(.MapPin),
+        zrowui_material.SearchSuggestion.new("lakes", "Lake District").with_subtitle("United Kingdom").with_icon(.MapPin),
+        zrowui_material.SearchSuggestion.new("london", "London").with_subtitle("United Kingdom").with_icon(.MapPin),
+    ]
+    if !local {
+        items.push(zrowui_material.SearchSuggestion.new("lyon", "Lyon").with_subtitle("France").with_icon(.Globe))
+        items.push(zrowui_material.SearchSuggestion.new("oslo", "Oslo").with_subtitle("Norway").with_icon(.Globe))
+    }
+    items
+}
+
+fn fld_scope_items() -> Vec<zrowui_material.SegmentItem> {
+    [
+        zrowui_material.SegmentItem.new("world", "Worldwide").with_icon(.Globe),
+        zrowui_material.SegmentItem.new("uk", "UK only").with_icon(.MapPin),
+    ]
+}
+
+fn fld_currency_props(st: FieldsDemosState) -> zrowui_material.TextFieldProps {
+    zrowui_material.TextFieldProps.new("trip-currency", "Currency", st.trip_currency)
+        .with_variant(.Filled)
+        .with_read_only(true)
+        .with_dropdown_items(fld_currencies())
+}
+
+pub fn update_fields_demos(
+    mut st: FieldsDemosState,
+    move msg: FieldsDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .NameChange => {
+            st.trip_name = ev.value.clone()
+            true
+        },
+        .NameFocus => {
+            st.trip_name_st.focused = true
+            true
+        },
+        .NameBlur => {
+            st.trip_name_st.focused = false
+            true
+        },
+        .NameClear => {
+            st.trip_name = ""
+            true
+        },
+        .CityChange => {
+            st.trip_city = ev.value.clone()
+            true
+        },
+        .CityFocus => {
+            st.trip_city_st.focused = true
+            true
+        },
+        .CityBlur => {
+            st.trip_city_st.focused = false
+            true
+        },
+        .CityClear => {
+            st.trip_city = ""
+            true
+        },
+        .BudgetChange => {
+            st.trip_budget = ev.value.clone()
+            true
+        },
+        .BudgetFocus => {
+            st.trip_budget_st.focused = true
+            true
+        },
+        .BudgetBlur => {
+            st.trip_budget_st.focused = false
+            true
+        },
+        .CurrencyFocus => {
+            st.trip_currency_st.focused = true
+            true
+        },
+        .CurrencyBlur => {
+            st.trip_currency_st.focused = false
+            true
+        },
+        .CurrencyEndIcon => {
+            let props = fld_currency_props(st)
+            let _ = st.trip_currency_st.perform_end_icon_click(props)
+            true
+        },
+        .CurrencySelect(idx) => {
+            let items = fld_currencies()
+            if idx < items.len() {
+                st.trip_currency = items[idx].clone()
+            }
+            st.trip_currency_st.dismiss_dropdown()
+            true
+        },
+        .CurrencyDismiss => {
+            st.trip_currency_st.dismiss_dropdown()
+            true
+        },
+        .SearchChange => {
+            st.search_st.set_text(ev.value)
+            if !st.search_st.expanded {
+                st.search_st.show()
+            }
+            true
+        },
+        .SearchSubmit => {
+            let items = fld_search_suggestions(st.search_local)
+            let matches = zrowui_material.filter_search_suggestions(items.clone(), st.search_st.query)
+            if st.search_st.highlighted_idx is .Some(h) {
+                if h < matches.len() {
+                    let chosen = items[matches[h]].label.clone()
+                    st.search_st.set_text(chosen)
+                    st.search_status = "$chosen it is."
+                    st.search_st.hide()
+                    return true
+                }
+            }
+            let q = st.search_st.query.trim()
+            st.search_status = if q.is_empty() { "All places." } else { "Results for $q." }
+            st.search_st.hide()
+            true
+        },
+        .SearchOpen => {
+            st.search_st.show()
+            true
+        },
+        .SearchClose => {
+            // Preserve the current query on Escape / Back / outside dismiss.
+            st.search_st.hide()
+            true
+        },
+        .SearchSelect(idx) => {
+            let items = fld_search_suggestions(st.search_local)
+            if idx < items.len() {
+                let chosen = items[idx].label.clone()
+                st.search_st.set_text(chosen)
+                st.search_status = "$chosen it is."
+                st.search_st.hide()
+            }
+            true
+        },
+        .SearchKeyDown => {
+            let items = fld_search_suggestions(st.search_local)
+            let matches = zrowui_material.filter_search_suggestions(items.clone(), st.search_st.query)
+            if ev.key == "ArrowDown" {
+                st.search_st.show()
+                let _ = st.search_st.move_highlight(1i32, matches.len())
+                return true
+            }
+            if ev.key == "ArrowUp" {
+                st.search_st.show()
+                let _ = st.search_st.move_highlight(-1i32, matches.len())
+                return true
+            }
+            if ev.key == "Tab" && st.search_st.expanded {
+                let delta = if ev.shift { -1i32 } else { 1i32 }
+                let _ = st.search_st.move_highlight(delta, matches.len())
+                return true
+            }
+            if ev.key == "Enter" && st.search_st.expanded {
+                if st.search_st.highlighted_idx is .Some(h) {
+                    if h < matches.len() {
+                        let chosen = items[matches[h]].label.clone()
+                        st.search_st.set_text(chosen)
+                        st.search_status = "$chosen it is."
+                        st.search_st.hide()
+                        return true
+                    }
+                }
+            }
+            if ev.key == "Escape" && st.search_st.expanded {
+                st.search_st.hide()
+                return true
+            }
+            false
+        },
+        .SearchScopeSelect(idx) => {
+            st.search_local = idx == 1u64
+            st.search_st.highlighted_idx = .None
+            st.search_status = ""
+            true
+        },
+    }
+}
+
+fn view_text_fields_demo(th: zrowui_material.MaterialTheme, st: FieldsDemosState) -> zrowui_ui.View<FieldsDemosMsg> {
+    let on_stage = th.with_surface(th.colors.surface_container_low)
+    let name_p = zrowui_material.TextFieldProps.new("trip-name", "Trip name", st.trip_name)
+        .with_variant(.Outlined)
+        .with_placeholder("Weekend in Bath")
+        .with_end_icon_mode(.ClearText)
+        .with_counter(true, 24u32)
+        .with_supporting_text("Shown to the people you invite")
+        .with_error_text(if fld_utf8_len(st.trip_name) > 24u32 { "Use 24 characters or fewer" } else { "" })
+    let city_p = zrowui_material.TextFieldProps.new("trip-city", "Leaving from", st.trip_city)
+        .with_variant(.Filled)
+        .with_placeholder("City or station")
+        .with_start_icon(.Plane)
+        .with_end_icon_mode(.ClearText)
+    let budget_p = zrowui_material.TextFieldProps.new("trip-budget", "Money for a day", st.trip_budget)
+        .with_variant(.Outlined)
+        .with_placeholder("0")
+        .with_prefix(fld_currency_symbol(st.trip_currency))
+        .with_suffix("each")
+        .with_error_text(fld_budget_error(st.trip_budget))
+    demo_frame<FieldsDemosMsg>(
+        th,
+        "demo-text-fields",
+        [
+            zrowui_ui.col<FieldsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(440.0f32).gap(20.0f32), [
+                zrowui_material.text_field<FieldsDemosMsg>(on_stage, name_p, st.trip_name_st, .NameChange, .NameBlur, .NameFocus, .NameBlur, .NameClear, .None, .None),
+                zrowui_material.text_field<FieldsDemosMsg>(on_stage, city_p, st.trip_city_st, .CityChange, .CityBlur, .CityFocus, .CityBlur, .CityClear, .None, .None),
+                zrowui_material.text_field<FieldsDemosMsg>(on_stage, budget_p, st.trip_budget_st, .BudgetChange, .BudgetBlur, .BudgetFocus, .BudgetBlur, .Noop, .None, .None),
+                zrowui_material.text_field<FieldsDemosMsg>(
+                    on_stage, fld_currency_props(st), st.trip_currency_st, .Noop, .CurrencyBlur, .CurrencyFocus, .CurrencyBlur, .CurrencyEndIcon,
+                    .Some(fld_currency_select_msg), .Some(.CurrencyDismiss),
+                ),
+            ]).with_key("fields-col"),
+        ],
+        [],
+    )
+}
+
+fn view_search_bar_demo(th: zrowui_material.MaterialTheme, st: FieldsDemosState) -> zrowui_ui.View<FieldsDemosMsg> {
+    let sb_p = zrowui_material.SearchBarProps.new("places", if st.search_local { "Search places in the UK" } else { "Search places" }, st.search_st.query)
+        .with_trailing_icon(if st.search_local { .MapPin } else { .Globe })
+        .with_suggestions(fld_search_suggestions(st.search_local))
+    demo_frame<FieldsDemosMsg>(
+        th,
+        "demo-search-bar",
+        [
+            zrowui_ui.col<FieldsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(480.0f32).min_height(320.0f32).gap(16.0f32), [
+                zrowui_material.search_bar<FieldsDemosMsg>(
+                    th, sb_p, st.search_st, .SearchChange, .SearchSubmit, .SearchOpen, .SearchClose, .Some(fld_search_select_msg), .SearchKeyDown,
+                ),
+                demo_caption<FieldsDemosMsg>(th, "search-status", if st.search_status.is_empty() { "Type \"lo\" to see what it finds." } else { st.search_status.clone() }),
+            ]).with_key("search-col"),
+        ],
+        [
+            demo_choice<FieldsDemosMsg>(
+                th, "search-scope", "Where", fld_scope_items(), if st.search_local { "uk" } else { "world" }, fld_search_scope_msg,
+            ),
+        ],
+    )
+}
+
+pub fn view_demo_fields(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: FieldsDemosState,
+) -> zrowui_ui.View<FieldsDemosMsg> {
+    match demo {
+        .TextFields => view_text_fields_demo(th, st),
+        .SearchBar => view_search_bar_demo(th, st),
+        _ => zrowui_material.m3_text<FieldsDemosMsg>(th, "Select a text fields demo", .BodyMedium, th.colors.on_surface_variant),
+    }
+}

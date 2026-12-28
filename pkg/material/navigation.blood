@@ -1,0 +1,1903 @@
+namespace zrowui_material
+
+// Material 3 Navigation suite: NavBadge, NavDestination, Tabs (Primary/Secondary, Fixed/Scrollable/Auto,
+// Linear/Elastic/Fade indicator with layout_id glide, edge fade, keep_in_view, roving horizontal arrows),
+// NavigationBar (active pill glide, label visibility modes, horizontal translation), NavigationRail
+// (80dp <-> 220dp animated expand, FAB slot, scrollable destinations, submenu dividers),
+// AdaptiveNavigation (room-based .below/.between/.from rules with zero width branching), and AppBar
+// (Small/CenterAligned/Medium/Large, scroll-under elevation surface shift, overflow action support).
+
+// --- Shared Navigation Models ---
+
+/// Badge attached to a navigation tab, bar item, rail item, or drawer row.
+@derive(Eq, Show)
+pub enum NavBadge {
+    None,
+    Dot,
+    Count(u32),
+    Label(str),
+}
+
+pub fn NavBadge.is_visible(b: NavBadge) -> bool {
+    !(b is .None)
+}
+
+pub fn NavBadge.description(b: NavBadge) -> str {
+    match b {
+        .None => "",
+        .Dot => "new notification",
+        .Count(n) => if n > 999u32 { "999+ notifications" } else { "$n notifications" },
+        .Label(s) => s.clone(),
+    }
+}
+
+pub fn NavBadge.text_label(b: NavBadge) -> str {
+    match b {
+        .None => "",
+        .Dot => "",
+        .Count(n) => if n > 999u32 { "999+" } else { "$n" },
+        .Label(s) => s.clone(),
+    }
+}
+
+/// Destination item shared by NavigationBar, NavigationRail, and AdaptiveNavigation.
+@derive(Eq, Show)
+pub struct NavDestination {
+    pub id: str
+    pub label: str
+    pub icon: IconId
+    pub badge: NavBadge
+    pub disabled: bool
+    pub submenu_group: str
+    pub content_description: str
+}
+
+pub fn NavDestination.new(id: str, label: str, icon: IconId) -> NavDestination {
+    NavDestination {
+        id: id.clone(),
+        label: label.clone(),
+        icon: icon,
+        badge: .None,
+        disabled: false,
+        submenu_group: "",
+        content_description: "",
+    }
+}
+
+pub fn NavDestination.with_badge(move d: NavDestination, move b: NavBadge) -> NavDestination {
+    d.badge = move b
+    d
+}
+
+pub fn NavDestination.with_disabled(move d: NavDestination, disabled: bool) -> NavDestination {
+    d.disabled = disabled
+    d
+}
+
+pub fn NavDestination.with_submenu_group(move d: NavDestination, group: str) -> NavDestination {
+    d.submenu_group = group.clone()
+    d
+}
+
+pub fn NavDestination.with_content_description(move d: NavDestination, desc: str) -> NavDestination {
+    d.content_description = desc.clone()
+    d
+}
+
+/// Controls how action items appear in AppBar, BottomAppBar, and OverflowLinearLayout.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ActionShowMode {
+    IfRoom,
+    Always,
+    Never,
+}
+
+fn nav_a11y_label(label: str, content_desc: str, badge: NavBadge) -> str {
+    let base = if !content_desc.is_empty() { content_desc.clone() } else { label.clone() }
+    let bd = badge.description()
+    if bd.is_empty() { base } else { "$base, $bd" }
+}
+
+/// Renders a Material 3 navigation badge anchored to the logical top-end corner of an icon or label.
+fn nav_badge_view<Msg>(
+    th: MaterialTheme,
+    badge: NavBadge,
+    test_id: str,
+    with_text_offset: bool,
+) -> zrowui_ui.View<Msg> {
+    let is_dot = badge is .Dot
+    let bg = th.colors.error
+    let fg = th.colors.on_error
+    let top_off = if with_text_offset { -2.0f32 } else { -3.0f32 }
+    if is_dot {
+        let sz = D_MTRL_BADGE_SIZE
+        let st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(top_off)
+            .size(sz, sz)
+            .border_radius(sz * 0.5f32)
+            .background_color(bg)
+            .pointer_events(.None)
+        if th.rtl {
+            st = st.left(-3.0f32)
+        } else {
+            st = st.right(-3.0f32)
+        }
+        return zrowui_ui.box_view<Msg>(st, [])
+            .with_key("$test_id-badge")
+            .with_test_id("$test_id-badge")
+            .with_transition(m3_spring_fast())
+            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.5f32))
+    }
+    let txt = badge.text_label()
+    let sz = D_MTRL_BADGE_WITH_TEXT_SIZE
+    let pad_x = if txt.len() > 1u64 { D_MTRL_BADGE_LONG_TEXT_HORIZONTAL_PADDING } else { 2.0f32 }
+    let st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .top(top_off - 3.0f32)
+        .min_width(sz)
+        .height(sz)
+        .padding_xy(pad_x, 0.0f32)
+        .border_radius(sz * 0.5f32)
+        .background_color(bg)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .pointer_events(.None)
+    if th.rtl {
+        st = st.left(-8.0f32)
+    } else {
+        st = st.right(-8.0f32)
+    }
+    let txt_st = type_role_style(th, .LabelSmall)
+        .font_size(D_MTRL_BADGE_TEXT_SIZE)
+        .line_height(12.0f32)
+        .color(fg)
+        .no_wrap()
+    zrowui_ui.box_view<Msg>(st, [
+        zrowui_ui.text<Msg>(txt, txt_st),
+    ])
+        .with_key("$test_id-badge")
+        .with_test_id("$test_id-badge")
+        .with_transition(m3_spring_fast())
+        .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.6f32))
+}
+
+/// Renders an icon box with an optional overlaid Material 3 badge.
+fn nav_icon_with_badge<Msg>(
+    th: MaterialTheme,
+    icon: IconId,
+    size: f32,
+    tint: zrowui_core_tree.Color,
+    badge: NavBadge,
+    test_id: str,
+    with_text_offset: bool,
+) -> zrowui_ui.View<Msg> {
+    let kids: Vec<zrowui_ui.View<Msg>> = [
+        material_icon<Msg>(icon, size, tint),
+    ]
+    if badge.is_visible() {
+        kids.push(nav_badge_view<Msg>(th, badge, test_id, with_text_offset))
+    }
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(size, size)
+            .flex_shrink(0.0f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .overflow(.Visible),
+        move kids,
+    ).with_key("$test_id-icon-wrap")
+}
+
+// --- Tabs ---
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabVariant {
+    Primary,
+    Secondary,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabMode {
+    Fixed,
+    Scrollable,
+    Auto,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabIndicatorMode {
+    Linear,
+    Elastic,
+    Fade,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabIndicatorGravity {
+    Bottom,
+    Center,
+    Top,
+    Stretch,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabGravity {
+    Fill,
+    Center,
+    Start,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TabLabelVisibility {
+    Labeled,
+    Unlabeled,
+}
+
+@derive(Eq, Show)
+pub struct TabItem {
+    pub id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub badge: NavBadge
+    pub disabled: bool
+    pub content_description: str
+    pub label_visibility: TabLabelVisibility
+}
+
+pub fn TabItem.new(id: str, label: str) -> TabItem {
+    TabItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .None,
+        badge: .None,
+        disabled: false,
+        content_description: "",
+        label_visibility: .Labeled,
+    }
+}
+
+pub fn TabItem.with_icon(move t: TabItem, icon: IconId) -> TabItem {
+    t.icon = .Some(icon)
+    t
+}
+
+pub fn TabItem.with_badge(move t: TabItem, move b: NavBadge) -> TabItem {
+    t.badge = move b
+    t
+}
+
+pub fn TabItem.with_disabled(move t: TabItem, disabled: bool) -> TabItem {
+    t.disabled = disabled
+    t
+}
+
+pub fn TabItem.with_label_visibility(move t: TabItem, vis: TabLabelVisibility) -> TabItem {
+    t.label_visibility = vis
+    t
+}
+
+fn tab_visible_label(item: TabItem) -> str {
+    if item.label_visibility == .Unlabeled { "" } else { item.label.clone() }
+}
+
+@derive(Eq, Show)
+pub struct TabsProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<TabItem>
+    pub variant: TabVariant
+    pub mode: TabMode
+    pub gravity: TabGravity
+    pub content_start: f32
+    pub min_width: f32
+    pub max_width: f32
+    pub padding_x: f32
+    pub padding_y: f32
+    pub indicator_gravity: TabIndicatorGravity
+    pub indicator_mode: TabIndicatorMode
+    pub indicator_height: Option<f32>
+    pub indicator_color: Option<zrowui_core_tree.Color>
+    pub indicator_full_width: Option<bool>
+    pub indicator_duration_ms: u16
+    pub inline_label: bool
+    pub unbounded_ripple: bool
+    pub text_color: Option<zrowui_core_tree.Color>
+    pub selected_text_color: Option<zrowui_core_tree.Color>
+    pub icon_tint: Option<zrowui_core_tree.Color>
+    pub ripple_color: Option<zrowui_core_tree.Color>
+}
+
+pub fn TabsProps.new(test_id: str, label: str, move items: Vec<TabItem>) -> TabsProps {
+    TabsProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        variant: .Primary,
+        mode: .Fixed,
+        gravity: .Fill,
+        content_start: 0.0f32,
+        min_width: 0.0f32,
+        max_width: D_DESIGN_TAB_MAX_WIDTH,
+        padding_x: D_M3_NAVIGATION_ITEM_ICON_PADDING,
+        padding_y: 0.0f32,
+        indicator_gravity: .Bottom,
+        indicator_mode: .Elastic,
+        indicator_height: .None,
+        indicator_color: .None,
+        indicator_full_width: .None,
+        indicator_duration_ms: D_M3_SYS_MOTION_DURATION_LONG2.to_u16(),
+        inline_label: false,
+        unbounded_ripple: false,
+        text_color: .None,
+        selected_text_color: .None,
+        icon_tint: .None,
+        ripple_color: .None,
+    }
+}
+
+/// Interpolated tab indicator bounds and opacity for pager scroll feedback.
+@derive(Copy, Eq, Show)
+pub struct TabIndicatorEdges {
+    pub left: f32
+    pub right: f32
+    pub opacity: f32
+}
+
+/// Computes `Linear`, `Elastic` (sin/cos leading/trailing split), or `Fade` indicator interpolation.
+pub fn interpolate_tab_indicator(
+    from_left: f32,
+    from_right: f32,
+    to_left: f32,
+    to_right: f32,
+    t: f32,
+    mode: TabIndicatorMode,
+) -> TabIndicatorEdges {
+    let ct = std.f32.clamp(t, 0.0f32, 1.0f32)
+    if ct <= 0.0f32 {
+        return TabIndicatorEdges { left: from_left, right: from_right, opacity: 1.0f32 }
+    }
+    if ct >= 1.0f32 {
+        return TabIndicatorEdges { left: to_left, right: to_right, opacity: 1.0f32 }
+    }
+    match mode {
+        .Fade => {
+            let op = if ct < 0.5f32 { 1.0f32 - ct * 2.0f32 } else { (ct - 0.5f32) * 2.0f32 }
+            if ct < 0.5f32 {
+                TabIndicatorEdges { left: from_left, right: from_right, opacity: op }
+            } else {
+                TabIndicatorEdges { left: to_left, right: to_right, opacity: op }
+            }
+        },
+        .Linear => TabIndicatorEdges {
+            left: from_left + (to_left - from_left) * ct,
+            right: from_right + (to_right - from_right) * ct,
+            opacity: 1.0f32,
+        },
+        .Elastic => {
+            let forward = to_left > from_left
+            let half_pi = std.f32.PI * 0.5f32
+            let slow = 1.0f32 - std.f32.cos(ct * half_pi)
+            let fast = std.f32.sin(ct * half_pi)
+            let left_f = if forward { slow } else { fast }
+            let right_f = if forward { fast } else { slow }
+            TabIndicatorEdges {
+                left: from_left + (to_left - from_left) * left_f,
+                right: from_right + (to_right - from_right) * right_f,
+                opacity: 1.0f32,
+            }
+        },
+    }
+}
+
+/// Interactive state for `tabs`, mirroring `TabLayoutRef` commands.
+pub struct TabsState {
+    pub selected_id: str
+    pub scroll_fraction: f32
+    pub preview_index: Option<u64>
+    pub badge_overrides: Map<str, NavBadge>
+}
+
+pub fn TabsState.new(selected_id: str) -> TabsState {
+    TabsState {
+        selected_id: selected_id.clone(),
+        scroll_fraction: 0.0f32,
+        preview_index: .None,
+        badge_overrides: Map.new(),
+    }
+}
+
+pub fn TabsState.new_tab(id: str, label: str, icon: Option<IconId>, move badge: NavBadge) -> TabItem {
+    TabItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: icon,
+        badge: move badge,
+        disabled: false,
+        content_description: "",
+        label_visibility: .Labeled,
+    }
+}
+
+pub fn TabsState.select_tab(mut st: TabsState, items: [TabItem], id: str) -> bool {
+    for i in 0u64..items.len() {
+        if items[i].id == id {
+            if items[i].disabled { return false }
+            st.selected_id = id.clone()
+            st.preview_index = .None
+            if items.len() > 1u64 {
+                st.scroll_fraction = i.to_f32() / (items.len() - 1u64).to_f32()
+            } else {
+                st.scroll_fraction = 0.0f32
+            }
+            return true
+        }
+    }
+    false
+}
+
+pub fn TabsState.get_selected_position(st: TabsState, items: [TabItem]) -> Option<u64> {
+    for i in 0u64..items.len() {
+        if items[i].id == st.selected_id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn TabsState.set_scroll_position(
+    mut st: TabsState,
+    items: [TabItem],
+    position: u64,
+    offset: f32,
+    update_preview: bool,
+) {
+    let n = items.len()
+    if n == 0u64 {
+        st.scroll_fraction = 0.0f32
+        st.preview_index = .None
+        return
+    }
+    let co = std.f32.clamp(offset, 0.0f32, 1.0f32)
+    let pos_clamped = if position < n { position } else { n - 1u64 }
+    let max_f = if n > 1u64 { (n - 1u64).to_f32() } else { 1.0f32 }
+    st.scroll_fraction = std.f32.clamp((pos_clamped.to_f32() + co) / max_f, 0.0f32, 1.0f32)
+    if update_preview {
+        let idx = std.f32.round(pos_clamped.to_f32() + co).to_u64()
+        let clamped_idx = if idx < n { idx } else { n - 1u64 }
+        st.preview_index = .Some(clamped_idx)
+    }
+}
+
+pub fn TabsState.set_badge(mut st: TabsState, id: str, move badge: NavBadge) {
+    st.badge_overrides.insert(id.clone(), move badge)
+}
+
+pub fn TabsState.remove_badge(mut st: TabsState, id: str) {
+    st.badge_overrides.insert(id.clone(), .None)
+}
+
+fn tabs_effective_badge(st: TabsState, item: TabItem) -> NavBadge {
+    match st.badge_overrides.lookup(item.id) {
+        .Some(b) => b,
+        .None => item.badge.clone(),
+    }
+}
+
+fn tabs_height(props: TabsProps) -> f32 {
+    if !props.inline_label {
+        for i in 0u64..props.items.len() {
+            if props.items[i].icon.is_some() && !props.items[i].label.is_empty() {
+                return D_TAB_LAYOUT_DEFAULT_HEIGHT_WITH_TEXT_ICON
+            }
+        }
+    }
+    D_TAB_LAYOUT_DEFAULT_HEIGHT
+}
+
+fn tab_indicator_transition(props: TabsProps) -> zrowui_engine.Transition {
+    let dur = if props.indicator_duration_ms > 0u16 { props.indicator_duration_ms } else { 1u16 }
+    match props.indicator_mode {
+        .Linear => zrowui_engine.Transition.linear(dur),
+        .Elastic => m3_emphasized_decel(dur),
+        .Fade => m3_standard(dur),
+    }
+}
+
+/// Renders Material 3 Primary or Secondary Tabs with gliding `layout_id` active indicator,
+/// `scroll_area_x` + `edge_fade` + `keep_in_view` scrolling, roving horizontal arrows, and badges.
+pub fn tabs<Msg>(
+    th: MaterialTheme,
+    props: TabsProps,
+    st: TabsState,
+    on_select: (str) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let secondary = props.variant == .Secondary
+    let scrolling = props.mode == .Scrollable || props.mode == .Auto
+    let bar_h = tabs_height(props)
+    let ind_h = props.indicator_height ?? (if secondary {
+        D_M3_COMP_SECONDARY_NAVIGATION_TAB_ACTIVE_INDICATOR_HEIGHT
+    } else {
+        D_M3_COMP_PRIMARY_NAVIGATION_TAB_ACTIVE_INDICATOR_HEIGHT
+    })
+    let ind_color = props.indicator_color ?? th.colors.primary
+    let full_w = props.indicator_full_width ?? secondary
+    let ind_trans = tab_indicator_transition(props)
+    let active_id = match st.preview_index {
+        .Some(pi) => if pi < props.items.len() { props.items[pi].id.clone() } else { st.selected_id.clone() },
+        .None => st.selected_id.clone(),
+    }
+    let min_w = if props.min_width > 0.0f32 {
+        props.min_width
+    } else if scrolling {
+        D_DESIGN_TAB_SCROLLABLE_MIN_WIDTH
+    } else {
+        0.0f32
+    }
+    let tab_views: Vec<zrowui_ui.View<Msg>> = Vec.with_capacity(props.items.len())
+    for i in 0u64..props.items.len() {
+        let item = props.items[i]
+        let selected = item.id == active_id
+        let disabled = item.disabled
+        let badge = tabs_effective_badge(st, item)
+        let lbl = tab_visible_label(item)
+        let ink = if disabled {
+            th.colors.on_surface
+        } else if !selected {
+            th.colors.on_surface_variant
+        } else if secondary {
+            th.colors.on_surface
+        } else {
+            th.colors.primary
+        }
+        let text_ink = if selected {
+            props.selected_text_color ?? props.text_color ?? ink
+        } else {
+            props.text_color ?? ink
+        }
+        let icon_ink = props.icon_tint ?? ink
+        let ripple_ink = props.ripple_color ?? ink
+        let group_name = "m3-tab-${props.test_id}-${item.id}"
+        let tab_tid = "${props.test_id}-${item.id}"
+        let state_rad = if props.unbounded_ripple { bar_h * 0.5f32 } else { 0.0f32 }
+        let kids: Vec<zrowui_ui.View<Msg>> = [
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .position(.Absolute)
+                    .inset(0.0f32)
+                    .pointer_events(.None),
+                [
+                    m3_state_layer<Msg>(
+                        group_name,
+                        ripple_ink,
+                        state_rad,
+                        disabled,
+                        true,
+                    ),
+                ],
+            ).with_key("$tab_tid-state-wrap"),
+        ]
+        let body_kids: Vec<zrowui_ui.View<Msg>> = []
+        if item.icon is .Some(ic) {
+            body_kids.push(nav_icon_with_badge<Msg>(
+                th,
+                ic,
+                D_M3_COMP_PRIMARY_NAVIGATION_TAB_WITH_ICON_ICON_SIZE,
+                icon_ink,
+                badge.clone(),
+                tab_tid,
+                false,
+            ))
+        }
+        if !lbl.is_empty() {
+            let lbl_st = type_role_style(th, .TitleSmall)
+                .color(text_ink)
+                .no_wrap()
+                .ellipsis()
+                .max_lines(1u32)
+            let txt_v = zrowui_ui.text<Msg>(lbl, lbl_st)
+                .tooltip_when_cut(zrowui_ui.AnchoredPlacement.above())
+            if item.icon.is_none() && badge.is_visible() {
+                let badge_wrap_st = zrowui_ui.Style.new().overflow(.Visible)
+                if th.rtl {
+                    badge_wrap_st = badge_wrap_st.padding_left(10.0f32)
+                } else {
+                    badge_wrap_st = badge_wrap_st.padding_right(10.0f32)
+                }
+                body_kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        badge_wrap_st,
+                        [
+                            move txt_v,
+                            nav_badge_view<Msg>(th, badge.clone(), tab_tid, true),
+                        ],
+                    ).with_key("$tab_tid-lbl-badge"),
+                )
+            } else {
+                body_kids.push(move txt_v)
+            }
+        }
+        let content_width_ind = !full_w && !secondary
+        let body_st = zrowui_ui.Style.new()
+            .align_items(.Center)
+            .justify_content(.Center)
+            .gap(D_TAB_LAYOUT_DEFAULT_GAP_TEXT_ICON)
+            .max_width_pct(100.0f32)
+        if content_width_ind {
+            body_st = body_st
+                .height_pct(100.0f32)
+                .min_width(24.0f32)
+                .padding_xy(0.0f32, props.padding_y)
+        }
+        body_st = if props.inline_label { th.row_style(body_st) } else { body_st.flex_col() }
+        let opt_cell_ind: Option<zrowui_ui.View<Msg>> = .None
+        if selected {
+            let ind_st = zrowui_ui.Style.new()
+                .position(.Absolute)
+                .background_color(ind_color)
+                .pointer_events(.None)
+            if full_w {
+                ind_st = ind_st.left(0.0f32).right(0.0f32)
+            } else if secondary {
+                ind_st = ind_st.left(4.0f32).right(4.0f32)
+            } else {
+                ind_st = ind_st.left(0.0f32).right(0.0f32)
+            }
+            match props.indicator_gravity {
+                .Bottom => { ind_st = ind_st.bottom(0.0f32).height(ind_h) },
+                .Top => { ind_st = ind_st.top(0.0f32).height(ind_h) },
+                .Center => {
+                    let top_p = std.f32.max(0.0f32, std.f32.floor((bar_h - ind_h) * 0.5f32))
+                    ind_st = ind_st.top(top_p).height(ind_h)
+                },
+                .Stretch => { ind_st = ind_st.top(0.0f32).bottom(0.0f32) },
+            }
+            if !secondary {
+                ind_st = ind_st.border_radius_each(ind_h, ind_h, 0.0f32, 0.0f32)
+            }
+            let ind_v = zrowui_ui.box_view<Msg>(ind_st, [])
+                .with_key("m3-tab-ind-${props.test_id}")
+                .with_test_id("${props.test_id}-indicator")
+            if props.indicator_mode == .Fade {
+                ind_v = ind_v
+                    .with_transition(ind_trans)
+                    .with_enter(zrowui_engine.EnterMotion.fade())
+                    .with_exit(zrowui_engine.ExitMotion.fade(ind_trans))
+            } else {
+                ind_v = ind_v.with_layout_id_transition("m3-tab-ind-${props.test_id}", ind_trans)
+            }
+            if content_width_ind {
+                body_kids.push(move ind_v)
+            } else {
+                opt_cell_ind = .Some(move ind_v)
+            }
+        }
+        kids.push(zrowui_ui.box_view<Msg>(body_st, move body_kids).with_key("$tab_tid-body"))
+        match move opt_cell_ind {
+            .Some(ind_v) => kids.push(move ind_v),
+            .None => {},
+        }
+        let tab_st = zrowui_ui.Style.new()
+            .height(bar_h)
+            .min_width(min_w)
+            .padding_xy(props.padding_x, if content_width_ind { 0.0f32 } else { props.padding_y })
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+            .cursor(if disabled { .NotAllowed } else { .Pointer })
+            .clip(!props.unbounded_ripple)
+        if props.max_width > 0.0f32 {
+            tab_st = tab_st.max_width(props.max_width)
+        }
+        if scrolling {
+            tab_st = tab_st.flex_shrink(0.0f32)
+        } else {
+            tab_st = tab_st.flex_grow(1.0f32).flex_shrink(1.0f32)
+        }
+        let tab_v = zrowui_ui.box_view<Msg>(tab_st, move kids)
+            .with_key(tab_tid)
+            .with_test_id(tab_tid)
+            .with_role("tab")
+            .with_ax_label(nav_a11y_label(item.label, item.content_description, badge))
+            .with_state(.Selected, selected)
+            .with_disabled(disabled)
+            .with_focusable(!disabled)
+            .group(group_name)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("tab")
+            // Only tabs that scroll have to be brought into view. Fixed ones would scroll the page around them.
+            .keep_in_view(selected && scrolling)
+        if !disabled {
+            tab_v = tab_v.on_click(on_select(item.id.clone()))
+        }
+        tab_views.push(move tab_v)
+    }
+    let justify = if scrolling {
+        zrowui_ui.Justify.Start
+    } else {
+        match props.gravity {
+            .Center => zrowui_ui.Justify.Center,
+            .Start => zrowui_ui.Justify.Start,
+            .Fill => zrowui_ui.Justify.Center,
+        }
+    }
+    let strip_st = th.row_style(
+        zrowui_ui.Style.new()
+            .height(bar_h)
+            .justify_content(justify)
+            .align_items(.Center)
+            .background_color(th.colors.surface)
+            .border_bottom(D_M3_COMP_DIVIDER_THICKNESS, th.colors.outline_variant)
+            .flex_shrink(0.0f32),
+    )
+    if scrolling {
+        let pad_start = if props.content_start > props.padding_x {
+            props.content_start - props.padding_x
+        } else {
+            0.0f32
+        }
+        if th.rtl {
+            strip_st = strip_st.padding_right(pad_start)
+        } else {
+            strip_st = strip_st.padding_left(pad_start)
+        }
+        let scroll_st = strip_st.edge_fade(zrowui_core_tree.EdgeFade.x(24.0f32))
+        zrowui_ui.scroll_area_x<Msg>(scroll_st, move tab_views)
+            .with_key(props.test_id)
+            .with_test_id(props.test_id)
+            .with_role("tabList")
+            .with_ax_label(props.label)
+            .wheel_sideways()
+            .roving(.Horizontal)
+    } else {
+        zrowui_ui.box_view<Msg>(strip_st, move tab_views)
+            .with_key(props.test_id)
+            .with_test_id(props.test_id)
+            .with_role("tabList")
+            .with_ax_label(props.label)
+            .roving(.Horizontal)
+    }
+}
+
+// --- Navigation Bar ---
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum LabelVisibilityMode {
+    Auto,
+    Selected,
+    Labeled,
+    Unlabeled,
+}
+
+@derive(Eq, Show)
+pub struct NavigationBarProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<NavDestination>
+    pub label_visibility_mode: LabelVisibilityMode
+    pub item_horizontal_translation_enabled: bool
+    pub label_max_lines: u32
+    pub item_icon_size: f32
+    pub item_icon_tint: Option<zrowui_core_tree.Color>
+    pub item_text_color: Option<zrowui_core_tree.Color>
+    pub active_bold: bool
+    pub item_ripple_color: Option<zrowui_core_tree.Color>
+    pub item_background: Option<zrowui_core_tree.Color>
+    pub background_color: Option<zrowui_core_tree.Color>
+    pub item_padding_top: f32
+    pub item_padding_bottom: f32
+    pub icon_label_spacing: f32
+    pub active_indicator_enabled: bool
+    pub active_indicator_width: f32
+    pub active_indicator_height: f32
+    pub active_indicator_color: Option<zrowui_core_tree.Color>
+    pub active_indicator_radius: Option<f32>
+}
+
+pub fn NavigationBarProps.new(test_id: str, label: str, move items: Vec<NavDestination>) -> NavigationBarProps {
+    NavigationBarProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        label_visibility_mode: .Auto,
+        item_horizontal_translation_enabled: false,
+        label_max_lines: 1u32,
+        item_icon_size: D_M3_COMP_NAV_BAR_ITEM_ICON_SIZE,
+        item_icon_tint: .None,
+        item_text_color: .None,
+        active_bold: true,
+        item_ripple_color: .None,
+        item_background: .None,
+        background_color: .None,
+        item_padding_top: D_M3_BOTTOM_NAV_ITEM_PADDING_TOP,
+        item_padding_bottom: D_M3_BOTTOM_NAV_ITEM_PADDING_BOTTOM,
+        icon_label_spacing: D_M3_COMP_NAV_BAR_ITEM_ACTIVE_INDICATOR_ICON_LABEL_SPACE,
+        active_indicator_enabled: true,
+        active_indicator_width: D_M3_BOTTOM_NAV_ITEM_ACTIVE_INDICATOR_WIDTH,
+        active_indicator_height: D_M3_BOTTOM_NAV_ITEM_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_color: .None,
+        active_indicator_radius: .None,
+    }
+}
+
+fn resolve_label_mode(mode: LabelVisibilityMode, item_count: u64, expressive: bool) -> LabelVisibilityMode {
+    match mode {
+        .Auto => if expressive {
+            .Labeled
+        } else if item_count > 3u64 {
+            .Selected
+        } else {
+            .Labeled
+        },
+        other => other,
+    }
+}
+
+/// Material 3 Bottom Navigation Bar with gliding `with_layout_id` active pill indicator,
+/// Auto/Selected/Labeled/Unlabeled visibility modes, horizontal shifting option, and badges.
+pub fn navigation_bar<Msg>(
+    th: MaterialTheme,
+    props: NavigationBarProps,
+    selected_id: str,
+    on_select: (str) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let eff_mode = resolve_label_mode(props.label_visibility_mode, props.items.len(), false)
+    let pill_rad = props.active_indicator_radius ?? (props.active_indicator_height * 0.5f32)
+    let pill_bg = props.active_indicator_color ?? th.colors.secondary_container
+    let shifting = props.item_horizontal_translation_enabled && eff_mode == .Selected
+    let count = if props.items.len() > 6u64 { 6u64 } else { props.items.len() }
+    let cells: Vec<zrowui_ui.View<Msg>> = Vec.with_capacity(count)
+    for i in 0u64..count {
+        let item = props.items[i]
+        let selected = item.id == selected_id
+        let disabled = item.disabled
+        let show_label = eff_mode == .Labeled || (eff_mode == .Selected && selected)
+        let ink = if disabled {
+            th.colors.on_surface
+        } else if selected {
+            th.colors.on_secondary_container
+        } else {
+            th.colors.on_surface_variant
+        }
+        let icon_ink = props.item_icon_tint ?? ink
+        let txt_ink = props.item_text_color ?? (if selected && !disabled { th.colors.on_surface } else { ink })
+        let rip_ink = props.item_ripple_color ?? ink
+        let group_name = "m3-nb-${props.test_id}-${item.id}"
+        let tid = "${props.test_id}-${item.id}"
+        let pill_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.active_indicator_enabled {
+            if selected {
+                let pill = zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new()
+                        .position(.Absolute)
+                        .inset(0.0f32)
+                        .border_radius(pill_rad)
+                        .background_color(pill_bg)
+                        .pointer_events(.None),
+                    [],
+                )
+                    .with_key("m3-nb-pill-${props.test_id}")
+                    .with_test_id("$tid-indicator")
+                    .with_layout_id_transition("m3-nb-pill-${props.test_id}", m3_spring_fast())
+                pill_kids.push(move pill)
+            }
+            pill_kids.push(m3_state_layer<Msg>(group_name, rip_ink, pill_rad, disabled, true))
+        }
+        pill_kids.push(nav_icon_with_badge<Msg>(
+            th,
+            item.icon,
+            props.item_icon_size,
+            icon_ink,
+            item.badge.clone(),
+            tid,
+            true,
+        ))
+        let pill_wrap_st = zrowui_ui.Style.new()
+            .align_items(.Center)
+            .justify_content(.Center)
+            .flex_shrink(0.0f32)
+        if props.active_indicator_enabled {
+            pill_wrap_st = pill_wrap_st.size(props.active_indicator_width, props.active_indicator_height)
+        } else {
+            pill_wrap_st = pill_wrap_st.size(props.item_icon_size, props.item_icon_size)
+        }
+        let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+        if !props.active_indicator_enabled {
+            inner_kids.push(m3_state_layer<Msg>(group_name, rip_ink, 0.0f32, disabled, true))
+        }
+        inner_kids.push(zrowui_ui.box_view<Msg>(pill_wrap_st, move pill_kids).with_key("$tid-pill-wrap"))
+        if show_label {
+            let lbl_st = type_role_style(th, .LabelMedium)
+                .color(txt_ink)
+                .ellipsis()
+                .max_lines(props.label_max_lines)
+            if props.label_max_lines <= 1u32 {
+                lbl_st = lbl_st.no_wrap()
+            }
+            if selected && props.active_bold {
+                lbl_st = lbl_st.font_weight(700u16)
+            }
+            inner_kids.push(
+                zrowui_ui.text<Msg>(item.label, lbl_st)
+                    .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+                    .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 4.0f32)),
+            )
+        }
+        let cell_st = zrowui_ui.Style.new()
+            .flex_col()
+            .flex_grow(if shifting && selected { 1.45f32 } else { 1.0f32 })
+            .flex_shrink(1.0f32)
+            .min_width(D_DESIGN_BOTTOM_NAVIGATION_ITEM_MIN_WIDTH)
+            .max_width(D_DESIGN_BOTTOM_NAVIGATION_ACTIVE_ITEM_MAX_WIDTH)
+            .min_height(D_M3_BOTTOM_NAV_MIN_HEIGHT)
+            .align_items(.Center)
+            .justify_content(if show_label { .Start } else { .Center })
+            .gap(props.icon_label_spacing)
+            .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+            .cursor(if disabled { .NotAllowed } else { .Pointer })
+        if show_label {
+            cell_st = cell_st.padding_top(props.item_padding_top).padding_bottom(props.item_padding_bottom)
+        }
+        if props.item_background is .Some(bg) {
+            cell_st = cell_st.background_color(bg)
+        }
+        let cell_v = zrowui_ui.box_view<Msg>(cell_st, move inner_kids)
+            .with_key(tid)
+            .with_test_id(tid)
+            .with_role("tab")
+            .with_ax_label(nav_a11y_label(item.label, item.content_description, item.badge))
+            .with_state(.Selected, selected)
+            .with_disabled(disabled)
+            .with_focusable(!disabled)
+            .group(group_name)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("tab")
+        if shifting {
+            cell_v = cell_v.with_layout_transition(m3_spring_fast())
+        }
+        if !disabled {
+            cell_v = cell_v.on_click(on_select(item.id.clone()))
+        }
+        cells.push(move cell_v)
+    }
+    let bar_bg = props.background_color ?? th.colors.surface_container
+    let bar_st = th.row_style(
+        zrowui_ui.Style.new()
+            .min_height(D_M3_BOTTOM_NAV_MIN_HEIGHT)
+            .justify_content(.Center)
+            .align_items(.Stretch)
+            .background_color(bar_bg)
+            .flex_shrink(0.0f32),
+    )
+    zrowui_ui.box_view<Msg>(bar_st, move cells)
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role("navigation")
+        .with_ax_label(props.label)
+        .roving(.Horizontal)
+}
+
+// --- Navigation Rail ---
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum RailMenuGravity {
+    Top,
+    Center,
+    Bottom,
+}
+
+@derive(Eq, Show)
+pub struct NavigationRailProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<NavDestination>
+    pub expressive: bool
+    pub scrolling_enabled: bool
+    pub submenu_dividers_enabled: bool
+    pub show_header_toggle: bool
+    pub header_toggle_label: str
+    pub show_fab: bool
+    pub fab_id: str
+    pub fab_icon: IconId
+    pub fab_label: str
+    pub label_visibility_mode: LabelVisibilityMode
+    pub collapsed_width: f32
+    pub expanded_min_width: f32
+    pub expanded_max_width: f32
+    pub item_min_height: f32
+    pub expanded_item_min_height: f32
+    pub item_spacing: f32
+    pub expanded_item_spacing: f32
+    pub icon_label_spacing: f32
+    pub icon_label_horizontal_spacing: f32
+    pub active_indicator_enabled: bool
+    pub active_indicator_width: f32
+    pub active_indicator_height: f32
+    pub active_indicator_expanded_height: f32
+    pub active_indicator_color: Option<zrowui_core_tree.Color>
+    pub active_bold: bool
+    pub background_color: Option<zrowui_core_tree.Color>
+}
+
+pub fn NavigationRailProps.new(test_id: str, label: str, move items: Vec<NavDestination>) -> NavigationRailProps {
+    NavigationRailProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        expressive: false,
+        scrolling_enabled: true,
+        submenu_dividers_enabled: true,
+        show_header_toggle: true,
+        header_toggle_label: "Toggle navigation rail",
+        show_fab: false,
+        fab_id: "",
+        fab_icon: .Pencil,
+        fab_label: "Compose",
+        label_visibility_mode: .Auto,
+        collapsed_width: D_M3_NAVIGATION_RAIL_DEFAULT_WIDTH,
+        expanded_min_width: D_M3_NAVIGATION_RAIL_MIN_EXPANDED_WIDTH,
+        expanded_max_width: D_M3_NAVIGATION_RAIL_MAX_EXPANDED_WIDTH,
+        item_min_height: D_M3_NAVIGATION_RAIL_ITEM_MIN_HEIGHT,
+        expanded_item_min_height: D_M3_COMP_NAV_RAIL_ITEM_SHORT_CONTAINER_HEIGHT,
+        item_spacing: D_M3_COMP_NAV_RAIL_COLLAPSED_ITEM_VERTICAL_SPACE,
+        expanded_item_spacing: D_M3_NAVIGATION_RAIL_EXPANDED_ITEM_SPACING,
+        icon_label_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_PADDING,
+        icon_label_horizontal_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_HORIZONTAL_PADDING,
+        active_indicator_enabled: true,
+        active_indicator_width: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_WIDTH,
+        active_indicator_height: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_expanded_height: D_M3_NAVIGATION_RAIL_EXPANDED_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_color: .None,
+        active_bold: true,
+        background_color: .None,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct NavigationRailState {
+    pub expanded: bool
+    pub menu_gravity: RailMenuGravity
+}
+
+pub fn NavigationRailState.new(expanded: bool) -> NavigationRailState {
+    NavigationRailState { expanded: expanded, menu_gravity: .Top }
+}
+
+pub fn NavigationRailState.with_gravity(move st: NavigationRailState, g: RailMenuGravity) -> NavigationRailState {
+    st.menu_gravity = g
+    st
+}
+
+pub fn NavigationRailState.expand(mut st: NavigationRailState) {
+    st.expanded = true
+}
+
+pub fn NavigationRailState.collapse(mut st: NavigationRailState) {
+    st.expanded = false
+}
+
+pub fn NavigationRailState.toggle_expanded(mut st: NavigationRailState) {
+    st.expanded = !st.expanded
+}
+
+pub fn NavigationRailState.is_expanded(st: NavigationRailState) -> bool {
+    st.expanded
+}
+
+/// Material 3 Navigation Rail: animates smoothly between compact 80dp and expanded 220dp width,
+/// supports header toggle, optional FAB slot, scrollable destinations, submenu dividers, and badges.
+pub fn navigation_rail<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: NavigationRailProps,
+    st: NavigationRailState,
+    selected_id: str,
+    move on_toggle_expand: Msg,
+    on_select: (str) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let expanded = st.expanded
+    let eff_mode = resolve_label_mode(props.label_visibility_mode, props.items.len(), props.expressive)
+    let target_w = if expanded {
+        std.f32.clamp(props.expanded_min_width, props.collapsed_width, props.expanded_max_width)
+    } else if props.expressive {
+        D_M3_COMP_NAV_RAIL_COLLAPSED_CONTAINER_WIDTH
+    } else {
+        props.collapsed_width
+    }
+    let pill_bg = props.active_indicator_color ?? th.colors.secondary_container
+    let header_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.show_header_toggle {
+        let toggle_group = "m3-rail-toggle-${props.test_id}"
+        let toggle_ic = if expanded {
+            if th.rtl { IconId.ArrowRight } else { IconId.ArrowLeft }
+        } else {
+            IconId.Menu
+        }
+        let toggle_v = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(D_MTRL_MIN_TOUCH_TARGET_SIZE, D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                .border_radius(D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .cursor(.Pointer)
+                .clip(true),
+            [
+                m3_state_layer<Msg>(toggle_group, th.colors.on_surface_variant, D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32, false, true),
+                material_icon<Msg>(toggle_ic, 24.0f32, th.colors.on_surface_variant),
+            ],
+        )
+            .with_key("${props.test_id}-toggle")
+            .with_test_id("${props.test_id}-toggle")
+            .with_role("button")
+            .with_ax_label(props.header_toggle_label)
+            .with_state(.Expanded, expanded)
+            .with_focusable(true)
+            .group(toggle_group)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("press")
+            .on_click(move on_toggle_expand)
+        header_kids.push(move toggle_v)
+    }
+    if props.show_fab {
+        let fab_group = "m3-rail-fab-${props.test_id}"
+        let fab_inner: Vec<zrowui_ui.View<Msg>> = [
+            m3_state_layer<Msg>(fab_group, th.colors.on_primary_container, D_M3_SYS_SHAPE_CORNER_VALUE_LARGE, false, true),
+            material_icon<Msg>(props.fab_icon, D_M3_COMP_FAB_ICON_SIZE, th.colors.on_primary_container),
+        ]
+        if expanded && !props.fab_label.is_empty() {
+            fab_inner.push(
+                zrowui_ui.text<Msg>(
+                    props.fab_label,
+                    type_role_style(th, .LabelLarge).color(th.colors.on_primary_container).no_wrap(),
+                ),
+            )
+        }
+        let fab_st = th.row_style(
+            zrowui_ui.Style.new()
+                .height(D_M3_COMP_FAB_CONTAINER_HEIGHT)
+                .min_width(D_M3_COMP_FAB_CONTAINER_HEIGHT)
+                .padding_xy(if expanded { 16.0f32 } else { 0.0f32 }, 0.0f32)
+                .gap(12.0f32)
+                .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_LARGE)
+                .background_color(th.colors.primary_container)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .cursor(.Pointer)
+                .clip(true),
+        )
+        let fab_v = zrowui_ui.box_view<Msg>(fab_st, move fab_inner)
+            .with_key("${props.test_id}-fab")
+            .with_test_id("${props.test_id}-fab")
+            .with_role("button")
+            .with_ax_label(props.fab_label)
+            .with_focusable(true)
+            .group(fab_group)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("press")
+            .with_transition(m3_spring_fast())
+        if !props.fab_id.is_empty() {
+            fab_v = fab_v.on_click(on_select(props.fab_id.clone()))
+        }
+        header_kids.push(with_elevation<Msg>(move fab_v, 1u32, th.dark))
+    }
+    let menu_kids: Vec<zrowui_ui.View<Msg>> = []
+    let prev_group = ""
+    let visible_top = 0u64
+    for i in 0u64..props.items.len() {
+        let item = props.items[i]
+        let in_submenu = !item.submenu_group.is_empty()
+        if !expanded && in_submenu { continue }
+        if !expanded && !in_submenu {
+            if visible_top >= 7u64 { continue }
+            visible_top += 1u64
+        }
+        if expanded && item.submenu_group != prev_group {
+            if props.submenu_dividers_enabled && !menu_kids.is_empty() {
+                menu_kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .height(D_M3_COMP_DIVIDER_THICKNESS)
+                            .margin_xy(D_M3_NAVIGATION_CONTENT_HORIZONTAL_MARGIN, D_M3_NAVIGATION_DIVIDER_TOP_MARGIN)
+                            .background_color(th.colors.outline_variant),
+                        [],
+                    ).with_key("${props.test_id}-div-${item.id}"),
+                )
+            }
+            if in_submenu {
+                menu_kids.push(
+                    zrowui_ui.text<Msg>(
+                        item.submenu_group,
+                        type_role_style(th, .LabelLarge)
+                            .color(th.colors.on_surface_variant)
+                            .no_wrap()
+                            .ellipsis(),
+                    )
+                        .with_key("${props.test_id}-sub-${item.submenu_group}")
+                        .with_role("heading")
+                        .merge_style(
+                            zrowui_ui.Style.new()
+                                .margin_top(D_M3_NAVIGATION_SUBHEADER_TOP_MARGIN)
+                                .padding_xy(D_M3_NAVIGATION_CONTENT_HORIZONTAL_MARGIN, D_M3_NAVIGATION_SUBHEADER_VERTICAL_PADDING),
+                        ),
+                )
+            }
+            prev_group = item.submenu_group.clone()
+        }
+        let selected = item.id == selected_id
+        let disabled = item.disabled
+        let show_label = expanded || eff_mode == .Labeled || (eff_mode == .Selected && selected)
+        let ink = if disabled {
+            th.colors.on_surface
+        } else if selected {
+            th.colors.on_secondary_container
+        } else {
+            th.colors.on_surface_variant
+        }
+        let group_name = "m3-rail-${props.test_id}-${item.id}"
+        let tid = "${props.test_id}-${item.id}"
+        let ind_h = if expanded {
+            props.active_indicator_expanded_height
+        } else if !show_label {
+            std.f32.min(props.active_indicator_width, props.active_indicator_height)
+        } else {
+            props.active_indicator_height
+        }
+        let pill_rad = ind_h * 0.5f32
+        let row_kids: Vec<zrowui_ui.View<Msg>> = []
+        if expanded {
+            if props.active_indicator_enabled {
+                if selected {
+                    row_kids.push(
+                        zrowui_ui.box_view<Msg>(
+                            zrowui_ui.Style.new()
+                                .position(.Absolute)
+                                .inset(0.0f32)
+                                .border_radius(pill_rad)
+                                .background_color(pill_bg)
+                                .pointer_events(.None),
+                            [],
+                        )
+                            .with_key("m3-rail-pill-${props.test_id}")
+                            .with_test_id("$tid-indicator")
+                            .with_layout_id_transition("m3-rail-pill-${props.test_id}", m3_spring_default()),
+                    )
+                }
+                row_kids.push(m3_state_layer<Msg>(group_name, ink, pill_rad, disabled, true))
+            }
+            row_kids.push(nav_icon_with_badge<Msg>(th, item.icon, D_M3_NAVIGATION_RAIL_ICON_SIZE, ink, item.badge.clone(), tid, false))
+            let lbl_st = type_role_style(th, .LabelLarge)
+                .color(if selected && !disabled { th.colors.on_secondary_container } else { ink })
+                .flex_shrink(1.0f32)
+                .min_width(0.0f32)
+                .no_wrap()
+                .ellipsis()
+            if selected && props.active_bold {
+                lbl_st = lbl_st.font_weight(700u16)
+            }
+            row_kids.push(
+                zrowui_ui.text<Msg>(item.label, lbl_st)
+                    .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16()))
+                    .with_enter(zrowui_engine.EnterMotion.fade().from_offset(-10.0f32, 0.0f32)),
+            )
+            let item_st = th.row_style(
+                zrowui_ui.Style.new()
+                    .min_height(props.expanded_item_min_height)
+                    .margin_xy(D_M3_NAVIGATION_ITEM_SHAPE_INSET_START, 0.0f32)
+                    .padding_xy(D_M3_NAVIGATION_ITEM_LEADING_TRAILING_SPACE, 0.0f32)
+                    .gap(props.icon_label_horizontal_spacing)
+                    .border_radius(pill_rad)
+                    .align_items(.Center)
+                    .justify_content(.Start)
+                    .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+                    .cursor(if disabled { .NotAllowed } else { .Pointer })
+                    .flex_shrink(0.0f32),
+            )
+            let item_v = zrowui_ui.box_view<Msg>(item_st, move row_kids)
+                .with_key(tid)
+                .with_test_id(tid)
+                .with_role("tab")
+                .with_ax_label(nav_a11y_label(item.label, item.content_description, item.badge))
+                .with_state(.Selected, selected)
+                .with_disabled(disabled)
+                .with_focusable(!disabled)
+                .group(group_name)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .with_cue("tab")
+            if !disabled {
+                item_v = item_v.on_click(on_select(item.id.clone()))
+            }
+            menu_kids.push(move item_v)
+        } else {
+            let pill_kids: Vec<zrowui_ui.View<Msg>> = []
+            if props.active_indicator_enabled {
+                if selected {
+                    pill_kids.push(
+                        zrowui_ui.box_view<Msg>(
+                            zrowui_ui.Style.new()
+                                .position(.Absolute)
+                                .inset(0.0f32)
+                                .border_radius(pill_rad)
+                                .background_color(pill_bg)
+                                .pointer_events(.None),
+                            [],
+                        )
+                            .with_key("m3-rail-pill-${props.test_id}")
+                            .with_test_id("$tid-indicator")
+                            .with_layout_id_transition("m3-rail-pill-${props.test_id}", m3_spring_default()),
+                    )
+                }
+                pill_kids.push(m3_state_layer<Msg>(group_name, ink, pill_rad, disabled, true))
+            }
+            pill_kids.push(nav_icon_with_badge<Msg>(th, item.icon, D_M3_NAVIGATION_RAIL_ICON_SIZE, ink, item.badge.clone(), tid, true))
+            row_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new()
+                        .size(if show_label { props.active_indicator_width } else { ind_h }, ind_h)
+                        .align_items(.Center)
+                        .justify_content(.Center)
+                        .flex_shrink(0.0f32),
+                    move pill_kids,
+                ).with_key("$tid-pill-wrap"),
+            )
+            if show_label {
+                let lbl_st = type_role_style(th, .LabelMedium)
+                    .color(if selected && !disabled { th.colors.on_surface } else { ink })
+                    .max_width_pct(100.0f32)
+                    .no_wrap()
+                    .ellipsis()
+                if selected && props.active_bold {
+                    lbl_st = lbl_st.font_weight(700u16)
+                }
+                row_kids.push(zrowui_ui.text<Msg>(item.label, lbl_st))
+            }
+            let item_st = zrowui_ui.Style.new()
+                .flex_col()
+                .min_height(props.item_min_height)
+                .padding_xy(2.0f32, D_M3_NAVIGATION_RAIL_ITEM_PADDING_TOP)
+                .gap(props.icon_label_spacing)
+                .align_items(.Center)
+                .justify_content(if show_label { .Start } else { .Center })
+                .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+                .cursor(if disabled { .NotAllowed } else { .Pointer })
+                .flex_shrink(0.0f32)
+            let item_v = zrowui_ui.box_view<Msg>(item_st, move row_kids)
+                .with_key(tid)
+                .with_test_id(tid)
+                .with_role("tab")
+                .with_ax_label(nav_a11y_label(item.label, item.content_description, item.badge))
+                .with_state(.Selected, selected)
+                .with_disabled(disabled)
+                .with_focusable(!disabled)
+                .group(group_name)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .with_cue("tab")
+            if !disabled {
+                item_v = item_v.on_click(on_select(item.id.clone()))
+            }
+            menu_kids.push(move item_v)
+        }
+    }
+    let menu_justify = if props.scrolling_enabled {
+        zrowui_ui.Justify.Start
+    } else {
+        match st.menu_gravity {
+            .Top => zrowui_ui.Justify.Start,
+            .Center => zrowui_ui.Justify.Center,
+            .Bottom => zrowui_ui.Justify.End,
+        }
+    }
+    let menu_col_st = zrowui_ui.Style.new()
+        .flex_col()
+        .flex_grow(1.0f32)
+        .min_height(0.0f32)
+        .justify_content(menu_justify)
+        .gap(if expanded { props.expanded_item_spacing } else { props.item_spacing })
+        .padding_bottom(12.0f32)
+    let menu_view = if props.scrolling_enabled {
+        zrowui_ui.scroll_area<Msg>(
+            menu_col_st.edge_fade(zrowui_core_tree.EdgeFade.y(16.0f32)),
+            move menu_kids,
+        ).with_key("${props.test_id}-scroll").roving(.Vertical)
+    } else {
+        zrowui_ui.col<Msg>(menu_col_st, move menu_kids)
+            .with_key("${props.test_id}-menu")
+            .roving(.Vertical)
+    }
+    let rail_bg = props.background_color ?? th.colors.surface
+    let rail_kids: Vec<zrowui_ui.View<Msg>> = []
+    if !header_kids.is_empty() {
+        rail_kids.push(
+            zrowui_ui.col<Msg>(
+                zrowui_ui.Style.new()
+                    .align_items(if expanded { if th.rtl { .End } else { .Start } } else { .Center })
+                    .padding_xy(if expanded { 16.0f32 } else { 0.0f32 }, 0.0f32)
+                    .gap(12.0f32)
+                    .margin_bottom(D_M3_COMP_NAV_RAIL_ITEM_HEADER_SPACE_MINIMUM * 0.5f32)
+                    .flex_shrink(0.0f32),
+                move header_kids,
+            ).with_key("${props.test_id}-header"),
+        )
+    }
+    rail_kids.push(move menu_view)
+    let rail_st = zrowui_ui.Style.new()
+        .flex_col()
+        .width(target_w)
+        .padding_top(if props.expressive { D_M3_COMP_NAV_RAIL_COLLAPSED_TOP_SPACE * 0.5f32 } else { D_MTRL_NAVIGATION_RAIL_MARGIN })
+        .background_color(rail_bg)
+        .clip(true)
+        .flex_shrink(0.0f32)
+    zrowui_ui.col<Msg>(rail_st, move rail_kids)
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role("navigation")
+        .with_ax_label(props.label)
+        .with_state(.Expanded, expanded)
+        .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_MEDIUM3.to_u16()))
+}
+
+// --- Adaptive Navigation ---
+
+@derive(Eq, Show)
+pub struct AdaptiveNavigationProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<NavDestination>
+    pub label_visibility_mode: LabelVisibilityMode
+    pub show_fab: bool
+    pub fab_id: str
+    pub fab_icon: IconId
+    pub fab_label: str
+    pub drawer_width: f32
+    pub background_color: Option<zrowui_core_tree.Color>
+}
+
+pub fn AdaptiveNavigationProps.new(test_id: str, label: str, move items: Vec<NavDestination>) -> AdaptiveNavigationProps {
+    AdaptiveNavigationProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        label_visibility_mode: .Auto,
+        show_fab: false,
+        fab_id: "",
+        fab_icon: .Pencil,
+        fab_label: "Compose",
+        drawer_width: 240.0f32,
+        background_color: .None,
+    }
+}
+
+/// Room-based responsive navigation shell using zrowui-blood container queries:
+/// - `< 600dp`: bottom `navigation_bar` below `content`
+/// - `600..1240dp`: compact `navigation_rail` beside `content`
+/// - `>= 1240dp`: expanded `navigation_rail` / persistent drawer beside `content`
+/// Zero brittle `if width < ...` checks; `content` is mounted exactly once.
+pub fn adaptive_navigation<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: AdaptiveNavigationProps,
+    rail_st: NavigationRailState,
+    selected_id: str,
+    move on_toggle_expand: Msg,
+    on_select: (str) -> Msg,
+    move content: zrowui_ui.View<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let bar_props = NavigationBarProps {
+        test_id: "${props.test_id}-bar",
+        label: props.label.clone(),
+        items: props.items.clone(),
+        label_visibility_mode: props.label_visibility_mode,
+        item_horizontal_translation_enabled: false,
+        label_max_lines: 1u32,
+        item_icon_size: D_M3_COMP_NAV_BAR_ITEM_ICON_SIZE,
+        item_icon_tint: .None,
+        item_text_color: .None,
+        active_bold: true,
+        item_ripple_color: .None,
+        item_background: .None,
+        background_color: props.background_color,
+        item_padding_top: D_M3_BOTTOM_NAV_ITEM_PADDING_TOP,
+        item_padding_bottom: D_M3_BOTTOM_NAV_ITEM_PADDING_BOTTOM,
+        icon_label_spacing: D_M3_COMP_NAV_BAR_ITEM_ACTIVE_INDICATOR_ICON_LABEL_SPACE,
+        active_indicator_enabled: true,
+        active_indicator_width: D_M3_BOTTOM_NAV_ITEM_ACTIVE_INDICATOR_WIDTH,
+        active_indicator_height: D_M3_BOTTOM_NAV_ITEM_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_color: .None,
+        active_indicator_radius: .None,
+    }
+    let rail_props = NavigationRailProps {
+        test_id: "${props.test_id}-rail",
+        label: props.label.clone(),
+        items: props.items.clone(),
+        expressive: false,
+        scrolling_enabled: true,
+        submenu_dividers_enabled: true,
+        show_header_toggle: true,
+        header_toggle_label: "Toggle navigation rail",
+        show_fab: props.show_fab,
+        fab_id: props.fab_id.clone(),
+        fab_icon: props.fab_icon,
+        fab_label: props.fab_label.clone(),
+        label_visibility_mode: props.label_visibility_mode,
+        collapsed_width: D_M3_NAVIGATION_RAIL_DEFAULT_WIDTH,
+        expanded_min_width: props.drawer_width,
+        expanded_max_width: D_M3_NAVIGATION_RAIL_MAX_EXPANDED_WIDTH,
+        item_min_height: D_M3_NAVIGATION_RAIL_ITEM_MIN_HEIGHT,
+        expanded_item_min_height: D_M3_COMP_NAV_RAIL_ITEM_SHORT_CONTAINER_HEIGHT,
+        item_spacing: D_M3_COMP_NAV_RAIL_COLLAPSED_ITEM_VERTICAL_SPACE,
+        expanded_item_spacing: D_M3_NAVIGATION_RAIL_EXPANDED_ITEM_SPACING,
+        icon_label_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_PADDING,
+        icon_label_horizontal_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_HORIZONTAL_PADDING,
+        active_indicator_enabled: true,
+        active_indicator_width: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_WIDTH,
+        active_indicator_height: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_expanded_height: D_M3_NAVIGATION_RAIL_EXPANDED_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_color: .None,
+        active_bold: true,
+        background_color: props.background_color,
+    }
+    let drawer_props = NavigationRailProps {
+        test_id: "${props.test_id}-drawer",
+        label: props.label.clone(),
+        items: props.items.clone(),
+        expressive: true,
+        scrolling_enabled: true,
+        submenu_dividers_enabled: true,
+        show_header_toggle: false,
+        header_toggle_label: "Collapse navigation",
+        show_fab: props.show_fab,
+        fab_id: props.fab_id.clone(),
+        fab_icon: props.fab_icon,
+        fab_label: props.fab_label.clone(),
+        label_visibility_mode: .Labeled,
+        collapsed_width: D_M3_NAVIGATION_RAIL_DEFAULT_WIDTH,
+        expanded_min_width: props.drawer_width,
+        expanded_max_width: D_M3_NAVIGATION_RAIL_MAX_EXPANDED_WIDTH,
+        item_min_height: D_M3_NAVIGATION_RAIL_ITEM_MIN_HEIGHT,
+        expanded_item_min_height: D_M3_COMP_NAV_RAIL_ITEM_SHORT_CONTAINER_HEIGHT,
+        item_spacing: D_M3_COMP_NAV_RAIL_COLLAPSED_ITEM_VERTICAL_SPACE,
+        expanded_item_spacing: 2.0f32,
+        icon_label_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_PADDING,
+        icon_label_horizontal_spacing: D_M3_NAVIGATION_RAIL_ICON_LABEL_HORIZONTAL_PADDING,
+        active_indicator_enabled: true,
+        active_indicator_width: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_WIDTH,
+        active_indicator_height: D_M3_NAVIGATION_RAIL_ITEM_ACTIVE_INDICATOR_HEIGHT,
+        active_indicator_expanded_height: D_M3_COMP_NAV_RAIL_ITEM_SHORT_CONTAINER_HEIGHT,
+        active_indicator_color: .None,
+        active_bold: true,
+        background_color: props.background_color,
+    }
+    let rail_v = navigation_rail<Msg>(th, rail_props, rail_st, selected_id, on_toggle_expand.clone(), on_select)
+        .hide_below(600.0f32)
+        .hide_from(1240.0f32)
+    let drawer_st = NavigationRailState { expanded: true, menu_gravity: rail_st.menu_gravity }
+    let drawer_v = navigation_rail<Msg>(th, drawer_props, drawer_st, selected_id, move on_toggle_expand, on_select)
+        .hide_below(1240.0f32)
+    let bar_v = navigation_bar<Msg>(th, bar_props, selected_id, on_select)
+        .hide_from(600.0f32)
+    let content_wrap = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).min_height(0.0f32),
+        [move content],
+    ).with_key("${props.test_id}-content")
+    let kids: Vec<zrowui_ui.View<Msg>> = [move rail_v, move drawer_v, move content_wrap, move bar_v]
+    let inner_st = zrowui_ui.Style.new()
+        .flex_grow(1.0f32)
+        .flex_shrink(1.0f32)
+        .min_width(0.0f32)
+        .min_height(0.0f32)
+    let inner = zrowui_ui.box_view<Msg>(inner_st, move kids)
+        .with_key("${props.test_id}-inner")
+        .below(600.0f32, zrowui_ui.Style.new().flex_col())
+        .from(600.0f32, if th.rtl { zrowui_ui.Style.new().row_reverse() } else { zrowui_ui.Style.new().flex_row() })
+    let shell_st = zrowui_ui.Style.new()
+        .flex_col()
+        .align_items(.Stretch)
+        .flex_grow(1.0f32)
+        .flex_shrink(1.0f32)
+        .min_width(0.0f32)
+        .min_height(0.0f32)
+        .background_color(th.colors.background)
+    let shell = zrowui_ui.box_view<Msg>(shell_st, [move inner])
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .container()
+    shell
+}
+
+// --- Top App Bar ---
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum AppBarVariant {
+    Small,
+    CenterAligned,
+    Medium,
+    Large,
+}
+
+@derive(Eq, Show)
+pub struct AppBarAction {
+    pub id: str
+    pub label: str
+    pub icon: IconId
+    pub content_description: str
+    pub disabled: bool
+    pub show_mode: ActionShowMode
+}
+
+pub fn AppBarAction.new(id: str, label: str, icon: IconId) -> AppBarAction {
+    AppBarAction {
+        id: id.clone(),
+        label: label.clone(),
+        icon: icon,
+        content_description: "",
+        disabled: false,
+        show_mode: .IfRoom,
+    }
+}
+
+pub fn AppBarAction.with_show_mode(move a: AppBarAction, mode: ActionShowMode) -> AppBarAction {
+    a.show_mode = mode
+    a
+}
+
+pub fn AppBarAction.with_disabled(move a: AppBarAction, disabled: bool) -> AppBarAction {
+    a.disabled = disabled
+    a
+}
+
+@derive(Eq, Show)
+pub struct AppBarProps {
+    pub test_id: str
+    pub title: str
+    pub subtitle: str
+    pub variant: AppBarVariant
+    pub collapsed: bool
+    pub leading: Option<AppBarAction>
+    pub actions: Vec<AppBarAction>
+    pub max_visible_actions: u64
+    pub overflow_label: str
+    pub background_color: Option<zrowui_core_tree.Color>
+    pub lifted_color: Option<zrowui_core_tree.Color>
+    pub title_color: Option<zrowui_core_tree.Color>
+    pub subtitle_color: Option<zrowui_core_tree.Color>
+    pub navigation_icon_tint: Option<zrowui_core_tree.Color>
+    pub action_icon_tint: Option<zrowui_core_tree.Color>
+}
+
+pub fn AppBarProps.new(test_id: str, title: str, variant: AppBarVariant) -> AppBarProps {
+    AppBarProps {
+        test_id: test_id.clone(),
+        title: title.clone(),
+        subtitle: "",
+        variant: variant,
+        collapsed: false,
+        leading: .None,
+        actions: [],
+        max_visible_actions: 3u64,
+        overflow_label: "More options",
+        background_color: .None,
+        lifted_color: .None,
+        title_color: .None,
+        subtitle_color: .None,
+        navigation_icon_tint: .None,
+        action_icon_tint: .None,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct AppBarState {
+    pub scrolled: bool
+    pub title_centered: Option<bool>
+    pub subtitle_centered: Option<bool>
+}
+
+pub fn AppBarState.new(scrolled: bool) -> AppBarState {
+    AppBarState { scrolled: scrolled, title_centered: .None, subtitle_centered: .None }
+}
+
+pub fn AppBarState.set_scrolled(mut st: AppBarState, scrolled: bool) {
+    st.scrolled = scrolled
+}
+
+pub fn AppBarState.set_title_centered(mut st: AppBarState, centered: bool) {
+    st.title_centered = .Some(centered)
+}
+
+pub fn AppBarState.set_subtitle_centered(mut st: AppBarState, centered: bool) {
+    st.subtitle_centered = .Some(centered)
+}
+
+fn app_bar_icon_btn<Msg>(
+    th: MaterialTheme,
+    test_id: str,
+    action: AppBarAction,
+    ink: zrowui_core_tree.Color,
+    move on_press: Msg,
+) -> zrowui_ui.View<Msg> {
+    let disabled = action.disabled
+    let group_name = "m3-ab-btn-$test_id"
+    let circle = D_M3_TOOLBAR_BUTTON_CIRCLE_SIZE
+    let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+    let btn_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(touch, touch)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+            .cursor(if disabled { .NotAllowed } else { .Pointer }),
+        [
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .size(circle, circle)
+                    .border_radius(circle * 0.5f32)
+                    .align_items(.Center)
+                    .justify_content(.Center)
+                    .clip(true),
+                [
+                    m3_state_layer<Msg>(group_name, ink, circle * 0.5f32, disabled, true),
+                    material_icon<Msg>(action.icon, 24.0f32, ink),
+                ],
+            ).with_key("$test_id-circle"),
+        ],
+    )
+        .with_key(test_id)
+        .with_test_id(test_id)
+        .with_role("button")
+        .with_ax_label(if !action.content_description.is_empty() { action.content_description.clone() } else { action.label.clone() })
+        .with_disabled(disabled)
+        .with_focusable(!disabled)
+        .group(group_name)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue("press")
+    if !disabled {
+        btn_v = btn_v.on_click(move on_press)
+    }
+    btn_v
+}
+
+/// Material 3 Top App Bar (`Small`, `CenterAligned`, `Medium`, `Large`) with leading navigation icon,
+/// title/subtitle, trailing actions (overflow-capped via `max_visible_actions`), and scroll-under surface shift.
+pub fn app_bar<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: AppBarProps,
+    st: AppBarState,
+    move on_nav: Msg,
+    on_action: (str) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let expanded = !props.collapsed && (props.variant == .Medium || props.variant == .Large)
+    let large = props.variant == .Large
+    let has_sub = !props.subtitle.is_empty()
+    let compact_h = D_M3_APPBAR_SIZE_COMPACT
+    let bar_h = if !expanded {
+        compact_h
+    } else if large {
+        if has_sub { D_M3_APPBAR_SIZE_LARGE_WITH_SUBTITLE } else { D_M3_APPBAR_SIZE_LARGE }
+    } else if has_sub {
+        D_M3_APPBAR_SIZE_MEDIUM_WITH_SUBTITLE
+    } else {
+        D_M3_APPBAR_SIZE_MEDIUM
+    }
+    let inset = D_M3_COMP_APP_BAR_SEARCH_LEADING_SPACE
+    let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+    let title_centered = st.title_centered ?? (props.variant == .CenterAligned)
+    let sub_centered = st.subtitle_centered ?? (props.variant == .CenterAligned)
+    let bg = if st.scrolled {
+        props.lifted_color ?? th.colors.surface_container
+    } else {
+        props.background_color ?? th.colors.surface
+    }
+    let nav_ink = props.navigation_icon_tint ?? th.colors.on_surface
+    let act_ink = props.action_icon_tint ?? th.colors.on_surface_variant
+    let top_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.leading is .Some(lead) {
+        top_kids.push(app_bar_icon_btn<Msg>(th, "${props.test_id}-${lead.id}", lead, nav_ink, move on_nav))
+    }
+    top_kids.push(zrowui_ui.spacer<Msg>(1.0f32))
+    let inline_count = 0u64
+    let has_overflow = false
+    for i in 0u64..props.actions.len() {
+        let act = props.actions[i]
+        if act.show_mode == .Never {
+            has_overflow = true
+        } else if act.show_mode == .Always || inline_count < props.max_visible_actions {
+            let tint = if act.disabled { th.colors.on_surface } else { act_ink }
+            top_kids.push(app_bar_icon_btn<Msg>(th, "${props.test_id}-${act.id}", act, tint, on_action(act.id.clone())))
+            inline_count += 1u64
+        } else {
+            has_overflow = true
+        }
+    }
+    if has_overflow {
+        let ov_act = AppBarAction.new("overflow", props.overflow_label, .DotsVertical)
+        top_kids.push(app_bar_icon_btn<Msg>(th, "${props.test_id}-overflow", ov_act, act_ink, on_action("overflow")))
+    }
+    let top_row = zrowui_ui.box_view<Msg>(
+        th.row_style(
+            zrowui_ui.Style.new()
+                .height(compact_h)
+                .align_items(.Center)
+                .padding_xy(inset, 0.0f32),
+        ),
+        move top_kids,
+    ).with_key("${props.test_id}-top-row")
+    let lead_w = if props.leading.is_some() { touch } else { 0.0f32 }
+    let trailing_slots = inline_count + (if has_overflow { 1u64 } else { 0u64 })
+    let end_w = inset + trailing_slots.to_f32() * touch
+    let start_w = inset + lead_w
+    let sym = std.f32.max(start_w, end_w)
+    let title_kids: Vec<zrowui_ui.View<Msg>> = []
+    if !props.title.is_empty() {
+        let role = if !expanded {
+            TypeRole.TitleLarge
+        } else if large {
+            TypeRole.HeadlineMedium
+        } else {
+            TypeRole.HeadlineSmall
+        }
+        let ml = if expanded { D_M3_APPBAR_EXPANDED_TITLE_MARGIN_HORIZONTAL } else if title_centered { sym } else { start_w + inset }
+        let mr = if expanded { D_M3_APPBAR_EXPANDED_TITLE_MARGIN_HORIZONTAL } else if title_centered { sym } else { end_w + inset }
+        let ts = type_role_style(th, role)
+            .color(props.title_color ?? th.colors.on_surface)
+            .text_align(logical_text_align(th, true, title_centered))
+            .no_wrap()
+            .ellipsis()
+            .max_lines(1u32)
+            .margin_left(if th.rtl { mr } else { ml })
+            .margin_right(if th.rtl { ml } else { mr })
+        title_kids.push(
+            zrowui_ui.text<Msg>(props.title, ts)
+                .with_key("${props.test_id}-title")
+                .with_test_id("${props.test_id}-title")
+                .with_role("heading"),
+        )
+    }
+    if has_sub {
+        let sub_role = if !expanded {
+            TypeRole.TitleMedium
+        } else if large {
+            TypeRole.HeadlineSmall
+        } else {
+            TypeRole.TitleLarge
+        }
+        let ml = if expanded { D_M3_APPBAR_EXPANDED_TITLE_MARGIN_HORIZONTAL } else if sub_centered { sym } else { start_w + inset }
+        let mr = if expanded { D_M3_APPBAR_EXPANDED_TITLE_MARGIN_HORIZONTAL } else if sub_centered { sym } else { end_w + inset }
+        let sub_col = props.subtitle_color ?? (if expanded { th.colors.on_surface } else { th.colors.on_surface_variant })
+        let ss = type_role_style(th, sub_role)
+            .color(sub_col)
+            .text_align(logical_text_align(th, true, sub_centered))
+            .no_wrap()
+            .ellipsis()
+            .max_lines(1u32)
+            .margin_left(if th.rtl { mr } else { ml })
+            .margin_right(if th.rtl { ml } else { mr })
+        title_kids.push(
+            zrowui_ui.text<Msg>(props.subtitle, ss)
+                .with_key("${props.test_id}-subtitle")
+                .with_test_id("${props.test_id}-subtitle"),
+        )
+    }
+    let title_box_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .left(0.0f32)
+        .right(0.0f32)
+        .justify_content(.Center)
+        .pointer_events(.None)
+    if expanded {
+        title_box_st = title_box_st.bottom(D_M3_APPBAR_EXPANDED_TITLE_MARGIN_BOTTOM)
+    } else {
+        title_box_st = title_box_st.top(0.0f32).bottom(0.0f32)
+    }
+    let bar_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .height(bar_h)
+            .background_color(bg)
+            .flex_shrink(0.0f32),
+        [
+            move top_row,
+            zrowui_ui.col<Msg>(title_box_st, move title_kids).with_key("${props.test_id}-titles"),
+        ],
+    )
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role("banner")
+        .with_ax_label(props.title)
+        .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+    if st.scrolled {
+        with_elevation<Msg>(move bar_v, 2u32, th.dark)
+    } else {
+        bar_v
+    }
+}

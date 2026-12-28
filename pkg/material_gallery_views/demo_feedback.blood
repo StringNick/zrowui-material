@@ -1,0 +1,333 @@
+namespace zrowui_material_gallery_views
+
+// Three demos: Menus, Tooltips and Snackbars.
+
+pub struct FeedbackDemosState {
+    pub sort: str
+    pub descending: bool
+    pub folders_first: bool
+    pub menu_st: zrowui_material.MenuState
+    pub edit_st: zrowui_material.MenuState
+    pub edit_note: str
+    pub pinned: bool
+    pub tip_st: zrowui_material.TooltipState
+    pub snack_seq: u32
+    pub snack_st: zrowui_material.SnackbarState
+    pub snack_drag_start_x: f32
+}
+
+pub fn FeedbackDemosState.init() -> FeedbackDemosState {
+    let edit_st = zrowui_material.MenuState.new()
+    edit_st.open_menu()
+    let tip_st = zrowui_material.TooltipState.new()
+    tip_st.show()
+    let snack_st = zrowui_material.SnackbarState.new()
+    snack_st.contained = true
+    snack_st.enqueue(fb_archived_entry(0u32))
+    FeedbackDemosState {
+        sort: "Last edited",
+        descending: false,
+        folders_first: false,
+        menu_st: zrowui_material.MenuState.new(),
+        edit_st: edit_st,
+        edit_note: "",
+        pinned: false,
+        tip_st: tip_st,
+        snack_seq: 0u32,
+        snack_st: snack_st,
+        snack_drag_start_x: 0.0f32,
+    }
+}
+
+pub enum FeedbackDemosMsg {
+    Noop,
+    EditSelect(str),
+    EditKeyDown,
+    TipToggle,
+    MenuToggle,
+    MenuSelect(str),
+    MenuOpenSubmenu(str),
+    MenuDismiss,
+    MenuKeyDown,
+    TipTogglePin,
+    TipShow,
+    TipHide,
+    TipAction(str),
+    SnackArchive,
+    SnackQueueNext,
+    SnackAction,
+    SnackDismiss,
+    SnackDragStart,
+    SnackDragMove,
+    SnackDragEnd,
+}
+
+fn fb_menu_select(id: str) -> FeedbackDemosMsg { .MenuSelect(id.clone()) }
+fn fb_menu_open_sub(id: str) -> FeedbackDemosMsg { .MenuOpenSubmenu(id.clone()) }
+fn fb_tip_action(id: str) -> FeedbackDemosMsg { .TipAction(id.clone()) }
+
+fn fb_menu_items(st: FeedbackDemosState) -> Vec<zrowui_material.MenuItemSpec> {
+    let sub: Vec<zrowui_material.MenuItemSpec> = [
+        zrowui_material.MenuItemSpec.item("reverse", "Descending")
+            .with_checked(st.descending),
+        zrowui_material.MenuItemSpec.item("folders", "Folders first")
+            .with_checked(st.folders_first),
+    ]
+    [
+        zrowui_material.MenuItemSpec.item("Name", "Name")
+            .with_exclusive(true)
+            .with_checked(st.sort == "Name"),
+        zrowui_material.MenuItemSpec.item("Last edited", "Last edited")
+            .with_exclusive(true)
+            .with_checked(st.sort == "Last edited"),
+        zrowui_material.MenuItemSpec.item("Date created", "Date created")
+            .with_exclusive(true)
+            .with_checked(st.sort == "Date created"),
+        zrowui_material.MenuItemSpec.divider("opt-div"),
+        zrowui_material.MenuItemSpec.item("options", "Options")
+            .with_submenu(move sub),
+    ]
+}
+
+
+
+pub fn update_feedback_demos(
+    mut st: FeedbackDemosState,
+    move msg: FeedbackDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .EditSelect(id) => {
+            st.edit_note = "$id."
+            true
+        },
+        .EditKeyDown => st.edit_st.handle_key_nav(fb_edit_items(), ev.key, ev.alt, false),
+        .TipToggle => {
+            if st.tip_st.is_shown() { st.tip_st.hide() } else { st.tip_st.show() }
+            true
+        },
+        .MenuToggle => {
+            if st.menu_st.open {
+                st.menu_st.close_menu()
+            } else {
+                st.menu_st.open_menu()
+            }
+            true
+        },
+        .MenuSelect(id) => {
+            if id == "Name" || id == "Last edited" || id == "Date created" {
+                st.sort = id
+                st.menu_st.close_menu()
+            } else if id == "reverse" {
+                st.descending = !st.descending
+            } else if id == "folders" {
+                st.folders_first = !st.folders_first
+            }
+            true
+        },
+        .MenuOpenSubmenu(id) => {
+            st.menu_st.open_submenu(id)
+            true
+        },
+        .MenuDismiss => {
+            st.menu_st.close_menu()
+            true
+        },
+        .MenuKeyDown => {
+            let items = fb_menu_items(st)
+            st.menu_st.handle_key_nav(items, ev.key, ev.alt, false)
+        },
+        .TipTogglePin => {
+            st.pinned = !st.pinned
+            true
+        },
+        .TipShow => {
+            st.tip_st.show()
+            true
+        },
+        .TipHide => {
+            st.tip_st.hide()
+            true
+        },
+        .TipAction(id) => {
+            if id == "unpin" {
+                st.pinned = false
+            }
+            true
+        },
+        .SnackArchive => {
+            st.snack_seq += 1u32
+            st.snack_st.enqueue(fb_archived_entry(st.snack_seq))
+            if st.snack_st.exiting { st.snack_st.on_exit_finished() }
+            true
+        },
+        .SnackQueueNext => {
+            st.snack_seq += 1u32
+            let entry = zrowui_material.SnackbarEntry.new("queued-${st.snack_seq}", "Draft saved")
+                .with_close_icon(true)
+                .with_duration(.Long)
+            st.snack_st.enqueue(move entry)
+            if st.snack_st.exiting {
+                st.snack_st.on_exit_finished()
+            }
+            true
+        },
+        .SnackAction => {
+            st.snack_st.dismiss(.Action)
+            st.snack_st.on_exit_finished()
+            true
+        },
+        .SnackDismiss => {
+            st.snack_st.dismiss(.Manual)
+            st.snack_st.on_exit_finished()
+            true
+        },
+        .SnackDragStart => {
+            st.snack_drag_start_x = ev.x
+            st.snack_st.drag_start()
+            true
+        },
+        .SnackDragMove => {
+            st.snack_st.drag_move(ev.x - st.snack_drag_start_x, false)
+            true
+        },
+        .SnackDragEnd => {
+            let swiped = st.snack_st.drag_end(0.0f32, 360.0f32, false)
+            if swiped {
+                st.snack_st.on_exit_finished()
+            }
+            true
+        },
+    }
+}
+
+fn view_demo_menus(th: zrowui_material.MaterialTheme, st: FeedbackDemosState) -> zrowui_ui.View<FeedbackDemosMsg> {
+    let trigger = zrowui_material.material_button<FeedbackDemosMsg>(
+        th,
+        zrowui_material.ButtonProps.new("Sort by").with_test_id("sort").with_variant(.Outlined).with_trailing_icon(.ChevronDown),
+        .None,
+        .MenuToggle,
+    ).on_key_down(.MenuKeyDown)
+    let dropdown = zrowui_material.material_menu<FeedbackDemosMsg>(
+        th, zrowui_material.MenuProps.new("sort", "sort").with_label("Sort by").with_open(st.menu_st.open),
+        fb_menu_items(st), st.menu_st, fb_menu_select, fb_menu_open_sub, .MenuDismiss, .MenuKeyDown,
+    )
+    let standing = zrowui_material.material_menu<FeedbackDemosMsg>(
+        th, zrowui_material.MenuProps.new("edit", "").with_label("File").with_min_width(224.0f32),
+        fb_edit_items(), st.edit_st, fb_edit_select, fb_edit_sub, .Noop, .EditKeyDown,
+    )
+    let more = if st.descending { ", newest last" } else { "" }
+    let folders = if st.folders_first { ", folders first" } else { "" }
+    let col_st = zrowui_ui.Style.new().align_items(.Center).gap(16.0f32).min_width(224.0f32)
+    demo_frame<FeedbackDemosMsg>(
+        th,
+        "demo-menus",
+        [
+            zrowui_ui.box_view<FeedbackDemosMsg>(
+                th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).align_items(.Center).justify_content(.Center).col_gap(72.0f32).row_gap(40.0f32)),
+                [
+                    zrowui_ui.col<FeedbackDemosMsg>(col_st, [
+                        move trigger,
+                        move dropdown,
+                        demo_caption<FeedbackDemosMsg>(th, "sort-status", "By ${st.sort.lower()}$more$folders."),
+                    ]).with_key("menu-dropdown"),
+                    zrowui_ui.col<FeedbackDemosMsg>(col_st, [
+                        move standing,
+                        demo_caption<FeedbackDemosMsg>(th, "edit-status", if st.edit_note.is_empty() { "Icons, keys and a line between groups." } else { st.edit_note.clone() }),
+                    ]).with_key("menu-standing"),
+                ],
+            ).with_key("menus"),
+        ],
+        [],
+    )
+}
+
+fn view_demo_tooltips(th: zrowui_material.MaterialTheme, st: FeedbackDemosState) -> zrowui_ui.View<FeedbackDemosMsg> {
+    let cell = zrowui_ui.Style.new().align_items(.Center).justify_content(.End).gap(8.0f32).height(200.0f32).width(280.0f32)
+    let plain = zrowui_material.material_tooltip<FeedbackDemosMsg>(
+        th, zrowui_material.TooltipProps.plain("pin", "", if st.pinned { "Take off the top" } else { "Keep at the top" }), st.tip_st, fb_tip_action, .TipHide,
+    )
+    let rich = zrowui_material.material_tooltip<FeedbackDemosMsg>(
+        th,
+        zrowui_material.TooltipProps.rich("offline", "", "Read it offline", "The last 30 days of your mail stay on this device.")
+            .with_actions([zrowui_material.TooltipAction.new("more", "Settings")]),
+        st.tip_st, fb_tip_action, .TipHide,
+    )
+    demo_frame<FeedbackDemosMsg>(
+        th,
+        "demo-tooltips",
+        [
+            zrowui_ui.box_view<FeedbackDemosMsg>(
+                th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).justify_content(.Center).align_items(.End).col_gap(48.0f32).row_gap(32.0f32)),
+                [
+                    zrowui_ui.col<FeedbackDemosMsg>(cell, [
+                        move plain,
+                        zrowui_material.icon_button<FeedbackDemosMsg>(th, zrowui_material.IconButtonProps.new(.Pin, "Pin").with_test_id("pin").with_variant(.Tonal).with_checked(st.pinned), .TipTogglePin)
+                            .on_hover(.TipShow).on_focus(.TipShow),
+                        zrowui_material.m3_text<FeedbackDemosMsg>(th, "Plain", .LabelLarge, th.colors.on_surface_variant),
+                    ]).with_key("tip-plain"),
+                    zrowui_ui.col<FeedbackDemosMsg>(cell, [
+                        move rich,
+                        zrowui_material.icon_button<FeedbackDemosMsg>(th, zrowui_material.IconButtonProps.new(.Info, "About offline mail").with_test_id("offline").with_variant(.Tonal), .TipShow)
+                            .on_hover(.TipShow).on_focus(.TipShow),
+                        zrowui_material.m3_text<FeedbackDemosMsg>(th, "Rich", .LabelLarge, th.colors.on_surface_variant),
+                    ]).with_key("tip-rich"),
+                ],
+            ).with_key("tips"),
+        ],
+        [demo_toggle<FeedbackDemosMsg>(th, "pin-preview", "Shown", st.tip_st.is_shown(), .TipToggle)],
+    )
+}
+
+fn view_demo_snackbars(th: zrowui_material.MaterialTheme, st: FeedbackDemosState) -> zrowui_ui.View<FeedbackDemosMsg> {
+    demo_frame<FeedbackDemosMsg>(
+        th,
+        "demo-snackbars",
+        [
+            demo_window<FeedbackDemosMsg>(th, "snackbar-window", 480.0f32, 440.0f32, [
+                zrowui_ui.box_view<FeedbackDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).padding_tblr(20.0f32, 16.0f32, 4.0f32, 16.0f32), [
+                    zrowui_material.m3_text<FeedbackDemosMsg>(th, "Inbox", .TitleLarge, th.colors.on_surface),
+                ]).with_key("snackbar-title"),
+                demo_mail_list<FeedbackDemosMsg>(th),
+                zrowui_material.snackbar_host<FeedbackDemosMsg>(th, st.snack_st, .SnackAction, .SnackDismiss, .SnackDragStart, .SnackDragMove, .SnackDragEnd),
+            ]),
+            demo_caption<FeedbackDemosMsg>(th, "snackbar-status", "It goes away by itself, with a swipe, or when the next one comes."),
+        ],
+        [
+            demo_action<FeedbackDemosMsg>(th, "archive-message", "Archive a message", true, .SnackArchive),
+            demo_action<FeedbackDemosMsg>(th, "queue-snackbar", "Save a draft", true, .SnackQueueNext),
+        ],
+    )
+}
+
+fn fb_edit_select(id: str) -> FeedbackDemosMsg { .EditSelect(id.clone()) }
+
+fn fb_edit_sub(_id: str) -> FeedbackDemosMsg { .Noop }
+
+fn fb_archived_entry(seq: u32) -> zrowui_material.SnackbarEntry {
+    zrowui_material.SnackbarEntry.new("archived-$seq", "Message archived").with_action("Undo").with_close_icon(true).with_duration(.Long)
+}
+
+fn fb_edit_items() -> Vec<zrowui_material.MenuItemSpec> {
+    [
+        zrowui_material.MenuItemSpec.item("Rename", "Rename").with_icon(.Pencil).with_trailing_text("F2"),
+        zrowui_material.MenuItemSpec.item("Add a star", "Add a star").with_icon(.Star).with_trailing_text("S"),
+        zrowui_material.MenuItemSpec.item("Send", "Send a copy").with_icon(.Send).with_disabled(true),
+        zrowui_material.MenuItemSpec.divider("edit-div"),
+        zrowui_material.MenuItemSpec.item("Delete", "Delete").with_icon(.Trash).with_trailing_text("Del"),
+    ]
+}
+
+pub fn view_demo_feedback(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: FeedbackDemosState,
+) -> zrowui_ui.View<FeedbackDemosMsg> {
+    match demo {
+        .Menus => view_demo_menus(th, st),
+        .Tooltips => view_demo_tooltips(th, st),
+        .Snackbars => view_demo_snackbars(th, st),
+        _ => view_demo_menus(th, st),
+    }
+}

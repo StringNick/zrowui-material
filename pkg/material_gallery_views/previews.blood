@@ -1,0 +1,375 @@
+namespace zrowui_material_gallery_views
+
+// Each component small, for the first page. They are the real components with real properties, only not to be pressed there.
+// Each speaks with the message of its own demo: a component is made once for every type of message, and a second one would only make the module larger.
+
+
+fn pv_row<Msg>(th: zrowui_material.MaterialTheme, gap: f32, move kids: Vec<zrowui_ui.View<Msg>>) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).justify_content(.Center).gap(gap)), move kids).with_key("pv-row")
+}
+
+fn pv_col<Msg>(gap: f32, move kids: Vec<zrowui_ui.View<Msg>>) -> zrowui_ui.View<Msg> {
+    zrowui_ui.col<Msg>(zrowui_ui.Style.new().align_items(.Center).gap(gap), move kids).with_key("pv-col")
+}
+
+/// `v` laid out `w` wide, drawn at the scale `s` and cut off by the tile; its top stands at `top`.
+fn pv_cut<Msg>(w: f32, s: f32, top: f32, move v: zrowui_ui.View<Msg>) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().position(.Absolute).top(top).left_pct(50.0f32).margin_left(-w * 0.5f32).width(w).transform_origin(0.5f32, 0.0f32).scale_xy(s, s), [move v])
+        .with_key("pv-cut")
+}
+
+/// A piece of an app window in its real size, cut off by the lower edge of the tile, or by the upper one.
+fn pv_window<Msg>(th: zrowui_material.MaterialTheme, w: f32, from_top: bool, move kids: Vec<zrowui_ui.View<Msg>>) -> zrowui_ui.View<Msg> {
+    let frame = zrowui_ui.Style.new().width_pct(100.0f32).flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32).border(1.0f32, th.colors.outline_variant)
+        .background_color(th.colors.surface).clip(true)
+    zrowui_ui.col<Msg>(
+        if from_top { zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(.Center).padding_tblr(0.0f32, 16.0f32, 24.0f32, 16.0f32) }
+        else { zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(.Center).padding_tblr(24.0f32, 16.0f32, 0.0f32, 16.0f32) },
+        [
+            zrowui_ui.col<Msg>(zrowui_ui.Style.new().width(w).flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32), [
+                zrowui_ui.col<Msg>(
+                    if from_top { frame.margin_top(-1.0f32).border_radius_each(0.0f32, 0.0f32, 20.0f32, 20.0f32) }
+                    else { frame.margin_bottom(-1.0f32).border_radius_each(20.0f32, 20.0f32, 0.0f32, 0.0f32) },
+                    move kids,
+                ).with_key("pv-frame"),
+            ]).with_key("pv-width"),
+        ],
+    ).with_key("pv-window").below(560.0f32, zrowui_ui.Style.new().align_items(.Start))
+}
+
+/// The whole tile as a window, for what lies over a page. On a phone the tile shows the part at its start.
+fn pv_fill<Msg>(th: zrowui_material.MaterialTheme, over: f32, move kids: Vec<zrowui_ui.View<Msg>>) -> zrowui_ui.View<Msg> {
+    let st = zrowui_ui.Style.new().position(.Absolute).top(-over * 0.5f32).bottom(-over * 0.5f32).width_pct(100.0f32).min_width(300.0f32).background_color(th.colors.surface).clip(true)
+    zrowui_ui.col<Msg>(if th.rtl { st.right(0.0f32) } else { st.left(0.0f32) }, move kids).with_key("pv-fill")
+}
+
+fn pv_page<Msg>(th: zrowui_material.MaterialTheme) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).clip(true), [demo_mail_list<Msg>(th)]).with_key("pv-page")
+}
+
+fn pv_places() -> Vec<zrowui_material.NavDestination> {
+    [
+        zrowui_material.NavDestination.new("home", "Home", .Home),
+        zrowui_material.NavDestination.new("inbox", "Inbox", .Inbox).with_badge(.Count(3u32)),
+        zrowui_material.NavDestination.new("saved", "Saved", .Star),
+    ]
+}
+
+fn pv_actions_u(_i: u64) -> ActionsDemosMsg { .Noop }
+fn pv_actions_s(_s: str) -> ActionsDemosMsg { .Noop }
+
+fn pv_button(th: zrowui_material.MaterialTheme, label: str, v: zrowui_material.ButtonVariant) -> zrowui_ui.View<ActionsDemosMsg> {
+    zrowui_material.material_button<ActionsDemosMsg>(th, zrowui_material.ButtonProps.new(label).with_test_id("pv-b-$label").with_variant(v), .None, .Noop)
+}
+
+fn pv_actions_icon(th: zrowui_material.MaterialTheme, ic: zrowui_material.IconId, label: str, v: zrowui_material.IconButtonVariant, on: bool) -> zrowui_ui.View<ActionsDemosMsg> {
+    zrowui_material.icon_button<ActionsDemosMsg>(th, zrowui_material.IconButtonProps.new(ic, label).with_test_id("pv-i-$label").with_variant(v).with_checked(on), .Noop)
+}
+
+fn pv_actions(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<ActionsDemosMsg> {
+    match demo {
+        .Buttons => pv_col<ActionsDemosMsg>(12.0f32, [pv_button(th, "Send", .Filled), pv_button(th, "Not now", .Outlined)]),
+        .IconButtons => pv_row<ActionsDemosMsg>(th, 8.0f32, [
+            pv_actions_icon(th, .Heart, "Like", .Filled, true), pv_actions_icon(th, .Bell, "Notify", .Tonal, false), pv_actions_icon(th, .Pin, "Pin", .Outlined, false),
+        ]),
+        .ButtonGroups => zrowui_material.button_group<ActionsDemosMsg>(
+            th,
+            zrowui_material.ButtonGroupProps.new("pv-group", [
+                zrowui_material.ButtonGroupItem.new("a", "Walk").with_size(.Small).with_variant(.Tonal).with_checked(true),
+                zrowui_material.ButtonGroupItem.new("b", "Bike").with_size(.Small).with_variant(.Tonal).with_checked(false),
+            ]).with_connected(true).with_expressive(true),
+            zrowui_material.ButtonGroupState.new(), pv_actions_u,
+        ),
+        .SplitButtons => zrowui_material.split_button<ActionsDemosMsg>(th, zrowui_material.SplitButtonProps.new("pv-split", "Send", "More ways").with_variant(.Filled), zrowui_material.SplitButtonState.new(), .Noop, .Noop),
+        .SegmentedButtons => zrowui_material.segmented_buttons<ActionsDemosMsg>(
+            th, zrowui_material.SegmentedButtonsProps.new("pv-seg", "View", [zrowui_material.SegmentItem.new("d", "Day"), zrowui_material.SegmentItem.new("w", "Week")]),
+            zrowui_material.SegmentedButtonsState.from_selected(["w"], false, true), pv_actions_u,
+        ),
+        .FloatingActionButtons => pv_row<ActionsDemosMsg>(th, 16.0f32, [
+            zrowui_material.fab<ActionsDemosMsg>(th, zrowui_material.FabProps.new(.Pencil, "Write").with_test_id("pv-fab-1").with_size(.Small).with_variant(.SecondaryContainer), .None, .Noop),
+            zrowui_material.fab<ActionsDemosMsg>(th, zrowui_material.FabProps.new(.Plus, "New").with_test_id("pv-fab-2").with_variant(.PrimaryContainer), .None, .Noop),
+        ]),
+        .ExtendedFABs => zrowui_material.extended_fab<ActionsDemosMsg>(th, zrowui_material.FabProps.extended(.Pencil, "Compose").with_test_id("pv-ext").with_variant(.PrimaryContainer), .None, .Noop),
+        .FABMenu => zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(if th.rtl { .Start } else { .End }).gap(8.0f32), [
+            zrowui_material.extended_fab<ActionsDemosMsg>(th, zrowui_material.FabProps.extended(.Calendar, "Event").with_test_id("pv-fm-1").with_variant(.PrimaryContainer).with_corner_radius(28.0f32), .None, .Noop),
+            zrowui_material.fab<ActionsDemosMsg>(th, zrowui_material.FabProps.new(.Close, "Close").with_test_id("pv-fm-3").with_variant(.Primary).with_corner_radius(28.0f32), .None, .Noop),
+        ]).with_key("pv-fabmenu"),
+        .Toolbars => {
+            let p = zrowui_material.ToolbarProps.new("pv-toolbar", "Format", .Standard, .Floating, [
+                zrowui_material.ToolbarButtonItem.new("b", "Bold", .Bold).with_active(true), zrowui_material.ToolbarButtonItem.new("i", "Italic", .Italic), zrowui_material.ToolbarButtonItem.new("u", "Underline", .Underline),
+            ])
+            p.max_visible = 3u64
+            zrowui_material.material_toolbar<ActionsDemosMsg>(th, p, zrowui_material.ToolbarState.new(3u64), pv_actions_s, .Noop, .Noop)
+        },
+        _ => pv_col<ActionsDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_selection_u(_i: u64) -> SelectionDemosMsg { .Noop }
+
+/// A switch without its label, as in a row that has its own.
+fn pv_switch(th: zrowui_material.MaterialTheme, id: str, on: bool) -> zrowui_ui.View<SelectionDemosMsg> {
+    zrowui_material.material_switch<SelectionDemosMsg>(th, zrowui_material.SwitchProps.new(id, "", on), zrowui_material.SwitchState.new(on), .Noop, .Noop, .Noop, .Noop)
+}
+
+fn pv_selection(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<SelectionDemosMsg> {
+    match demo {
+        .Switches => pv_row<SelectionDemosMsg>(th, 16.0f32, [
+            pv_switch(th, "pv-switch-1", true), pv_switch(th, "pv-switch-2", false),
+        ]),
+        .Checkboxes => pv_col<SelectionDemosMsg>(0.0f32, [
+            zrowui_material.checkbox<SelectionDemosMsg>(th, zrowui_material.CheckboxProps.new("pv-check-1", "Photos", .Checked), zrowui_material.CheckboxState.new(.Checked), .Noop),
+            zrowui_material.checkbox<SelectionDemosMsg>(th, zrowui_material.CheckboxProps.new("pv-check-2", "Videos", .Unchecked), zrowui_material.CheckboxState.new(.Unchecked), .Noop),
+        ]),
+        .RadioButtons => pv_col<SelectionDemosMsg>(0.0f32, [
+            zrowui_material.radio_group<SelectionDemosMsg>(th, zrowui_material.RadioGroupProps.new("pv-radio", "How often", [zrowui_material.RadioItem.new("a", "Every day"), zrowui_material.RadioItem.new("b", "Every week")]), zrowui_material.RadioGroupState.new(.Some("a")), pv_selection_u),
+        ]),
+        .Chips => pv_row<SelectionDemosMsg>(th, 8.0f32, [
+            zrowui_material.chip<SelectionDemosMsg>(th, zrowui_material.ChipProps.new("pv-chip-1", "Lunch", .Filter).with_selected(true), .None, .None),
+            zrowui_material.chip<SelectionDemosMsg>(th, zrowui_material.ChipProps.new("pv-chip-2", "Dinner", .Filter), .None, .None),
+        ]),
+        _ => pv_col<SelectionDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_fields(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<FieldsDemosMsg> {
+    let cs = th.colors
+    match demo {
+        .TextFields => zrowui_ui.box_view<FieldsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(232.0f32).padding_xy(12.0f32, 0.0f32), [zrowui_material.text_field<FieldsDemosMsg>(
+            th.with_surface(cs.surface_container_low), zrowui_material.TextFieldProps.new("pv-field", "Trip name", "Lake District").with_variant(.Outlined), zrowui_material.TextFieldState.new(),
+            .Noop, .Noop, .Noop, .Noop, .Noop, .None, .None,
+        )]).with_key("pv-field-room"),
+        .SearchBar => zrowui_ui.box_view<FieldsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(264.0f32).padding_xy(12.0f32, 0.0f32), [zrowui_material.search_bar<FieldsDemosMsg>(
+            th, zrowui_material.SearchBarProps.new("pv-search", "Search places", ""), zrowui_material.SearchBarState.new(""), .Noop, .Noop, .Noop, .Noop, .None, .Noop,
+        )]).with_key("pv-search-room"),
+        _ => pv_col<FieldsDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_range(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<RangeDemosMsg> {
+    match demo {
+        .LoadingIndicator => zrowui_material.loading_indicator<RangeDemosMsg>(
+            th, zrowui_material.LoadingIndicatorProps.new().with_test_id("pv-loading").with_label("Loading").with_contained(true).with_visible(true), pv_loading(),
+        ),
+        .ProgressIndicators => pv_col<RangeDemosMsg>(20.0f32, [
+            zrowui_material.circular_progress_indicator<RangeDemosMsg>(th, zrowui_material.ProgressIndicatorProps.new().with_test_id("pv-ring").with_label("Upload").with_circular(48.0f32, 4.0f32).with_value(0.7f32), zrowui_material.ProgressState.determinate(0.7f32)),
+            zrowui_material.linear_progress_indicator<RangeDemosMsg>(th, zrowui_material.ProgressIndicatorProps.new().with_test_id("pv-line").with_label("Upload").with_linear_width(130.0f32).with_value(0.7f32), zrowui_material.ProgressState.determinate(0.7f32)),
+        ]),
+        .Sliders => zrowui_ui.box_view<RangeDemosMsg>(zrowui_ui.Style.new().width(172.0f32), [
+            zrowui_material.slider<RangeDemosMsg>(th, zrowui_material.SliderProps.new("Volume", 0.0f32, 100.0f32).with_test_id("pv-slider"), zrowui_material.SliderState.single(60.0f32, 0.0f32, 100.0f32, 0.0f32), .Noop, .Noop, .Noop, .Noop),
+        ]),
+        _ => pv_col<RangeDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_nav_s(_s: str) -> NavDemosMsg { .Noop }
+
+fn pv_nav(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<NavDemosMsg> {
+    match demo {
+        .AppBar => pv_window<NavDemosMsg>(th, 264.0f32, false, [
+            {
+                let p = zrowui_material.AppBarProps.new("pv-bar", "Inbox", .Small)
+                p.leading = .Some(zrowui_material.AppBarAction.new("menu", "Menu", .Menu))
+                p.actions = [zrowui_material.AppBarAction.new("star", "Star", .Star)]
+                zrowui_material.app_bar<NavDemosMsg>(th, p, zrowui_material.AppBarState.new(true), .Noop, pv_nav_s)
+            },
+            pv_page<NavDemosMsg>(th),
+        ]),
+        .BottomAppBar => pv_window<NavDemosMsg>(th, 264.0f32, true, [
+            pv_page<NavDemosMsg>(th),
+            {
+                let p = zrowui_material.BottomAppBarProps.new("pv-bab", "Mail", .Embedded)
+                p.leading = .Some(zrowui_material.AppBarAction.new("menu", "Folders", .Menu))
+                p.fab_icon = .Pencil
+                p.fab_label = "Compose"
+                zrowui_material.bottom_app_bar<NavDemosMsg>(th, p, zrowui_material.BottomAppBarState.new(.End, [zrowui_material.AppBarAction.new("star", "Star", .Star)]), .Noop, pv_nav_s, .Noop)
+            },
+        ]),
+        .NavigationBar => pv_window<NavDemosMsg>(th, 264.0f32, true, [
+            pv_page<NavDemosMsg>(th), zrowui_material.navigation_bar<NavDemosMsg>(th, zrowui_material.NavigationBarProps.new("pv-nav", "Places", pv_places()), "home", pv_nav_s),
+        ]),
+        .NavigationDrawer => pv_fill<NavDemosMsg>(th, 0.0f32, [
+            pv_page<NavDemosMsg>(th),
+            {
+                let p = zrowui_material.NavigationDrawerProps.new("pv-drawer", "Mail", .Modal, nav_drawer_items())
+                p.header_title = "Mail"
+                p.max_width = 260.0f32
+                p.contained = true
+                zrowui_material.navigation_drawer<NavDemosMsg>(th, p, zrowui_material.NavigationDrawerState.new("inbox", true), pv_nav_s, .Noop)
+            },
+        ]),
+        .NavigationRail => pv_window<NavDemosMsg>(th, 264.0f32, false, [
+            zrowui_ui.box_view<NavDemosMsg>(th.row_style(zrowui_ui.Style.new().width(320.0f32).height(280.0f32).flex_shrink(0.0f32)), [
+                zrowui_material.navigation_rail<NavDemosMsg>(th, zrowui_material.NavigationRailProps.new("pv-rail", "Places", pv_places()), zrowui_material.NavigationRailState.new(false), "home", .Noop, pv_nav_s),
+                pv_page<NavDemosMsg>(th),
+            ]),
+        ]),
+        .Tabs => pv_window<NavDemosMsg>(th, 264.0f32, false, [
+            zrowui_material.tabs<NavDemosMsg>(th, zrowui_material.TabsProps.new("pv-tabs", "Mail", [zrowui_material.TabItem.new("a", "Inbox"), zrowui_material.TabItem.new("b", "Sent"), zrowui_material.TabItem.new("c", "Drafts")]), zrowui_material.TabsState.new("a"), pv_nav_s),
+            pv_page<NavDemosMsg>(th),
+        ]),
+        _ => pv_col<NavDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_overlays_s(_s: str) -> OverlaysDemosMsg { .Noop }
+
+fn pv_overlays(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<OverlaysDemosMsg> {
+    let cs = th.colors
+    match demo {
+        .Dialogs => pv_fill<OverlaysDemosMsg>(th, 64.0f32, [
+            pv_page<OverlaysDemosMsg>(th),
+            zrowui_material.material_dialog<OverlaysDemosMsg>(
+                th, zrowui_material.DialogProps.new("pv-dialog", "Archive message?").with_dismiss("Cancel").with_confirm("OK").with_open(true).with_contained(true),
+                .None, .Noop, .Noop, pv_overlays_s,
+            ),
+        ]),
+        .BottomSheets => pv_fill<OverlaysDemosMsg>(th, 0.0f32, [
+            pv_page<OverlaysDemosMsg>(th),
+            zrowui_material.bottom_sheet<OverlaysDemosMsg>(
+                th, zrowui_material.BottomSheetProps.new("pv-sheet", "Move to").with_open(true).with_fit_to_contents(true).with_show_drag_handle(true).with_contained(true),
+                zrowui_material.BottomSheetState.new(.Expanded),
+                zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new(), [
+                    zrowui_material.m3_text<OverlaysDemosMsg>(th, "Work", .BodyLarge, cs.on_surface),
+                ]),
+                [], .Noop, .Noop, .Noop, .Noop, .Noop,
+            ),
+        ]),
+        .SideSheets => pv_fill<OverlaysDemosMsg>(th, 0.0f32, [
+            pv_page<OverlaysDemosMsg>(th),
+            zrowui_material.side_sheet<OverlaysDemosMsg>(
+                th, zrowui_material.SideSheetProps.new("pv-side", "Details").with_open(true).with_width(200.0f32).with_contained(true), zrowui_material.SideSheetState.new(.Expanded),
+                zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().gap(12.0f32), [
+                    zrowui_material.m3_text<OverlaysDemosMsg>(th, "Maya Patel", .BodyLarge, cs.on_surface), zrowui_material.m3_text<OverlaysDemosMsg>(th, "Friday, 9:15", .BodyMedium, cs.on_surface_variant),
+                ]),
+                [], .Noop,
+            ),
+        ]),
+        _ => pv_col<OverlaysDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_feedback_s(_s: str) -> FeedbackDemosMsg { .Noop }
+
+fn pv_feedback_icon(th: zrowui_material.MaterialTheme, ic: zrowui_material.IconId, label: str, v: zrowui_material.IconButtonVariant, on: bool) -> zrowui_ui.View<FeedbackDemosMsg> {
+    zrowui_material.icon_button<FeedbackDemosMsg>(th, zrowui_material.IconButtonProps.new(ic, label).with_test_id("pv-i-$label").with_variant(v).with_checked(on), .Noop)
+}
+
+fn pv_feedback(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<FeedbackDemosMsg> {
+    match demo {
+        .Menus => zrowui_ui.col<FeedbackDemosMsg>(zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(.Center).padding_top(24.0f32), [{
+            let st = zrowui_material.MenuState.new()
+            st.open_menu()
+            zrowui_material.material_menu<FeedbackDemosMsg>(th, zrowui_material.MenuProps.new("pv-menu", "").with_label("File").with_min_width(160.0f32), [
+                zrowui_material.MenuItemSpec.item("a", "Rename").with_icon(.Pencil), zrowui_material.MenuItemSpec.item("b", "Star").with_icon(.Star), zrowui_material.MenuItemSpec.item("c", "Delete").with_icon(.Trash),
+            ], st, pv_feedback_s, pv_feedback_s, .Noop, .Noop)
+        }]).with_key("pv-menu-room"),
+        .Tooltips => pv_col<FeedbackDemosMsg>(6.0f32, [
+            {
+                let st = zrowui_material.TooltipState.new()
+                st.show()
+                zrowui_material.material_tooltip<FeedbackDemosMsg>(th, zrowui_material.TooltipProps.plain("pv-tip", "", "Keep at the top"), st, pv_feedback_s, .Noop)
+            },
+            pv_feedback_icon(th, .Pin, "Keep at the top", .Tonal, false),
+        ]),
+        .Snackbars => pv_window<FeedbackDemosMsg>(th, 264.0f32, true, [pv_page<FeedbackDemosMsg>(th), {
+            let st = zrowui_material.SnackbarState.new()
+            st.contained = true
+            st.enqueue(zrowui_material.SnackbarEntry.new("pv-snack", "Archived").with_action("Undo"))
+            zrowui_material.snackbar_host<FeedbackDemosMsg>(th, st, .Noop, .Noop, .Noop, .Noop, .Noop)
+        }]),
+        _ => pv_col<FeedbackDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_content_u(_i: u64) -> ContentDemosMsg { .Noop }
+
+fn pv_line(th: zrowui_material.MaterialTheme, name: str, icon: zrowui_material.IconId, pos: zrowui_material.ListItemPosition, on: bool) -> zrowui_ui.View<ContentDemosMsg> {
+    zrowui_material.list_item<ContentDemosMsg>(th, zrowui_material.ListItemProps.new("pv-list-$name", name).with_icons(.Some(icon), .None).with_selected(on).with_segmented(pos), .None, .None)
+}
+
+fn pv_content(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<ContentDemosMsg> {
+    let cs = th.colors
+    match demo {
+        .Cards => zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(.Center).padding_top(24.0f32), [zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().width(240.0f32).flex_shrink(0.0f32), [zrowui_material.material_card<ContentDemosMsg>(th, zrowui_material.CardProps.new("pv-card", .Elevated).with_label("Cedar grove").with_padding(0.0f32), .None, [
+            zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().size(240.0f32, 96.0f32).border_radius_each(12.0f32, 12.0f32, 0.0f32, 0.0f32).clip(true), [
+                zrowui_material.shapeable_image_view_with_aspect<ContentDemosMsg>(
+                    th,
+                    zrowui_material.ShapeableImageProps.new("pv-card-image", 240.0f32, 96.0f32).with_shape(zrowui_material.ShapeAppearance.rounded(0.0f32)).with_scale_type(.CenterCrop)
+                        .with_vector_key("m3-trail-pv", .None).with_ax_label("Cedar grove, drawn"),
+                    48.0f32, 48.0f32, .Some(ct_landscape_vector(.Elevated, cs)),
+                ),
+            ]),
+            zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().padding(16.0f32).gap(4.0f32), [
+                zrowui_material.m3_text<ContentDemosMsg>(th, "Cedar grove", .TitleMedium, cs.on_surface),
+                zrowui_material.m3_text<ContentDemosMsg>(th, "Follow the blue markers.", .BodyMedium, cs.on_surface_variant),
+            ]),
+        ], .None)])]).with_key("pv-card-room"),
+        .Lists => zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(264.0f32).padding_xy(12.0f32, 0.0f32), [zrowui_material.material_list<ContentDemosMsg>(th, zrowui_material.ListProps.new("pv-list").with_segmented(true), [
+            pv_line(th, "Route map", .Compass, .First, false),
+            pv_line(th, "Trail photos", .Heart, .Last, true),
+        ])]).with_key("pv-list-room"),
+        .Badges => pv_row<ContentDemosMsg>(th, 32.0f32, [
+            zrowui_material.badged_box<ContentDemosMsg>(th, zrowui_material.BadgeProps.dot().with_test_id("pv-badge-1"), zrowui_material.material_icon<ContentDemosMsg>(.Bell, 24.0f32, cs.on_surface_variant)),
+            zrowui_material.badged_box<ContentDemosMsg>(th, zrowui_material.BadgeProps.count(7u32).with_test_id("pv-badge-2"), zrowui_material.material_icon<ContentDemosMsg>(.Mail, 24.0f32, cs.on_surface_variant)),
+        ]),
+        .Dividers => zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().width(144.0f32).gap(12.0f32), [
+            zrowui_material.m3_text<ContentDemosMsg>(th, "Distance", .BodyMedium, cs.on_surface),
+            zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.horizontal()),
+            zrowui_material.m3_text<ContentDemosMsg>(th, "Climb", .BodyMedium, cs.on_surface),
+            zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.horizontal()),
+            zrowui_material.m3_text<ContentDemosMsg>(th, "Time", .BodyMedium, cs.on_surface),
+        ]),
+        .Carousel => {
+            let items = ct_carousel_items(cs)
+            let _: Option<zrowui_material.CarouselItem> = try items.pop()
+            zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().width(256.0f32).flex_shrink(0.0f32), [zrowui_material.carousel<ContentDemosMsg>(
+                th, zrowui_material.CarouselProps.new("pv-car", .MultiBrowse).with_viewport_extent(264.0f32).with_item_height(128.0f32).with_controls(false).with_rtl(th.rtl),
+                items.view_of(), zrowui_material.CarouselState.new(0u64), pv_content_u, .Noop, .Noop, .Noop, .Noop, .Noop,
+            )]).with_key("pv-car-room")
+        },
+        _ => pv_col<ContentDemosMsg>(0.0f32, []),
+    }
+}
+
+fn pv_pickers_d(_i: u32) -> PickersDemosMsg { .Noop }
+
+fn pv_pickers(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<PickersDemosMsg> {
+    let cs = th.colors
+    match demo {
+        .DatePickers => pv_cut<PickersDemosMsg>(360.0f32, 0.75f32, -146.0f32, zrowui_material.date_picker_range<PickersDemosMsg>(
+            th, pk_date_props(false), PickersDemosState.init().date_st, pv_pickers_d, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop,
+        )),
+        .TimePickers => pv_cut<PickersDemosMsg>(330.0f32, 0.75f32, 16.0f32, zrowui_material.time_picker_with_focus<PickersDemosMsg>(
+            th, zrowui_material.TimePickerProps.new("pv-time", false), zrowui_material.TimePickerState.new(10u32, 30u32, false),
+            .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop,
+        )),
+        .Typography => pv_row<PickersDemosMsg>(th, 12.0f32, [
+            zrowui_material.m3_text<PickersDemosMsg>(th, "Aa", .DisplayMedium, cs.on_surface),
+            zrowui_material.m3_text<PickersDemosMsg>(th, "Aa", .HeadlineSmall, cs.on_surface_variant),
+            zrowui_material.m3_text<PickersDemosMsg>(th, "Aa", .BodyMedium, cs.on_surface_variant),
+        ]),
+        _ => pv_col<PickersDemosMsg>(0.0f32, []),
+    }
+}
+
+fn demo_preview(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<OverviewMsg> {
+    match demo {
+        .Buttons | .IconButtons | .ButtonGroups | .SplitButtons | .SegmentedButtons | .FloatingActionButtons | .ExtendedFABs | .FABMenu | .Toolbars => pv_actions(th, demo).map<ActionsDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .Switches | .Checkboxes | .RadioButtons | .Chips => pv_selection(th, demo).map<SelectionDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .TextFields | .SearchBar => pv_fields(th, demo).map<FieldsDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .LoadingIndicator | .ProgressIndicators | .Sliders => pv_range(th, demo).map<RangeDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .AppBar | .BottomAppBar | .NavigationBar | .NavigationDrawer | .NavigationRail | .Tabs => pv_nav(th, demo).map<NavDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .Dialogs | .BottomSheets | .SideSheets => pv_overlays(th, demo).map<OverlaysDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .Menus | .Tooltips | .Snackbars => pv_feedback(th, demo).map<FeedbackDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .Cards | .Lists | .Badges | .Dividers | .Carousel => pv_content(th, demo).map<ContentDemosMsg, OverviewMsg>({ move _m => .Noop }),
+        .DatePickers | .TimePickers | .Typography => pv_pickers(th, demo).map<PickersDemosMsg, OverviewMsg>({ move _m => .Noop }),
+    }
+}
+
+/// A loading indicator that stands still: a page at rest draws nothing.
+fn pv_loading() -> zrowui_material.LoadingIndicatorState {
+    let st = zrowui_material.LoadingIndicatorState.new()
+    st.advance_ms(1.0f32)
+    st
+}

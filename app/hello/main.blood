@@ -1,0 +1,40 @@
+// The smallest app with these components. README.md shows it.
+namespace zrowui_material_hello
+
+pub struct Water { pub glasses: u32 }
+
+pub enum Msg { Drink, Reset }
+
+pub fn update(mut s: Water, move msg: Msg) {
+    match msg {
+        .Drink => s.glasses = std.num.min(s.glasses + 1u32, 8u32)
+        .Reset => s.glasses = 0u32
+    }
+}
+
+pub fn view(s: Water) -> zrowui_ui.View<Msg> {
+    let th = zrowui_material.MaterialTheme.dark()
+    let part = s.glasses.to_f32() / 8.0f32
+    let wavy = zrowui_material.ProgressIndicatorProps.new().with_label("Water today").with_value(part)
+        .with_linear_width(280.0f32).with_wave(3.0f32, 40.0f32, 40.0f32)
+    let drink = zrowui_material.ButtonProps.new("Drink a glass").with_test_id("drink").with_disabled(s.glasses == 8u32)
+    let reset = zrowui_material.ButtonProps.new("Start again").with_test_id("reset").with_variant(.Text)
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).gap(24.0f32).align_items(.Center).justify_content(.Center).background_color(th.colors.surface),
+        [
+            zrowui_material.m3_text<Msg>(th, "${s.glasses} of 8 glasses", .HeadlineMedium, th.colors.on_surface),
+            zrowui_material.linear_progress_indicator<Msg>(th, wavy, zrowui_material.ProgressState.determinate(part)),
+            zrowui_ui.row<Msg>(zrowui_ui.Style.new().gap(8.0f32), [
+                zrowui_material.material_button<Msg>(th, reset, .None, .Reset),
+                zrowui_material.material_button<Msg>(th, drink, .None, .Drink),
+            ]),
+        ],
+    )
+}
+
+pub fn main() -> u8 {
+    provide { zrowui_ui.Native, std.sys.Host } {
+        let window = zrowui_ui.AppConfig.default_with("Water", 480u32, 320u32).with_ui_font_in("Roboto", ["fonts"])
+        zrowui_ui.run<Water, Msg>(window, Water { glasses: 3u32 }, view, update).to_u8()
+    }
+}

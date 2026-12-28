@@ -1,0 +1,151 @@
+namespace zrowui_material_film
+
+// What the hand does in each film of the README. Names are test ids of the gallery, times are frames of a film of 60 a second.
+
+enum Step {
+    /// To a part of the node: 0.5, 0.5 is its middle.
+    Go { id: str, fx: f32, fy: f32, over: u32 },
+    Press,
+    Release,
+    Rest(u32),
+    /// Another demo.
+    Show { demo: zrowui_material_gallery_views.DemoId },
+    Dark(bool),
+    Contrast(u64),
+    Rtl(bool),
+    Font(u64),
+}
+
+struct Take {
+    /// Width by height of the picture in points.
+    size: [f32; 2]
+    dark: bool
+    steps: Vec<Step>
+}
+
+fn go(id: str, over: u32) -> Step { .Go { id: id.clone(), fx: 0.5f32, fy: 0.5f32, over: over } }
+fn go_to(id: str, fx: f32, fy: f32, over: u32) -> Step { .Go { id: id.clone(), fx: fx, fy: fy, over: over } }
+
+/// Go there, press, and wait for what comes of it.
+fn click(mut v: Vec<Step>, id: str, over: u32, wait: u32) {
+    v.push(go(id, over))
+    v.push(.Press)
+    v.push(.Rest(6u32))
+    v.push(.Release)
+    v.push(.Rest(wait))
+}
+
+/// Holds one place of a node and takes it to another.
+fn drag(mut v: Vec<Step>, id: str, from: [f32; 2], to: [f32; 2], over: u32) {
+    v.push(go_to(id, from[0], from[1], 26u32))
+    v.push(.Press)
+    v.push(.Rest(6u32))
+    v.push(go_to(id, to[0], to[1], over))
+    v.push(.Rest(8u32))
+    v.push(.Release)
+    v.push(.Rest(16u32))
+}
+
+fn show(mut v: Vec<Step>, demo: zrowui_material_gallery_views.DemoId) {
+    v.push(.Show { demo: demo })
+    v.push(.Rest(24u32))
+}
+
+const WIDE: [f32; 2] = [800.0f32, 600.0f32]
+/// The calendar is taller than the other demos.
+const TALL: [f32; 2] = [880.0f32, 660.0f32]
+
+fn take_of(name: str) -> Option<Take> {
+    let v: Vec<Step> = []
+    match name {
+        "banner" => {
+            v.push(.Rest(40u32))
+            drag(mut v, "hero-brightness", [0.6f32, 0.5f32], [0.92f32, 0.5f32], 40u32)
+            click(mut v, "hero-play", 34u32, 40u32)
+            click(mut v, "hero-like", 18u32, 26u32)
+            v.push(.Dark(false))
+            v.push(.Rest(50u32))
+            click(mut v, "hero-play", 20u32, 40u32)
+            click(mut v, "hero-switch", 40u32, 40u32)
+            click(mut v, "hero-switch", 6u32, 40u32)
+            drag(mut v, "hero-brightness", [0.92f32, 0.5f32], [0.6f32, 0.5f32], 44u32)
+            click(mut v, "hero-like", 34u32, 20u32)
+            v.push(.Dark(true))
+            v.push(.Rest(60u32))
+            .Some(Take { size: [960.0f32, 336.0f32], dark: true, steps: move v })
+        }
+        "actions" => {
+            show(mut v, .ButtonGroups)
+            click(mut v, "guest-group-invite", 24u32, 12u32)
+            click(mut v, "guest-group-invite", 4u32, 14u32)
+            click(mut v, "guest-group-remove", 18u32, 16u32)
+            click(mut v, "way-group-way-2", 26u32, 30u32)
+            show(mut v, .SplitButtons)
+            click(mut v, "send-options", 26u32, 50u32)
+            show(mut v, .FABMenu)
+            click(mut v, "create", 28u32, 60u32)
+            .Some(Take { size: WIDE, dark: true, steps: move v })
+        }
+        "range" => {
+            show(mut v, .Sliders)
+            drag(mut v, "slider-volume", [0.65f32, 0.5f32], [0.28f32, 0.5f32], 40u32)
+            drag(mut v, "slider-price", [0.7f32, 0.5f32], [0.92f32, 0.5f32], 36u32)
+            show(mut v, .ProgressIndicators)
+            drag(mut v, "upload-progress", [0.65f32, 0.5f32], [0.95f32, 0.5f32], 60u32)
+            show(mut v, .LoadingIndicator)
+            v.push(.Rest(110u32))
+            .Some(Take { size: WIDE, dark: false, steps: move v })
+        }
+        "pickers" => {
+            show(mut v, .TimePickers)
+            drag(mut v, "time-dial", [0.17f32, 0.31f32], [0.83f32, 0.69f32], 70u32)
+            v.push(.Rest(24u32))
+            show(mut v, .DatePickers)
+            click(mut v, "date-next", 30u32, 30u32)
+            click(mut v, "date-day-14", 30u32, 34u32)
+            .Some(Take { size: TALL, dark: true, steps: move v })
+        }
+        "navigation" => {
+            show(mut v, .Tabs)
+            click(mut v, "tabs-sent", 26u32, 26u32)
+            click(mut v, "tabs-archive", 20u32, 30u32)
+            show(mut v, .NavigationRail)
+            click(mut v, "rail-toggle", 26u32, 40u32)
+            click(mut v, "rail-sent", 20u32, 34u32)
+            show(mut v, .NavigationDrawer)
+            v.push(.Rest(40u32))
+            .Some(Take { size: WIDE, dark: false, steps: move v })
+        }
+        "surfaces" => {
+            show(mut v, .Carousel)
+            click(mut v, "albums-next", 26u32, 36u32)
+            click(mut v, "albums-next", 4u32, 40u32)
+            show(mut v, .BottomSheets)
+            v.push(.Rest(10u32))
+            drag(mut v, "bottom-handle", [0.5f32, 0.5f32], [0.5f32, 7.0f32], 30u32)
+            v.push(.Rest(30u32))
+            show(mut v, .Dialogs)
+            v.push(.Rest(50u32))
+            .Some(Take { size: WIDE, dark: true, steps: move v })
+        }
+        "themes" => {
+            show(mut v, .Buttons)
+            v.push(.Rest(24u32))
+            v.push(.Dark(true))
+            v.push(.Rest(50u32))
+            v.push(.Contrast(2u64))
+            v.push(.Rest(50u32))
+            v.push(.Contrast(0u64))
+            v.push(.Dark(false))
+            v.push(.Rtl(true))
+            v.push(.Rest(50u32))
+            v.push(.Rtl(false))
+            v.push(.Font(2u64))
+            v.push(.Rest(50u32))
+            v.push(.Font(4u64))
+            v.push(.Rest(60u32))
+            .Some(Take { size: WIDE, dark: false, steps: move v })
+        }
+        _ => .None
+    }
+}

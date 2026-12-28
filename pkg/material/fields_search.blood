@@ -1,0 +1,641 @@
+namespace zrowui_material
+
+// Material 3 SearchBar & expandable SearchView suggestion panel.
+// Docked 56px pill bar (filled or outlined) with anchored `on_top` suggestion overlay,
+// Escape closing while preserving the query, arrow/Tab highlight navigation, and transition states.
+
+const SRCH_HEIGHT: f32 = D_M3_COMP_SEARCH_BAR_CONTAINER_HEIGHT
+const SRCH_PILL_RADIUS: f32 = D_M3_COMP_SEARCH_BAR_CONTAINER_HEIGHT * 0.5f32
+const SRCH_TARGET: f32 = D_MTRL_MIN_TOUCH_TARGET_SIZE
+const SRCH_ICON_GAP: f32 = D_M3_COMP_SEARCH_BAR_CONTAINED_ICON_LABEL_GAP
+const SRCH_SIDE_INSET: f32 = D_M3_COMP_SEARCH_BAR_CONTAINED_LEADING_SPACE
+const SRCH_NO_ICON_INSET: f32 = D_M3_SEARCHBAR_TEXT_MARGIN_START_NO_NAVIGATION_ICON
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum SearchTransitionState {
+    Hidden,
+    Showing,
+    Shown,
+    Hiding,
+}
+
+@derive(Eq, Show)
+pub struct SearchSuggestion {
+    pub id: str
+    pub label: str
+    pub subtitle: str
+    pub leading_icon: Option<IconId>
+}
+
+pub fn SearchSuggestion.new(id: str, label: str) -> SearchSuggestion {
+    SearchSuggestion {
+        id: id.clone(),
+        label: label.clone(),
+        subtitle: "",
+        leading_icon: .None,
+    }
+}
+
+pub fn SearchSuggestion.with_subtitle(move s: SearchSuggestion, sub: str) -> SearchSuggestion {
+    s.subtitle = sub.clone()
+    s
+}
+
+pub fn SearchSuggestion.with_icon(move s: SearchSuggestion, ic: IconId) -> SearchSuggestion {
+    s.leading_icon = .Some(ic)
+    s
+}
+
+@derive(Eq, Show)
+pub struct SearchBarProps {
+    pub test_id: str
+    pub label: str
+    pub value: str
+    pub variant: TextFieldVariant
+    pub disabled: bool
+    pub hide_navigation_icon: bool
+    pub navigation_icon: Option<IconId>
+    pub trailing_icon: Option<IconId>
+    pub search_prefix_text: str
+    pub divider_visible: bool
+    pub text_centered: bool
+    pub max_width: f32
+    pub suggestions: Vec<SearchSuggestion>
+}
+
+pub fn SearchBarProps.new(test_id: str, label: str, value: str) -> SearchBarProps {
+    SearchBarProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        value: value.clone(),
+        variant: .Filled,
+        disabled: false,
+        hide_navigation_icon: false,
+        navigation_icon: .None,
+        trailing_icon: .None,
+        search_prefix_text: "",
+        divider_visible: true,
+        text_centered: false,
+        max_width: 0.0f32,
+        suggestions: [],
+    }
+}
+
+pub fn SearchBarProps.with_variant(move p: SearchBarProps, v: TextFieldVariant) -> SearchBarProps {
+    p.variant = v
+    p
+}
+
+pub fn SearchBarProps.with_disabled(move p: SearchBarProps, d: bool) -> SearchBarProps {
+    p.disabled = d
+    p
+}
+
+pub fn SearchBarProps.with_hide_navigation_icon(move p: SearchBarProps, hide: bool) -> SearchBarProps {
+    p.hide_navigation_icon = hide
+    p
+}
+
+pub fn SearchBarProps.with_navigation_icon(move p: SearchBarProps, ic: IconId) -> SearchBarProps {
+    p.navigation_icon = .Some(ic)
+    p
+}
+
+pub fn SearchBarProps.with_trailing_icon(move p: SearchBarProps, ic: IconId) -> SearchBarProps {
+    p.trailing_icon = .Some(ic)
+    p
+}
+
+pub fn SearchBarProps.with_prefix(move p: SearchBarProps, prefix: str) -> SearchBarProps {
+    p.search_prefix_text = prefix.clone()
+    p
+}
+
+pub fn SearchBarProps.with_divider_visible(move p: SearchBarProps, visible: bool) -> SearchBarProps {
+    p.divider_visible = visible
+    p
+}
+
+pub fn SearchBarProps.with_text_centered(move p: SearchBarProps, centered: bool) -> SearchBarProps {
+    p.text_centered = centered
+    p
+}
+
+pub fn SearchBarProps.with_max_width(move p: SearchBarProps, mw: f32) -> SearchBarProps {
+    p.max_width = std.f32.max(0.0f32, mw)
+    p
+}
+
+pub fn SearchBarProps.with_suggestions(move p: SearchBarProps, move items: Vec<SearchSuggestion>) -> SearchBarProps {
+    p.suggestions = move items
+    p
+}
+
+@derive(Eq, Show)
+pub struct SearchBarState {
+    pub query: str
+    pub expanded: bool
+    pub transition_state: SearchTransitionState
+    pub highlighted_idx: Option<u64>
+    pub auto_show_keyboard: bool
+    pub query_dirty: bool
+}
+
+pub fn SearchBarState.new(query: str) -> SearchBarState {
+    SearchBarState {
+        query: query.clone(),
+        expanded: false,
+        transition_state: .Hidden,
+        highlighted_idx: .None,
+        auto_show_keyboard: true,
+        query_dirty: !query.is_empty(),
+    }
+}
+
+pub fn SearchBarState.show(mut st: SearchBarState) {
+    if !st.expanded {
+        st.expanded = true
+        st.transition_state = .Showing
+        st.highlighted_idx = .None
+    }
+}
+
+/// Hides the expanded search panel while preserving `st.query` (matching M3 Escape behavior).
+pub fn SearchBarState.hide(mut st: SearchBarState) {
+    if st.expanded {
+        st.expanded = false
+        st.transition_state = .Hiding
+        st.highlighted_idx = .None
+    }
+}
+
+pub fn SearchBarState.expand(mut st: SearchBarState, skip_animation: bool) -> bool {
+    if st.expanded { return false }
+    st.expanded = true
+    st.transition_state = if skip_animation { .Shown } else { .Showing }
+    st.highlighted_idx = .None
+    true
+}
+
+pub fn SearchBarState.collapse(mut st: SearchBarState, skip_animation: bool) -> bool {
+    if !st.expanded { return false }
+    st.expanded = false
+    st.transition_state = if skip_animation { .Hidden } else { .Hiding }
+    st.highlighted_idx = .None
+    true
+}
+
+/// True while opening or shown, false as soon as dismissal starts (`SearchViewRef.isShowing`).
+pub fn SearchBarState.is_showing(st: SearchBarState) -> bool {
+    st.expanded && match st.transition_state {
+        .Showing => true,
+        .Shown => true,
+        _ => false,
+    }
+}
+
+pub fn SearchBarState.is_expanded(st: SearchBarState) -> bool {
+    st.expanded
+}
+
+pub fn SearchBarState.set_text(mut st: SearchBarState, text: str) {
+    st.query = text.clone()
+    st.query_dirty = true
+    st.highlighted_idx = .None
+}
+
+pub fn SearchBarState.clear_text(mut st: SearchBarState) {
+    st.query = ""
+    st.query_dirty = true
+    st.highlighted_idx = .None
+}
+
+pub fn SearchBarState.move_highlight(mut st: SearchBarState, delta: i32, match_count: u64) -> bool {
+    if match_count == 0u64 {
+        st.highlighted_idx = .None
+        return false
+    }
+    let next: u64 = match st.highlighted_idx {
+        .Some(cur) => {
+            if delta >= 0i32 {
+                (cur + 1u64) % match_count
+            } else if cur == 0u64 {
+                match_count - 1u64
+            } else {
+                cur - 1u64
+            }
+        },
+        .None => if delta >= 0i32 { 0u64 } else { match_count - 1u64 },
+    }
+    st.highlighted_idx = .Some(next)
+    true
+}
+
+pub fn SearchBarState.reset_transition(mut st: SearchBarState) {
+    st.transition_state = match st.transition_state {
+        .Showing => .Shown,
+        .Hiding => .Hidden,
+        other => other,
+    }
+}
+
+pub fn filter_search_suggestions(items: Vec<SearchSuggestion>, query: str) -> Vec<u64> {
+    let q = fld_trim_ascii(query)
+    let out: Vec<u64> = []
+    for i in 0u64..items.len() {
+        if q.is_empty() || fld_contains_ci(items[i].label, q) || fld_contains_ci(items[i].subtitle, q) {
+            out.push(i)
+        }
+    }
+    out
+}
+
+/// Renders a Material 3 docked pill SearchBar with an expandable anchored `on_top` suggestion panel,
+/// Escape dismissing while keeping query text, arrow/Tab keyboard navigation, and animated transitions.
+pub fn search_bar<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: SearchBarProps,
+    st: SearchBarState,
+    move on_change: Msg,
+    move on_submit: Msg,
+    move on_open: Msg,
+    move on_close: Msg,
+    on_select_suggestion: Option<fn(u64) -> Msg>,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    let tid = props.test_id.clone()
+    let anchor_id = "$tid-container"
+    let group_name = "m3-search-$tid"
+    let expanded = st.expanded && !props.disabled
+    let outlined = !expanded && props.variant == .Outlined
+    let centered = !expanded && props.text_centered
+    let has_nav = expanded || !props.hide_navigation_icon
+    let has_trailing = props.trailing_icon.is_some()
+    let eff_query = if st.query_dirty || !st.query.is_empty() {
+        st.query.clone()
+    } else {
+        props.value.clone()
+    }
+
+    let bg = if outlined { th.colors.surface } else { th.colors.surface_container_high }
+    let op = if props.disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 }
+    let radius = if expanded { D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE } else { SRCH_PILL_RADIUS }
+
+    let bar_t = if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else if expanded {
+        m3_emphasized_decel(300u16)
+    } else {
+        m3_emphasized_accel(250u16)
+    }
+    let layer_t = if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else {
+        m3_color_transition(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16())
+    }
+
+    let side_inset_start = if has_nav {
+        SRCH_SIDE_INSET
+    } else if centered && has_trailing {
+        SRCH_SIDE_INSET + SRCH_TARGET + SRCH_ICON_GAP
+    } else {
+        SRCH_NO_ICON_INSET
+    }
+    let side_inset_end = if has_trailing {
+        SRCH_SIDE_INSET
+    } else if centered && has_nav {
+        SRCH_SIDE_INSET + SRCH_TARGET + SRCH_ICON_GAP
+    } else {
+        SRCH_NO_ICON_INSET
+    }
+
+    let bar_kids: Vec<zrowui_ui.View<Msg>> = []
+
+    // Hover/focus/pressed state layer over the pill.
+    let sl = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .border_radius(radius)
+            .background_color(th.colors.on_surface)
+            .opacity(0.0f32)
+            .pointer_events(.None),
+        [],
+    ).with_key("$tid-state-layer").with_transition(layer_t)
+    if !props.disabled && !expanded {
+        sl = sl
+            .when_group(group_name, .Hovered, zrowui_ui.Style.new().opacity(D_M3_COMP_SEARCH_BAR_HOVER_STATE_LAYER_OPACITY))
+            .when_group(group_name, .FocusWithin, zrowui_ui.Style.new().opacity(D_M3_SYS_STATE_FOCUS_STATE_LAYER_OPACITY))
+            .when_group(group_name, .Pressed, zrowui_ui.Style.new().opacity(D_M3_COMP_SEARCH_BAR_PRESSED_STATE_LAYER_OPACITY))
+    }
+    bar_kids.push(move sl)
+
+    // Leading navigation icon (Search when collapsed, Back arrow when expanded).
+    if expanded {
+        let back_ic: IconId = if th.rtl { .ArrowRight } else { .ArrowLeft }
+        let back_btn = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(SRCH_TARGET, SRCH_TARGET)
+                .border_radius(SRCH_TARGET * 0.5f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .flex_shrink(0.0f32)
+                .cursor(.Pointer),
+            [
+                m3_state_layer<Msg>("$tid-back", th.colors.on_surface, SRCH_TARGET * 0.5f32, false, true),
+                material_icon<Msg>(back_ic, 24.0f32, th.colors.on_surface),
+            ],
+        ).with_key("$tid-back")
+            .with_test_id("$tid-back")
+            .group("$tid-back")
+            .with_role("button")
+            .with_ax_label("Close search")
+            .with_focusable(true)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .on_click(on_close.clone())
+        bar_kids.push(move back_btn)
+    } else if !props.hide_navigation_icon {
+        let nav_ic = props.navigation_icon ?? .Search
+        let nav_tint = if props.navigation_icon.is_some() {
+            th.colors.on_surface
+        } else {
+            th.colors.on_surface_variant
+        }
+        let nav_btn = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(SRCH_TARGET, SRCH_TARGET)
+                .border_radius(SRCH_TARGET * 0.5f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .flex_shrink(0.0f32)
+                .cursor(if props.disabled { .Default } else { .Pointer }),
+            [
+                m3_state_layer<Msg>("$tid-nav", th.colors.on_surface, SRCH_TARGET * 0.5f32, props.disabled, true),
+                material_icon<Msg>(nav_ic, 24.0f32, nav_tint),
+            ],
+        ).with_key("$tid-navigation")
+            .with_test_id("$tid-navigation")
+            .group("$tid-nav")
+            .with_role("button")
+            .with_ax_label(props.label)
+            .with_state(.Disabled, props.disabled)
+            .with_disabled(props.disabled)
+        if !props.disabled {
+            nav_btn = nav_btn
+                .with_focusable(true)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .on_click(on_open.clone())
+        }
+        bar_kids.push(move nav_btn)
+    }
+
+    // Optional search prefix shown while expanded.
+    if expanded && !props.search_prefix_text.is_empty() {
+        let prefix_st = zrowui_ui.Style.new()
+            .no_wrap()
+            .ellipsis()
+            .flex_shrink(0.0f32)
+        prefix_st = if th.rtl {
+            prefix_st.margin_right(SRCH_ICON_GAP).margin_left(D_M3_COMP_SEARCH_VIEW_LEADING_SPACE)
+        } else {
+            prefix_st.margin_left(SRCH_ICON_GAP).margin_right(D_M3_COMP_SEARCH_VIEW_LEADING_SPACE)
+        }
+        let prefix_v = m3_text<Msg>(th, props.search_prefix_text, .BodyLarge, th.colors.on_surface_variant)
+            .merge_style(prefix_st)
+            .with_key("$tid-prefix")
+            .with_test_id("$tid-prefix")
+        if !th.reduced_motion {
+            prefix_v = prefix_v
+                .with_transition(layer_t)
+                .with_enter(zrowui_engine.EnterMotion.fade())
+        }
+        bar_kids.push(move prefix_v)
+    }
+
+    // Main search input editor.
+    let ed_margin_start = if has_nav && !(expanded && !props.search_prefix_text.is_empty()) { SRCH_ICON_GAP } else { 0.0f32 }
+    let ed_margin_end = if has_trailing { SRCH_ICON_GAP } else { 0.0f32 }
+    let editor_st = type_role_style(th, .BodyLarge)
+        .flex_grow(1.0f32)
+        .min_width(0.0f32)
+        .height(SRCH_HEIGHT)
+        .border_width(0.0f32)
+        .background_color(zrowui_ui.transparent())
+        .color(th.colors.on_surface)
+        .text_align(logical_text_align(th, true, centered))
+    editor_st = if th.rtl {
+        editor_st.margin_right(ed_margin_start).margin_left(ed_margin_end)
+    } else {
+        editor_st.margin_left(ed_margin_start).margin_right(ed_margin_end)
+    }
+    let editor = zrowui_ui.text_field<Msg>(tid, eff_query, props.label, editor_st)
+        .caret_color(th.colors.primary)
+        .selection_color(th.colors.primary_container)
+        .placeholder_color(th.colors.on_surface_variant)
+        .with_disabled(props.disabled)
+        .with_focusable(!props.disabled)
+        .with_role("searchBox")
+        .with_ax_label(props.label)
+        .with_state(.Expanded, expanded)
+    if !props.disabled {
+        editor = editor
+            .on_change(move on_change)
+            .on_submit(move on_submit)
+            .on_focus(on_open.clone())
+    } else {
+        let _ = on_change
+        let _ = on_submit
+    }
+    if expanded && st.auto_show_keyboard {
+        editor = editor.autofocus()
+    }
+    bar_kids.push(move editor)
+
+    // Trailing icon (optional).
+    if props.trailing_icon is .Some(tic) {
+        let trail_btn = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(SRCH_TARGET, SRCH_TARGET)
+                .border_radius(SRCH_TARGET * 0.5f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .flex_shrink(0.0f32),
+            [material_icon<Msg>(tic, 24.0f32, th.colors.on_surface_variant)],
+        ).with_key("$tid-trailing")
+            .with_test_id("$tid-trailing")
+        bar_kids.push(move trail_btn)
+    }
+
+    let bar_st = th.row_style(
+        logical_padding_tblr(
+            zrowui_ui.Style.new()
+                .align_items(.Center)
+                .height(SRCH_HEIGHT)
+                .border_radius(radius)
+                .background_color(bg)
+                .opacity(op),
+            th.rtl,
+            0.0f32,
+            side_inset_start,
+            0.0f32,
+            side_inset_end,
+        ),
+    )
+    if outlined {
+        bar_st = bar_st.border(D_M3_SEARCHBAR_OUTLINED_STROKE_WIDTH, th.colors.outline)
+    }
+    if props.max_width > 0.0f32 {
+        bar_st = bar_st.max_width(props.max_width)
+    }
+    let bar = zrowui_ui.box_view<Msg>(bar_st, move bar_kids)
+        .with_key(anchor_id)
+        .with_test_id(anchor_id)
+        .with_id(anchor_id)
+        .with_role("search")
+        .with_ax_label(props.label)
+        .group(group_name)
+        .with_transition(bar_t)
+    if !props.disabled {
+        bar = bar.on_key_down(move on_key_down)
+        if !expanded {
+            bar = bar
+                .merge_style(zrowui_ui.Style.new().cursor(.Pointer))
+                .on_click(move on_open)
+        } else {
+            let _ = on_open
+        }
+    } else {
+        let _ = on_key_down
+        let _ = on_open
+    }
+    if expanded {
+        bar = bar.on_key("Escape", on_close.clone())
+    }
+
+    let root_kids: Vec<zrowui_ui.View<Msg>> = [move bar]
+
+    // Expandable anchored suggestion panel (`on_top` + `on_dismiss` preserving query).
+    if expanded && !props.suggestions.is_empty() {
+        let matches = filter_search_suggestions(props.suggestions, eff_query)
+        let panel_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.divider_visible {
+            panel_kids.push(
+                zrowui_ui.divider<Msg>(th.colors.outline, D_M3_SEARCHVIEW_DIVIDER_SIZE)
+                    .with_key("$tid-divider")
+                    .with_test_id("$tid-divider"),
+            )
+        }
+        let rows: Vec<zrowui_ui.View<Msg>> = []
+        for m in 0u64..matches.len() {
+            let idx = matches[m]
+            let item = props.suggestions[idx].clone()
+            let is_hi = match st.highlighted_idx {
+                .Some(h) => h == m,
+                .None => false,
+            }
+            let row_bg = if is_hi {
+                th.colors.secondary_container
+            } else {
+                zrowui_ui.transparent()
+            }
+            let row_fg = if is_hi {
+                th.colors.on_secondary_container
+            } else {
+                th.colors.on_surface
+            }
+            let row_content: Vec<zrowui_ui.View<Msg>> = []
+            if item.leading_icon is .Some(ic) {
+                let sug_ic_st = zrowui_ui.Style.new().flex_shrink(0.0f32)
+                sug_ic_st = if th.rtl { sug_ic_st.margin_left(12.0f32) } else { sug_ic_st.margin_right(12.0f32) }
+                row_content.push(
+                    material_icon<Msg>(ic, 20.0f32, th.colors.on_surface_variant)
+                        .merge_style(sug_ic_st),
+                )
+            }
+            let text_col_kids: Vec<zrowui_ui.View<Msg>> = [
+                m3_text<Msg>(th, item.label, .BodyLarge, row_fg)
+                    .merge_style(zrowui_ui.Style.new().no_wrap().ellipsis()),
+            ]
+            if !item.subtitle.is_empty() {
+                text_col_kids.push(
+                    m3_text<Msg>(th, item.subtitle, .BodySmall, th.colors.on_surface_variant)
+                        .merge_style(zrowui_ui.Style.new().no_wrap().ellipsis()),
+                )
+            }
+            row_content.push(
+                zrowui_ui.col<Msg>(
+                    zrowui_ui.Style.new().flex_grow(1.0f32).min_width(0.0f32),
+                    move text_col_kids,
+                ),
+            )
+            let row_st = th.row_style(
+                zrowui_ui.Style.new()
+                    .align_items(.Center)
+                    .min_height(SRCH_TARGET)
+                    .padding_xy(D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE, 6.0f32)
+                    .background_color(row_bg)
+                    .cursor(.Pointer),
+            )
+            let row_v = zrowui_ui.box_view<Msg>(row_st, move row_content)
+                .with_key("$tid-sug-${item.id}")
+                .with_test_id("$tid-result-$m")
+                .with_role("option")
+                .with_ax_label(item.label)
+                .with_state(.Selected, is_hi)
+                .keep_in_view(is_hi)
+                .when(.Hovered, zrowui_ui.Style.new().background_color(th.colors.surface_container_highest))
+                .when(.FocusVisible, m3_focus_ring(th))
+            if on_select_suggestion is .Some(pick_fn) {
+                row_v = row_v.on_click(pick_fn(idx))
+            }
+            rows.push(move row_v)
+        }
+        if matches.is_empty() {
+            rows.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new()
+                        .min_height(SRCH_TARGET)
+                        .justify_content(.Center)
+                        .padding_xy(D_M3_COMP_SEARCH_VIEW_LEADING_SPACE, 0.0f32),
+                    [m3_text<Msg>(th, "No results", .BodyLarge, th.colors.on_surface_variant)],
+                ).with_key("$tid-empty"),
+            )
+        }
+        panel_kids.push(
+            zrowui_ui.scroll_area<Msg>(
+                zrowui_ui.Style.new().max_height(300.0f32),
+                move rows,
+            ).with_key("$tid-results-scroll"),
+        )
+        let panel_st = zrowui_ui.Style.new()
+            .background_color(th.colors.surface_container_high)
+            .border_radius_each(0.0f32, 0.0f32, D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE, D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE)
+            .clip(true)
+        let panel = zrowui_ui.col<Msg>(panel_st, move panel_kids)
+            .with_key("$tid-results")
+            .with_test_id("$tid-results")
+            .with_role("list")
+            .with_ax_label("${props.label} suggestions")
+            .on_top()
+            .anchored_to(
+                anchor_id,
+                zrowui_ui.AnchoredPlacement.below().offset(2.0f32).match_width(),
+            )
+            .on_dismiss(move on_close)
+        if !th.reduced_motion {
+            panel = panel
+                .with_transition(bar_t)
+                .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32))
+                .with_exit(zrowui_engine.ExitMotion.fade(m3_emphasized_accel(150u16)))
+        }
+        panel = with_elevation<Msg>(move panel, 3u32, th.dark)
+        root_kids.push(move panel)
+    } else {
+        let _ = on_close
+    }
+
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().align_items(.Stretch),
+        move root_kids,
+    ).with_key("srch-$tid")
+}

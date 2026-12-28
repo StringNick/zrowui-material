@@ -1,0 +1,1311 @@
+namespace zrowui_material
+
+// Material 3 Slider & RangeSlider:
+// - Single-handle and multi-handle sorted sliders with minimum separation enforcement
+// - Centered midpoint fill mode, discrete tick dots, stop indicators, active/inactive thumb gaps
+// - Track icons automatically hidden when segment is too narrow
+// - Coincident handle disambiguation by drag direction, drag cancel value restoration
+// - Floating value bubble tooltip on drag/focus/hover
+// - Full horizontal, vertical (bottom-to-top), and RTL support.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum SliderOrientation {
+    Horizontal,
+    Vertical,
+}
+
+/// Configuration props for `slider` and `range_slider`.
+@derive(Eq, Show)
+pub struct SliderProps {
+    pub test_id: str
+    pub label: str
+    pub min: f32
+    pub max: f32
+    pub step: f32
+    pub centered: bool
+    pub orientation: SliderOrientation
+    pub disabled: bool
+    pub show_ticks: bool
+    pub show_label_bubble: bool
+    pub label_always_visible: bool
+    pub label_decimals: u32
+    pub track_height: f32
+    pub thumb_width: f32
+    pub thumb_height: f32
+    pub track_gap: f32
+    pub min_separation_value: f32
+    pub track_icon_start: Option<IconId>
+    pub track_icon_end: Option<IconId>
+    pub track_icon_size: f32
+    pub track_active_color: Option<zrowui_core_tree.Color>
+    pub track_inactive_color: Option<zrowui_core_tree.Color>
+    pub thumb_color: Option<zrowui_core_tree.Color>
+    pub tick_active_color: Option<zrowui_core_tree.Color>
+    pub tick_inactive_color: Option<zrowui_core_tree.Color>
+    pub halo_color: Option<zrowui_core_tree.Color>
+    pub halo_radius: f32
+    pub stop_indicator_size: f32
+    pub continuous_tick_count: u32
+    pub track_length: f32
+    pub rtl: bool
+}
+
+pub fn SliderProps.new(label: str, min: f32, max: f32) -> SliderProps {
+    SliderProps {
+        test_id: "",
+        label: label.clone(),
+        min: min,
+        max: if max > min { max } else { min + 100.0f32 },
+        step: 0.0f32,
+        centered: false,
+        orientation: .Horizontal,
+        disabled: false,
+        show_ticks: true,
+        show_label_bubble: true,
+        label_always_visible: false,
+        label_decimals: 2u32,
+        track_height: D_M3_COMP_SLIDER_INACTIVE_TRACK_HEIGHT,
+        thumb_width: D_M3_COMP_SLIDER_ACTIVE_HANDLE_WIDTH,
+        thumb_height: D_M3_COMP_SLIDER_ACTIVE_HANDLE_HEIGHT,
+        track_gap: D_M3_COMP_SLIDER_ACTIVE_HANDLE_LEADING_SPACE,
+        min_separation_value: 0.0f32,
+        track_icon_start: .None,
+        track_icon_end: .None,
+        track_icon_size: 16.0f32,
+        track_active_color: .None,
+        track_inactive_color: .None,
+        thumb_color: .None,
+        tick_active_color: .None,
+        tick_inactive_color: .None,
+        halo_color: .None,
+        halo_radius: D_MTRL_SLIDER_HALO_RADIUS,
+        stop_indicator_size: D_M3_COMP_SLIDER_STOP_INDICATOR_SIZE,
+        continuous_tick_count: 0u32,
+        track_length: 240.0f32,
+        rtl: false,
+    }
+}
+
+pub fn SliderProps.with_test_id(move p: SliderProps, id: str) -> SliderProps {
+    p.test_id = id.clone()
+    p
+}
+
+pub fn SliderProps.with_step(move p: SliderProps, step: f32) -> SliderProps {
+    p.step = std.f32.max(0.0f32, step)
+    p
+}
+
+pub fn SliderProps.with_centered(move p: SliderProps, on: bool) -> SliderProps {
+    p.centered = on
+    p
+}
+
+pub fn SliderProps.with_orientation(move p: SliderProps, o: SliderOrientation) -> SliderProps {
+    p.orientation = o
+    p
+}
+
+pub fn SliderProps.with_disabled(move p: SliderProps, on: bool) -> SliderProps {
+    p.disabled = on
+    p
+}
+
+pub fn SliderProps.with_ticks(move p: SliderProps, show: bool) -> SliderProps {
+    p.show_ticks = show
+    p
+}
+
+pub fn SliderProps.with_label_bubble(move p: SliderProps, show: bool, always: bool) -> SliderProps {
+    p.show_label_bubble = show
+    p.label_always_visible = always
+    p
+}
+
+pub fn SliderProps.with_min_separation(move p: SliderProps, sep: f32) -> SliderProps {
+    p.min_separation_value = std.f32.max(0.0f32, sep)
+    p
+}
+
+pub fn SliderProps.with_track_icons(move p: SliderProps, start: Option<IconId>, end: Option<IconId>) -> SliderProps {
+    p.track_icon_start = start
+    p.track_icon_end = end
+    p
+}
+
+pub fn SliderProps.with_rtl(move p: SliderProps, on: bool) -> SliderProps {
+    p.rtl = on
+    p
+}
+
+pub fn SliderProps.with_track_length(move p: SliderProps, len: f32) -> SliderProps {
+    p.track_length = std.f32.max(1.0f32, len)
+    p
+}
+
+fn slider_clamp01(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 0.0f32 }
+    std.f32.clamp(v, 0.0f32, 1.0f32)
+}
+
+fn slider_snap(v: f32, min: f32, max: f32, step: f32) -> f32 {
+    let clamped = if !std.f32.is_finite(v) { min } else { std.f32.clamp(v, min, max) }
+    if step <= 0.0f32 || !std.f32.is_finite(step) {
+        return clamped
+    }
+    let idx = std.f32.round((clamped - min) / step)
+    std.f32.clamp(min + idx * step, min, max)
+}
+
+fn slider_sort_f32(mut vals: Vec<f32>) {
+    let n = vals.len()
+    if n < 2u64 { return }
+    for i in 1u64..n {
+        let key = vals[i]
+        let j = i
+        while j > 0u64 && vals[j - 1u64] > key {
+            vals[j] = vals[j - 1u64]
+            j -= 1u64
+        }
+        vals[j] = key
+    }
+}
+
+fn slider_normalize_values(
+    input: [f32],
+    min: f32,
+    max: f32,
+    step: f32,
+    min_sep: f32,
+) -> Vec<f32> {
+    let n = input.len()
+    if n == 0u64 { return [min] }
+    let sorted: Vec<f32> = Vec.with_capacity(n)
+    for i in 0u64..n {
+        let v = input[i]
+        sorted.push(if std.f32.is_finite(v) { v } else { min })
+    }
+    slider_sort_f32(mut sorted)
+    let span = std.f32.max(0.0001f32, max - min)
+    let max_sep = if n > 1u64 { span / (n - 1u64).to_f32() } else { 0.0f32 }
+    let raw_sep = slider_snap(std.f32.max(0.0f32, min_sep), 0.0f32, span, step)
+    let spacing = std.f32.min(raw_sep, max_sep)
+    let out: Vec<f32> = Vec.with_capacity(n)
+    let floor_v = min
+    for i in 0u64..n {
+        let rem = (n - i - 1u64).to_f32()
+        let ceiling_v = max - rem * spacing
+        let clamped = std.f32.clamp(sorted[i], floor_v, std.f32.max(floor_v, ceiling_v))
+        let next = slider_snap(clamped, min, max, step)
+        out.push(next)
+        floor_v = next + spacing
+    }
+    out
+}
+
+fn slider_spacing(min: f32, max: f32, step: f32, min_sep: f32, count: u64) -> f32 {
+    if count < 2u64 { return 0.0f32 }
+    let span = std.f32.max(0.0001f32, max - min)
+    let raw = slider_snap(std.f32.max(0.0f32, min_sep), 0.0f32, span, step)
+    std.f32.min(raw, span / (count - 1u64).to_f32())
+}
+
+fn slider_pad_zeros(val: u64, width: u32) -> str {
+    let out = "$val"
+    while out.len() < width.to_u64() {
+        out = "0$out"
+    }
+    out
+}
+
+/// Interactive state for single and multi-thumb Material 3 sliders.
+@derive(Eq, Show)
+pub struct SliderState {
+    pub values: Vec<f32>
+    pub min: f32
+    pub max: f32
+    pub step: f32
+    pub min_separation_value: f32
+    pub centered: bool
+    pub active_thumb: Option<u64>
+    pub dragging: bool
+    pub pending_tie: bool
+    pub pending_anchor_norm: f32
+    pub focused_thumb: Option<u64>
+    pub hovered_thumb: Option<u64>
+    pub saved_values_on_drag_start: Vec<f32>
+    pub decimals: u32
+    pub auto_decimals: bool
+    pub track_length: f32
+}
+
+pub fn SliderState.single(value: f32, min: f32, max: f32, step: f32) -> SliderState {
+    let hi = if max > min { max } else { min + 100.0f32 }
+    let stp = if step > 0.0f32 && std.f32.is_finite(step) { step } else { 0.0f32 }
+    let raw: Vec<f32> = [value]
+    let norm = slider_normalize_values(raw.view_of(), min, hi, stp, 0.0f32)
+    SliderState {
+        values: norm.clone(),
+        min: min,
+        max: hi,
+        step: stp,
+        min_separation_value: 0.0f32,
+        centered: false,
+        active_thumb: .None,
+        dragging: false,
+        pending_tie: false,
+        pending_anchor_norm: 0.0f32,
+        focused_thumb: .None,
+        hovered_thumb: .None,
+        saved_values_on_drag_start: norm,
+        decimals: 2u32,
+        auto_decimals: true,
+        track_length: 240.0f32,
+    }
+}
+
+pub fn SliderState.range(move values: Vec<f32>, min: f32, max: f32, step: f32) -> SliderState {
+    let hi = if max > min { max } else { min + 100.0f32 }
+    let stp = if step > 0.0f32 && std.f32.is_finite(step) { step } else { 0.0f32 }
+    let norm = slider_normalize_values(values.view_of(), min, hi, stp, 0.0f32)
+    SliderState {
+        values: norm.clone(),
+        min: min,
+        max: hi,
+        step: stp,
+        min_separation_value: 0.0f32,
+        centered: false,
+        active_thumb: .None,
+        dragging: false,
+        pending_tie: false,
+        pending_anchor_norm: 0.0f32,
+        focused_thumb: .None,
+        hovered_thumb: .None,
+        saved_values_on_drag_start: norm,
+        decimals: 2u32,
+        auto_decimals: true,
+        track_length: 240.0f32,
+    }
+}
+
+pub fn SliderState.value(st: SliderState) -> f32 {
+    if st.values.is_empty() { st.min } else { st.values[0] }
+}
+
+pub fn SliderState.values_sorted(st: SliderState) -> Vec<f32> {
+    slider_normalize_values(st.values.view_of(), st.min, st.max, st.step, st.min_separation_value)
+}
+
+pub fn SliderState.set_value(mut st: SliderState, v: f32) {
+    let raw: Vec<f32> = [v]
+    st.values = slider_normalize_values(raw.view_of(), st.min, st.max, st.step, 0.0f32)
+}
+
+pub fn SliderState.set_values(mut st: SliderState, move vs: Vec<f32>) {
+    st.values = slider_normalize_values(vs.view_of(), st.min, st.max, st.step, st.min_separation_value)
+    if st.focused_thumb is .Some(i) {
+        if i >= st.values.len() { st.focused_thumb = .None }
+    }
+    if st.active_thumb is .Some(i) {
+        if i >= st.values.len() { st.active_thumb = .None }
+    }
+    if st.hovered_thumb is .Some(i) {
+        if i >= st.values.len() { st.hovered_thumb = .None }
+    }
+}
+
+/// Synchronizes domain, minimum separation, centering, decimals, and track length from `props`.
+pub fn SliderState.sync_from_props(mut st: SliderState, props: SliderProps) {
+    st.set_domain(props.min, props.max, props.step)
+    st.set_min_separation(props.min_separation_value)
+    st.centered = props.centered
+    st.set_decimals(props.label_decimals, st.auto_decimals)
+    st.set_track_length(props.track_length)
+}
+
+pub fn SliderState.set_centered(mut st: SliderState, on: bool) {
+    if st.centered == on { return }
+    st.centered = on
+    if st.values.len() == 1u64 {
+        let next = if on { (st.min + st.max) * 0.5f32 } else { st.min }
+        st.set_value(next)
+    }
+}
+
+pub fn SliderState.set_domain(mut st: SliderState, min: f32, max: f32, step: f32) {
+    if max <= min || !std.f32.is_finite(max - min) { return }
+    st.min = min
+    st.max = max
+    st.step = if step > 0.0f32 && std.f32.is_finite(step) { step } else { 0.0f32 }
+    st.values = slider_normalize_values(st.values.view_of(), st.min, st.max, st.step, st.min_separation_value)
+}
+
+pub fn SliderState.set_min_separation(mut st: SliderState, sep: f32) {
+    if std.f32.is_finite(sep) && sep >= 0.0f32 {
+        st.min_separation_value = sep
+        st.values = slider_normalize_values(st.values.view_of(), st.min, st.max, st.step, st.min_separation_value)
+    }
+}
+
+pub fn SliderState.set_decimals(mut st: SliderState, decimals: u32, auto_integer: bool) {
+    st.decimals = std.num.min(decimals, 6u32)
+    st.auto_decimals = auto_integer
+}
+
+pub fn SliderState.set_track_length(mut st: SliderState, len: f32) {
+    if std.f32.is_finite(len) && len > 0.0f32 {
+        st.track_length = len
+    }
+}
+
+pub fn SliderState.focus_thumb(mut st: SliderState, idx: Option<u64>) {
+    if idx is .Some(i) {
+        if i < st.values.len() { st.focused_thumb = .Some(i) } else { st.focused_thumb = .None }
+    } else {
+        st.focused_thumb = .None
+    }
+}
+
+pub fn SliderState.hover_thumb(mut st: SliderState, idx: Option<u64>) {
+    if idx is .Some(i) {
+        if i < st.values.len() { st.hovered_thumb = .Some(i) } else { st.hovered_thumb = .None }
+    } else {
+        st.hovered_thumb = .None
+    }
+}
+
+fn slider_thumb_bounds(st: SliderState, idx: u64) -> (f32, f32) {
+    let n = st.values.len()
+    let sp = slider_spacing(st.min, st.max, st.step, st.min_separation_value, n)
+    let lo = if idx == 0u64 { st.min } else { slider_snap(st.values[idx - 1u64] + sp, st.min, st.max, st.step) }
+    let hi = if idx + 1u64 >= n { st.max } else { slider_snap(st.values[idx + 1u64] - sp, st.min, st.max, st.step) }
+    (lo, std.f32.max(lo, hi))
+}
+
+fn slider_set_thumb_raw(mut st: SliderState, idx: u64, candidate: f32) -> bool {
+    if idx >= st.values.len() { return false }
+    let (lo, hi) = slider_thumb_bounds(st, idx)
+    let next = slider_snap(std.f32.clamp(candidate, lo, hi), st.min, st.max, st.step)
+    if std.f32.abs(next - st.values[idx]) < 0.00001f32 {
+        return false
+    }
+    st.values[idx] = next
+    true
+}
+
+/// Adjusts thumb `idx` by `delta` slider units, respecting step snapping and neighbor separation.
+pub fn SliderState.step_thumb(mut st: SliderState, idx: u64, delta: f32) -> bool {
+    if idx >= st.values.len() || !std.f32.is_finite(delta) { return false }
+    slider_set_thumb_raw(mut st, idx, st.values[idx] + delta)
+}
+
+fn slider_value_to_norm(st: SliderState, v: f32) -> f32 {
+    let span = st.max - st.min
+    if span <= 0.0f32 { 0.0f32 } else { slider_clamp01((v - st.min) / span) }
+}
+
+/// Begins a pointer drag at logical normalized position `norm` in `[0, 1]`.
+/// Defers coincident handle selection until `drag_to` establishes drag direction.
+pub fn SliderState.start_drag(mut st: SliderState, norm: f32, idx_hint: Option<u64>) {
+    if st.values.is_empty() { return }
+    let n = slider_clamp01(norm)
+    st.saved_values_on_drag_start = st.values.clone()
+    st.dragging = true
+    st.pending_tie = false
+    if idx_hint is .Some(hint) {
+        if hint < st.values.len() {
+            st.active_thumb = .Some(hint)
+            st.focused_thumb = .Some(hint)
+            let _ = slider_set_thumb_raw(mut st, hint, st.min + n * (st.max - st.min))
+            return
+        }
+    }
+    let count = st.values.len()
+    let best_idx = 0u64
+    let best_dist = std.f32.abs(slider_value_to_norm(st, st.values[0]) - n)
+    let tie = false
+    for i in 1u64..count {
+        let tn = slider_value_to_norm(st, st.values[i])
+        let dist = std.f32.abs(tn - n)
+        if dist < best_dist - 0.0001f32 {
+            best_dist = dist
+            best_idx = i
+            tie = false
+        } else if std.f32.abs(dist - best_dist) <= 0.0001f32 {
+            if best_dist < 0.04f32 {
+                tie = true
+            } else if tn < n {
+                best_idx = i
+            }
+        }
+    }
+    if tie {
+        st.active_thumb = .None
+        st.pending_tie = true
+        st.pending_anchor_norm = n
+    } else {
+        st.active_thumb = .Some(best_idx)
+        st.focused_thumb = .Some(best_idx)
+        let _ = slider_set_thumb_raw(mut st, best_idx, st.min + n * (st.max - st.min))
+    }
+}
+
+/// Continues an active drag to logical normalized position `norm` in `[0, 1]`.
+pub fn SliderState.drag_to(mut st: SliderState, norm: f32) -> bool {
+    if !st.dragging || st.values.is_empty() { return false }
+    let n = slider_clamp01(norm)
+    if st.pending_tie {
+        let delta = n - st.pending_anchor_norm
+        if std.f32.abs(delta) <= 0.002f32 {
+            return false
+        }
+        let count = st.values.len()
+        let lo_idx = 0u64
+        let best_dist = std.f32.abs(slider_value_to_norm(st, st.values[0]) - st.pending_anchor_norm)
+        for i in 1u64..count {
+            let d = std.f32.abs(slider_value_to_norm(st, st.values[i]) - st.pending_anchor_norm)
+            if d < best_dist - 0.0001f32 {
+                best_dist = d
+                lo_idx = i
+            }
+        }
+        let hi_idx = lo_idx
+        for i in (lo_idx + 1u64)..count {
+            let d = std.f32.abs(slider_value_to_norm(st, st.values[i]) - st.pending_anchor_norm)
+            if std.f32.abs(d - best_dist) <= 0.0001f32 {
+                hi_idx = i
+            }
+        }
+        let chosen = if delta > 0.0f32 { hi_idx } else { lo_idx }
+        st.pending_tie = false
+        st.active_thumb = .Some(chosen)
+        st.focused_thumb = .Some(chosen)
+    }
+    let .Some(active) = st.active_thumb else { return false }
+    slider_set_thumb_raw(mut st, active, st.min + n * (st.max - st.min))
+}
+
+/// Ends the active drag. When `cancelled` is true, restores values saved at `start_drag`.
+pub fn SliderState.end_drag(mut st: SliderState, cancelled: bool) {
+    if cancelled && st.saved_values_on_drag_start.len() == st.values.len() {
+        st.values = st.saved_values_on_drag_start.clone()
+    }
+    st.dragging = false
+    st.active_thumb = .None
+    st.pending_tie = false
+    st.hovered_thumb = .None
+}
+
+/// Formats a slider value cleanly with configurable decimal precision (no `-0`).
+pub fn SliderState.format_label(st: SliderState, v: f32) -> str {
+    if !std.f32.is_finite(v) { return "0" }
+    let dec = std.num.min(st.decimals, 6u32)
+    let is_int = st.auto_decimals && std.f32.abs(v - std.f32.round(v)) < 0.0005f32
+    if dec == 0u32 || is_int {
+        let rv = std.f32.round(v)
+        if std.f32.abs(rv) < 0.5f32 { return "0" }
+        let neg = rv < 0.0f32
+        let mag = std.f32.abs(rv).to_u64()
+        return if neg { "-$mag" } else { "$mag" }
+    }
+    let scale = 1u64
+    for _i in 0u32..dec {
+        scale = scale * 10u64
+    }
+    let scaled = std.f32.round(v * scale.to_f32())
+    if std.f32.abs(scaled) < 0.5f32 {
+        return "0.${slider_pad_zeros(0u64, dec)}"
+    }
+    let neg = scaled < 0.0f32
+    let mag = std.f32.abs(scaled).to_u64()
+    let whole = mag / scale
+    let frac = mag % scale
+    let frac_s = slider_pad_zeros(frac, dec)
+    if neg { "-$whole.$frac_s" } else { "$whole.$frac_s" }
+}
+
+fn slider_inset_px(props: SliderProps) -> f32 {
+    let rail = std.f32.max(0.0f32, props.track_height)
+    let handle = std.f32.max(0.0f32, props.thumb_width)
+    let tick_r = D_M3_COMP_SLIDER_STOP_INDICATOR_SIZE * 0.5f32
+    let extra = std.f32.max(
+        0.0f32,
+        std.f32.max(
+            std.f32.floor((rail - D_MTRL_SLIDER_TRACK_HEIGHT) * 0.5f32),
+            std.f32.max(
+                std.f32.floor(handle * 0.5f32) - D_MTRL_SLIDER_THUMB_RADIUS,
+                tick_r - D_MTRL_SLIDER_TICK_RADIUS,
+            ),
+        ),
+    )
+    D_MTRL_SLIDER_TRACK_SIDE_PADDING + extra
+}
+
+fn slider_norm_from_event_rtl(props: SliderProps, rtl: bool, ev: zrowui_ui.UiEvent) -> f32 {
+    let inset = slider_inset_px(props)
+    match props.orientation {
+        .Vertical => {
+            let h = std.f32.max(1.0f32, ev.box_h)
+            let travel = std.f32.max(1.0f32, h - 2.0f32 * inset)
+            slider_clamp01((h - inset - ev.local_y) / travel)
+        },
+        .Horizontal => {
+            let w = std.f32.max(1.0f32, ev.box_w)
+            let travel = std.f32.max(1.0f32, w - 2.0f32 * inset)
+            let raw = slider_clamp01((ev.local_x - inset) / travel)
+            if rtl { 1.0f32 - raw } else { raw }
+        },
+    }
+}
+
+/// Converts a pointer `UiEvent` inside a slider container to a logical normalized value in `[0, 1]`.
+pub fn slider_norm_from_event(props: SliderProps, ev: zrowui_ui.UiEvent) -> f32 {
+    slider_norm_from_event_rtl(props, props.rtl, ev)
+}
+
+/// Converts a pointer `UiEvent` to `[0, 1]`, honoring `props.rtl || th.rtl`.
+pub fn slider_norm_from_event_with_theme(th: MaterialTheme, props: SliderProps, ev: zrowui_ui.UiEvent) -> f32 {
+    slider_norm_from_event_rtl(props, props.rtl || th.rtl, ev)
+}
+
+fn slider_key_delta_rtl(props: SliderProps, rtl: bool, st: SliderState, key: str, repeat: bool) -> Option<f32> {
+    let is_rtl = props.orientation != .Vertical && rtl
+    let unit = if st.step > 0.0f32 { st.step } else { 1.0f32 }
+    let mult = if repeat {
+        std.f32.max(1.0f32, std.f32.round((st.max - st.min) / unit / 20.0f32))
+    } else {
+        1.0f32
+    }
+    let step_amt = unit * mult
+    let page_amt = if st.step > 0.0f32 {
+        std.f32.max(st.step, std.f32.round((st.max - st.min) / st.step / 10.0f32) * st.step)
+    } else {
+        std.f32.max(0.0f32, (st.max - st.min) / 10.0f32)
+    }
+    if key == "ArrowUp" || key == "+" || key == "=" {
+        return .Some(step_amt)
+    }
+    if key == "ArrowDown" || key == "-" || key == "_" {
+        return .Some(-step_amt)
+    }
+    if key == "ArrowRight" {
+        return .Some(if is_rtl { -step_amt } else { step_amt })
+    }
+    if key == "ArrowLeft" {
+        return .Some(if is_rtl { step_amt } else { -step_amt })
+    }
+    if key == "PageUp" {
+        return .Some(page_amt)
+    }
+    if key == "PageDown" {
+        return .Some(-page_amt)
+    }
+    if key == "Home" {
+        return .Some(-(st.max - st.min))
+    }
+    if key == "End" {
+        return .Some(st.max - st.min)
+    }
+    .None
+}
+
+/// Computes the logical step delta for keyboard adjustment events (arrows, +/-, PageUp/PageDown, Home/End, RTL flip).
+pub fn slider_key_delta(props: SliderProps, st: SliderState, key: str, repeat: bool) -> Option<f32> {
+    slider_key_delta_rtl(props, props.rtl, st, key, repeat)
+}
+
+/// Computes the logical step delta for keyboard adjustment events, honoring `props.rtl || th.rtl`.
+pub fn slider_key_delta_with_theme(th: MaterialTheme, props: SliderProps, st: SliderState, key: str, repeat: bool) -> Option<f32> {
+    slider_key_delta_rtl(props, props.rtl || th.rtl, st, key, repeat)
+}
+
+fn slider_outer_corner(distance: f32, has_gap: bool, corner: f32, inside: f32) -> f32 {
+    if has_gap && distance < corner { std.f32.max(distance, inside) } else { corner }
+}
+
+fn slider_segment_view<Msg>(
+    key: str,
+    vertical: bool,
+    rtl: bool,
+    norm_a: f32,
+    norm_b: f32,
+    gap_start: f32,
+    gap_end: f32,
+    cross_size: f32,
+    lead_r: f32,
+    trail_r: f32,
+    color: zrowui_core_tree.Color,
+    opacity: f32,
+    animate: bool,
+) -> zrowui_ui.View<Msg> {
+    let lo = slider_clamp01(std.f32.min(norm_a, norm_b))
+    let hi = slider_clamp01(std.f32.max(norm_a, norm_b))
+    let wrap_st = if vertical {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .bottom_pct(lo * 100.0f32)
+            .top_pct((1.0f32 - hi) * 100.0f32)
+            .width(cross_size)
+            .pointer_events(.None)
+    } else if rtl {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .right_pct(lo * 100.0f32)
+            .left_pct((1.0f32 - hi) * 100.0f32)
+            .height(cross_size)
+            .pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left_pct(lo * 100.0f32)
+            .right_pct((1.0f32 - hi) * 100.0f32)
+            .height(cross_size)
+            .pointer_events(.None)
+    }
+    let pill_st = if vertical {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(0.0f32)
+            .right(0.0f32)
+            .bottom(gap_start)
+            .top(gap_end)
+            .border_radius_each(trail_r, trail_r, lead_r, lead_r)
+            .background_color(color)
+            .opacity(opacity)
+            .pointer_events(.None)
+    } else if rtl {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(0.0f32)
+            .bottom(0.0f32)
+            .right(gap_start)
+            .left(gap_end)
+            .border_radius_each(trail_r, lead_r, lead_r, trail_r)
+            .background_color(color)
+            .opacity(opacity)
+            .pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(0.0f32)
+            .bottom(0.0f32)
+            .left(gap_start)
+            .right(gap_end)
+            .border_radius_each(lead_r, trail_r, trail_r, lead_r)
+            .background_color(color)
+            .opacity(opacity)
+            .pointer_events(.None)
+    }
+    let pill = zrowui_ui.box_view<Msg>(pill_st, []).with_key("$key-pill")
+    if animate {
+        pill = pill.with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16()))
+    }
+    zrowui_ui.box_view<Msg>(wrap_st, [move pill]).with_key(key)
+}
+
+fn slider_dot_view<Msg>(
+    key: str,
+    vertical: bool,
+    rtl: bool,
+    norm: f32,
+    rail: f32,
+    diameter: f32,
+    color: zrowui_core_tree.Color,
+) -> zrowui_ui.View<Msg> {
+    let half = diameter * 0.5f32
+    let pos_st = if vertical {
+        zrowui_ui.Style.new().position(.Absolute).bottom_pct(norm * 100.0f32).left((rail - diameter) * 0.5f32).height(0.0f32).width(diameter).pointer_events(.None)
+    } else if rtl {
+        zrowui_ui.Style.new().position(.Absolute).right_pct(norm * 100.0f32).top((rail - diameter) * 0.5f32).width(0.0f32).height(diameter).pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new().position(.Absolute).left_pct(norm * 100.0f32).top((rail - diameter) * 0.5f32).width(0.0f32).height(diameter).pointer_events(.None)
+    }
+    let dot_st = if vertical {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .bottom(-half)
+            .left(0.0f32)
+            .size(diameter, diameter)
+            .border_radius(half)
+            .background_color(color)
+            .pointer_events(.None)
+    } else if rtl {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .right(-half)
+            .top(0.0f32)
+            .size(diameter, diameter)
+            .border_radius(half)
+            .background_color(color)
+            .pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(-half)
+            .top(0.0f32)
+            .size(diameter, diameter)
+            .border_radius(half)
+            .background_color(color)
+            .pointer_events(.None)
+    }
+    zrowui_ui.box_view<Msg>(pos_st, [zrowui_ui.box_view<Msg>(dot_st, []).with_key("$key-d")]).with_key(key)
+}
+
+fn slider_impl<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    is_range: bool,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    move on_key_down: Option<Msg>,
+    move on_hover_end: Option<Msg>,
+    on_thumb_focus: Option<fn(u64) -> Msg>,
+    on_thumb_blur: Option<fn(u64) -> Msg>,
+    on_thumb_key_down: Option<fn(u64) -> Msg>,
+) -> zrowui_ui.View<Msg> {
+    let vertical = props.orientation == .Vertical
+    let rtl = !vertical && (props.rtl || th.rtl)
+    let valid_st_domain = st.max > st.min && std.f32.is_finite(st.max - st.min)
+    let min_v = if valid_st_domain { st.min } else { props.min }
+    let max_v = if valid_st_domain {
+        st.max
+    } else if props.max > props.min {
+        props.max
+    } else {
+        props.min + 100.0f32
+    }
+    let span = max_v - min_v
+    let step = if valid_st_domain {
+        std.f32.max(0.0f32, st.step)
+    } else {
+        std.f32.max(0.0f32, props.step)
+    }
+    let sep = if is_range { std.f32.max(props.min_separation_value, st.min_separation_value) } else { 0.0f32 }
+    let sorted = slider_normalize_values(st.values.view_of(), min_v, max_v, step, sep)
+    let count = sorted.len()
+    let multiple = count > 1u64
+    let centered = !multiple && (props.centered || st.centered)
+    let rail = std.f32.max(2.0f32, props.track_height)
+    let thumb_w = std.f32.max(2.0f32, props.thumb_width)
+    let thumb_h = std.f32.max(2.0f32, props.thumb_height)
+    let base_gap = std.f32.max(0.0f32, props.track_gap)
+    let inset = slider_inset_px(props)
+    let corner = rail * 0.5f32
+    let inside = std.f32.min(rail * 0.5f32, D_M3_COMP_SLIDER_ACTIVE_HANDLE_WIDTH * 0.5f32)
+    let eff_len = if st.track_length > 0.0f32 && st.track_length != 240.0f32 {
+        st.track_length
+    } else {
+        std.f32.max(1.0f32, props.track_length)
+    }
+    let travel = std.f32.max(1.0f32, eff_len - 2.0f32 * inset)
+    let widget_cross = std.f32.max(D_MTRL_SLIDER_WIDGET_HEIGHT, std.f32.max(rail, thumb_h))
+        let animate = !st.dragging && !th.reduced_motion
+    let active_col = if props.disabled { th.colors.on_surface } else { props.track_active_color ?? th.colors.primary }
+    let inactive_col = if props.disabled { th.colors.on_surface } else { props.track_inactive_color ?? th.colors.secondary_container }
+    let active_op = if props.disabled { D_M3_COMP_SLIDER_DISABLED_ACTIVE_TRACK_OPACITY } else { 1.0f32 }
+    let inactive_op = if props.disabled { D_M3_COMP_SLIDER_DISABLED_INACTIVE_TRACK_OPACITY } else { 1.0f32 }
+    let tick_active_col = if props.disabled {
+        th.colors.inverse_on_surface
+    } else {
+        props.tick_active_color ?? th.colors.on_primary
+    }
+    let tick_inactive_col = if props.disabled {
+        th.colors.on_surface
+    } else {
+        props.tick_inactive_color ?? th.colors.on_secondary_container
+    }
+    let thumb_col = if props.disabled { th.colors.on_surface } else { props.thumb_color ?? th.colors.primary }
+    let thumb_op = if props.disabled { D_M3_COMP_SLIDER_DISABLED_HANDLE_OPACITY } else { 1.0f32 }
+    let halo_col = props.halo_color ?? alpha(th.colors.primary, D_M3_SYS_STATE_HOVER_STATE_LAYER_OPACITY)
+    let norms: Vec<f32> = Vec.with_capacity(count)
+    for i in 0u64..count {
+        norms.push(slider_clamp01((sorted[i] - min_v) / span))
+    }
+    let pressed_w = std.f32.round(thumb_w * 0.5f32)
+    let shrink_on = base_gap > 0.0f32
+    let gap_for: Vec<f32> = Vec.with_capacity(count)
+    for i in 0u64..count {
+        let is_held = if st.active_thumb is .Some(a) { st.dragging && a == i } else { false }
+        let g = if is_held && shrink_on {
+            std.f32.max(0.0f32, base_gap - std.f32.floor((thumb_w - pressed_w) * 0.5f32))
+        } else {
+            base_gap
+        }
+        gap_for.push(g)
+    }
+    let n0 = norms[0]
+    let n_last = norms[count - 1u64]
+    let lead_r = slider_outer_corner(n0 * travel, base_gap > 0.0f32, corner, inside)
+    let trail_r = slider_outer_corner((1.0f32 - n_last) * travel, base_gap > 0.0f32, corner, inside)
+    let before_mid = centered && n_last < 0.5f32
+    let active_lo = if multiple { n0 } else if !centered { 0.0f32 } else if before_mid { n_last } else { 0.5f32 }
+    let active_hi = if multiple { n_last } else if before_mid { 0.5f32 } else { n_last }
+    let rail_kids: Vec<zrowui_ui.View<Msg>> = []
+    // Leading inactive segment (range or centered), extended by outer cap radius past 0%.
+    if (multiple || centered) && active_lo > 0.001f32 {
+        let g_end = if multiple { gap_for[0] } else if before_mid { gap_for[0] } else { base_gap }
+        rail_kids.push(slider_segment_view<Msg>(
+            "m3-sl-inact-lead", vertical, rtl, 0.0f32, active_lo, -corner, g_end,
+            rail, lead_r, inside, inactive_col, inactive_op, animate,
+        ))
+    }
+    // Active segment(s).
+    if multiple {
+        for i in 1u64..count {
+            rail_kids.push(slider_segment_view<Msg>(
+                "m3-sl-act-$i", vertical, rtl, norms[i - 1u64], norms[i], gap_for[i - 1u64], gap_for[i],
+                rail, inside, inside, active_col, active_op, animate,
+            ))
+        }
+    } else if active_hi > active_lo + 0.0005f32 || centered {
+        let g_s = if centered && before_mid { gap_for[0] } else if !centered { -corner } else { 0.0f32 }
+        let g_e = if before_mid { 0.0f32 } else { gap_for[0] }
+        let a_lr = if centered { inside } else { lead_r }
+        let a_rr = if centered { inside } else { inside }
+        rail_kids.push(slider_segment_view<Msg>(
+            "m3-sl-act-0", vertical, rtl, active_lo, active_hi, g_s, g_e,
+            rail, a_lr, a_rr, active_col, active_op, animate,
+        ))
+    }
+    // Trailing inactive segment, extended by outer cap radius past 100%.
+    if active_hi < 0.999f32 {
+        let g_s = if centered && n_last <= 0.5f32 { base_gap } else { gap_for[count - 1u64] }
+        rail_kids.push(slider_segment_view<Msg>(
+            "m3-sl-inact-trail", vertical, rtl, active_hi, 1.0f32, g_s, -corner,
+            rail, inside, trail_r, inactive_col, inactive_op, animate,
+        ))
+    }
+    // Track icons (hidden automatically when their segment is too narrow).
+    let icon_sz = std.f32.max(0.0f32, props.track_icon_size)
+    let icon_pad = D_M3_SLIDER_TRACK_ICON_PADDING
+    let min_icon_seg = icon_sz + 2.0f32 * icon_pad
+    if props.track_icon_start is .Some(ic_start) {
+        let act_gap_s = if multiple || (centered && before_mid) { gap_for[0] } else { 0.0f32 }
+        let act_gap_e = if multiple { gap_for[1] } else if before_mid { 0.0f32 } else { gap_for[0] }
+        let act_end_norm = if multiple { norms[1] } else { active_hi }
+        let seg_px = (act_end_norm - active_lo) * travel - (act_gap_s + act_gap_e)
+        if icon_sz > 0.0f32 && seg_px >= min_icon_seg {
+            let ic_off = act_gap_s + icon_pad
+            let ic_col = if props.disabled { th.colors.inverse_on_surface } else { th.colors.on_primary }
+            let ic_v = material_icon<Msg>(ic_start, icon_sz, ic_col)
+            let ic_wrap_st = if vertical {
+                zrowui_ui.Style.new().position(.Absolute).bottom_pct(active_lo * 100.0f32).left((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).translate(0.0f32, -ic_off).pointer_events(.None)
+            } else if rtl {
+                zrowui_ui.Style.new().position(.Absolute).right_pct(active_lo * 100.0f32).top((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).translate(-ic_off, 0.0f32).pointer_events(.None)
+            } else {
+                zrowui_ui.Style.new().position(.Absolute).left_pct(active_lo * 100.0f32).top((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).translate(ic_off, 0.0f32).pointer_events(.None)
+            }
+            rail_kids.push(zrowui_ui.box_view<Msg>(ic_wrap_st, [move ic_v]).with_key("m3-sl-ic-start"))
+        }
+    }
+    if props.track_icon_end is .Some(ic_end) {
+        let seg_px = (1.0f32 - active_hi) * travel
+        if icon_sz > 0.0f32 && seg_px >= min_icon_seg {
+            let ic_col = if props.disabled { th.colors.on_surface } else { th.colors.on_secondary_container }
+            let ic_v = material_icon<Msg>(ic_end, icon_sz, ic_col)
+            let ic_wrap_st = if vertical {
+                zrowui_ui.Style.new().position(.Absolute).top(icon_pad).left((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).pointer_events(.None)
+            } else if rtl {
+                zrowui_ui.Style.new().position(.Absolute).left(icon_pad).top((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).pointer_events(.None)
+            } else {
+                zrowui_ui.Style.new().position(.Absolute).right(icon_pad).top((rail - icon_sz) * 0.5f32).size(icon_sz, icon_sz).pointer_events(.None)
+            }
+            rail_kids.push(zrowui_ui.box_view<Msg>(ic_wrap_st, [move ic_v]).with_key("m3-sl-ic-end"))
+        }
+    }
+    // Discrete tick dots (or continuous_tick_count when specified).
+    let tick_limit = std.f32.floor(travel / D_MTRL_SLIDER_TICK_MIN_SPACING).to_u64() + 1u64
+    let tick_count = if step > 0.0f32 && props.show_ticks {
+        let desired = std.f32.round(span / step).to_u64() + 1u64
+        std.num.min(desired, tick_limit)
+    } else if props.show_ticks && props.continuous_tick_count >= 2u32 {
+        std.num.min(props.continuous_tick_count.to_u64(), tick_limit)
+    } else {
+        0u64
+    }
+    if tick_count >= 2u64 {
+        let intervals = tick_count - 1u64
+        let tick_d = D_M3_COMP_SLIDER_STOP_INDICATOR_SIZE
+        for i in 0u64..(intervals + 1u64) {
+            let tn = i.to_f32() / intervals.to_f32()
+            let t_px = tn * travel
+            let overlaps_thumb = false
+            for t in 0u64..count {
+                if std.f32.abs(t_px - norms[t] * travel) <= gap_for[t] + thumb_w * 0.5f32 {
+                    overlaps_thumb = true
+                }
+            }
+            let overlaps_mid = centered && std.f32.abs(t_px - 0.5f32 * travel) <= base_gap
+            if !overlaps_thumb && !overlaps_mid {
+                let on_active = tn >= active_lo && tn <= active_hi
+                let tc = if on_active { tick_active_col } else { tick_inactive_col }
+                rail_kids.push(slider_dot_view<Msg>("m3-sl-tick-$i", vertical, rtl, tn, rail, tick_d, tc))
+            }
+        }
+    }
+    // Stop indicator dots at track ends.
+    let stop_d = std.f32.max(0.0f32, props.stop_indicator_size)
+    if stop_d > 0.0f32 {
+        let end_overlap = false
+        for t in 0u64..count {
+            if std.f32.abs(travel - norms[t] * travel) <= gap_for[t] + thumb_w * 0.5f32 {
+                end_overlap = true
+            }
+        }
+        if !end_overlap {
+            rail_kids.push(slider_dot_view<Msg>("m3-sl-stop-end", vertical, rtl, 1.0f32, rail, stop_d, tick_inactive_col))
+        }
+        if multiple || centered {
+            let start_overlap = false
+            for t in 0u64..count {
+                if norms[t] * travel <= gap_for[t] + thumb_w * 0.5f32 {
+                    start_overlap = true
+                }
+            }
+            if !start_overlap {
+                rail_kids.push(slider_dot_view<Msg>("m3-sl-stop-start", vertical, rtl, 0.0f32, rail, stop_d, tick_inactive_col))
+            }
+        }
+    }
+    // Build thumbs + optional halos + floating value bubbles.
+    let thumb_kids: Vec<zrowui_ui.View<Msg>> = []
+    let halo_r = std.f32.max(0.0f32, props.halo_radius)
+    for i in 0u64..count {
+        let tn = norms[i]
+        let val = sorted[i]
+        let is_active = if st.active_thumb is .Some(a) { st.dragging && a == i } else { false }
+        let is_focused = if st.focused_thumb is .Some(f) { f == i } else { false }
+        let is_hovered = if st.hovered_thumb is .Some(h) { h == i } else { false }
+        let pressed = is_active || is_focused
+        let tw = if pressed && shrink_on { pressed_w } else { thumb_w }
+        let th_dim = std.f32.max(2.0f32, thumb_h - (if is_focused && shrink_on { D_M3_SLIDER_FOCUS_RING_THUMB_HEIGHT_DECREASE } else { 0.0f32 }))
+        let handle_kids: Vec<zrowui_ui.View<Msg>> = []
+        if !props.disabled && (pressed || is_hovered) && halo_r > 0.0f32 {
+            let h_st = zrowui_ui.Style.new()
+                .position(.Absolute)
+                .size(halo_r * 2.0f32, halo_r * 2.0f32)
+                .border_radius(halo_r)
+                .background_color(halo_col)
+                .pointer_events(.None)
+            handle_kids.push(zrowui_ui.box_view<Msg>(h_st, []).with_key("m3-sl-halo-$i"))
+        }
+        let pill_w = if vertical { th_dim } else { tw }
+        let pill_h = if vertical { tw } else { th_dim }
+        let pill_st = zrowui_ui.Style.new()
+            .size(pill_w, pill_h)
+            .border_radius(std.f32.min(pill_w, pill_h) * 0.5f32)
+            .background_color(thumb_col)
+            .opacity(thumb_op)
+        if is_focused && !props.disabled {
+            pill_st = pill_st.outline(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, D_M3_SLIDER_FOCUS_RING_PADDING, th.colors.secondary)
+        }
+        let pill_v = zrowui_ui.box_view<Msg>(pill_st, []).with_key("m3-sl-handle-pill-$i")
+        if animate {
+            pill_v = pill_v.with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16()))
+        }
+        handle_kids.push(move pill_v)
+        let show_bubble = props.show_label_bubble && !props.disabled && (props.label_always_visible || is_active || is_focused || is_hovered)
+        let label_text = st.format_label(val)
+        if show_bubble {
+            let face = th.type_style(.BodySmall)
+            let sc = if th.font_scale > 0.0f32 { th.font_scale } else { 1.0f32 }
+            let fs = std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.font_size, sc)))
+            let label_adv = 0.0f32
+            for ch in label_text.chars() {
+                label_adv += button_ascii_advance(ch, fs)
+            }
+            let bubble_w = std.f32.max(D_M3_TOOLTIP_MINWIDTH, std.f32.ceil(label_adv) + 16.0f32)
+            let bubble_h = D_M3_SLIDER_LABEL_MINHEIGHT
+            let bubble_text = zrowui_ui.text<Msg>(
+                label_text.clone(),
+                type_role_style(th, .BodySmall).color(th.colors.inverse_on_surface).no_wrap(),
+            ).with_key("m3-sl-bubble-txt-$i")
+            let clearance = (widget_cross + th_dim) * 0.5f32 + D_MTRL_SLIDER_LABEL_PADDING
+            let b_st = zrowui_ui.Style.new()
+                .position(.Absolute)
+                .min_height(bubble_h)
+                .min_width(D_M3_TOOLTIP_MINWIDTH)
+                .padding_xy(8.0f32, 0.0f32)
+                .border_radius(bubble_h * 0.5f32)
+                .background_color(th.colors.inverse_surface)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .pointer_events(.None)
+            if vertical {
+                let thumb_cy = inset + tn * travel
+                let max_bottom = std.f32.max(0.0f32, eff_len - bubble_h)
+                let clamped_bottom = std.f32.clamp(thumb_cy - bubble_h * 0.5f32, 0.0f32, max_bottom)
+                let shift_y = -(clamped_bottom - (thumb_cy - bubble_h * 0.5f32))
+                b_st = b_st.right(clearance).translate(0.0f32, shift_y)
+            } else {
+                let thumb_cx = if rtl { eff_len - (inset + tn * travel) } else { inset + tn * travel }
+                let max_left = std.f32.max(0.0f32, eff_len - bubble_w)
+                let clamped_left = std.f32.clamp(thumb_cx - bubble_w * 0.5f32, 0.0f32, max_left)
+                let shift_x = clamped_left - (thumb_cx - bubble_w * 0.5f32)
+                b_st = b_st.bottom(clearance).translate(shift_x, 0.0f32)
+            }
+            let bubble_v = zrowui_ui.box_view<Msg>(b_st, [move bubble_text])
+                .with_key("m3-sl-bubble-$i")
+                .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16()))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.6f32))
+            handle_kids.push(move bubble_v)
+        }
+        let thumb_hit = std.f32.max(widget_cross, 24.0f32)
+        let anchor_st = if vertical {
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .bottom_pct(tn * 100.0f32)
+                .left(0.0f32)
+                .right(0.0f32)
+                .height(0.0f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .z_index(if is_focused || is_active { 2i32 } else { 1i32 })
+        } else if rtl {
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .right_pct(tn * 100.0f32)
+                .top(0.0f32)
+                .bottom(0.0f32)
+                .width(0.0f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .z_index(if is_focused || is_active { 2i32 } else { 1i32 })
+        } else {
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .left_pct(tn * 100.0f32)
+                .top(0.0f32)
+                .bottom(0.0f32)
+                .width(0.0f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .z_index(if is_focused || is_active { 2i32 } else { 1i32 })
+        }
+        let suffix = if !multiple {
+            ""
+        } else if i == 0u64 {
+            " minimum"
+        } else if i + 1u64 == count {
+            " maximum"
+        } else {
+            " ${i + 1u64} of $count"
+        }
+        let ax_label = "${props.label}$suffix $label_text"
+        let thumb_node_st = zrowui_ui.Style.new()
+            .size(thumb_hit, thumb_hit)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .pointer_events(.None)
+        let thumb_v = zrowui_ui.box_view<Msg>(thumb_node_st, move handle_kids)
+        if is_range {
+            thumb_v = thumb_v
+                .with_role("slider")
+                .with_ax_label(ax_label)
+                .with_focusable(!props.disabled)
+                .with_disabled(props.disabled)
+                .when(.FocusVisible, zrowui_ui.Style.new().outline(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, D_M3_SLIDER_FOCUS_RING_PADDING, th.colors.secondary))
+            if !props.disabled {
+                if on_thumb_focus is .Some(focus_fn) {
+                    thumb_v = thumb_v.on_focus(focus_fn(i))
+                }
+                if on_thumb_blur is .Some(blur_fn) {
+                    thumb_v = thumb_v.on_blur(blur_fn(i))
+                }
+                if on_thumb_key_down is .Some(key_fn) {
+                    thumb_v = thumb_v.on_key_down(key_fn(i))
+                }
+            }
+        }
+        if is_range && !props.test_id.is_empty() {
+            thumb_v = thumb_v.with_test_id("${props.test_id}-thumb-$i").with_key("m3-sl-thumb-$i")
+        } else if !props.test_id.is_empty() {
+            thumb_v = thumb_v.with_test_id("${props.test_id}-thumb").with_key("m3-sl-thumb-0")
+        } else {
+            thumb_v = thumb_v.with_key("m3-sl-thumb-$i")
+        }
+        thumb_kids.push(zrowui_ui.box_view<Msg>(anchor_st, [move thumb_v]).with_key("m3-sl-anchor-$i"))
+    }
+    let rail_wrap_st = if vertical {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(inset)
+            .bottom(inset)
+            .width(rail)
+            .align_items(.Center)
+            .pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(inset)
+            .right(inset)
+            .height(rail)
+            .align_items(.Center)
+            .pointer_events(.None)
+    }
+    let way_st = if vertical {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(inset)
+            .bottom(inset)
+            .left(0.0f32)
+            .right(0.0f32)
+            .pointer_events(.None)
+    } else {
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(inset)
+            .right(inset)
+            .top(0.0f32)
+            .bottom(0.0f32)
+            .pointer_events(.None)
+    }
+    let track_box_st = if vertical {
+        zrowui_ui.Style.new()
+            .height_pct(100.0f32)
+            .width(widget_cross)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .cursor(if props.disabled { .Default } else { .Pointer })
+    } else {
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .height(widget_cross)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .cursor(if props.disabled { .Default } else { .Pointer })
+    }
+    let track_box = zrowui_ui.box_view<Msg>(track_box_st, [
+        zrowui_ui.box_view<Msg>(rail_wrap_st, move rail_kids).with_key("m3-sl-rail"),
+        zrowui_ui.box_view<Msg>(way_st, move thumb_kids).with_key("m3-sl-way"),
+    ])
+        .with_role(if is_range { "group" } else { "slider" })
+        .with_ax_label(props.label)
+        .with_disabled(props.disabled)
+        .with_focusable(!is_range && !props.disabled)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue("pick")
+        .on_pointer_down(move on_pointer_down)
+        .on_pointer_move(move on_pointer_move)
+        .on_pointer_up(move on_pointer_up)
+    match on_key_down {
+        .Some(msg) => { track_box = track_box.on_key_down(move msg) },
+        .None => {},
+    }
+    match on_hover_end {
+        .Some(msg) => { track_box = track_box.on_hover_end(move msg) },
+        .None => {},
+    }
+    if !props.test_id.is_empty() {
+        track_box = track_box.with_test_id(props.test_id).with_key(props.test_id)
+    } else {
+        track_box = track_box.with_key(if is_range { "m3-range-slider" } else { "m3-slider" })
+    }
+    let outer_st = if vertical {
+        zrowui_ui.Style.new()
+            .height_pct(100.0f32)
+            .width(widget_cross)
+    } else {
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+    }
+    zrowui_ui.box_view<Msg>(outer_st, [move track_box]).with_key(if props.test_id.is_empty() { "m3-sl-outer" } else { "${props.test_id}-outer" })
+}
+
+/// Renders a single-handle Material 3 Slider.
+pub fn slider<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    slider_impl<Msg>(
+        th, props, st, false,
+        move on_pointer_down, move on_pointer_move, move on_pointer_up,
+        .Some(move on_key_down), .None, .None, .None, .None,
+    )
+}
+
+/// Renders a single-handle Material 3 Slider with an `on_hover_end` callback to clear `hovered_thumb`.
+pub fn slider_with_hover_end<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    move on_key_down: Msg,
+    move on_hover_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    slider_impl<Msg>(
+        th, props, st, false,
+        move on_pointer_down, move on_pointer_move, move on_pointer_up,
+        .Some(move on_key_down), .Some(move on_hover_end), .None, .None, .None,
+    )
+}
+
+/// Renders a multi-handle sorted Material 3 RangeSlider.
+///
+/// Per-handle test IDs follow `<test_id>-thumb-0`, `<test_id>-thumb-1`, ...
+pub fn range_slider<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    slider_impl<Msg>(
+        th, props, st, true,
+        move on_pointer_down, move on_pointer_move, move on_pointer_up,
+        .Some(move on_key_down), .None, .None, .None, .None,
+    )
+}
+
+/// Renders a multi-handle sorted Material 3 RangeSlider with per-thumb focus/blur/key callbacks.
+///
+/// Per-handle test IDs follow `<test_id>-thumb-0`, `<test_id>-thumb-1`, ...
+pub fn range_slider_with_focus<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    on_thumb_focus: fn(u64) -> Msg,
+    on_thumb_blur: fn(u64) -> Msg,
+    on_thumb_key_down: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    slider_impl<Msg>(
+        th, props, st, true,
+        move on_pointer_down, move on_pointer_move, move on_pointer_up,
+        .None, .None, .Some(on_thumb_focus), .Some(on_thumb_blur), .Some(on_thumb_key_down),
+    )
+}
+
+/// Renders a multi-handle sorted Material 3 RangeSlider with per-thumb focus/blur/key callbacks
+/// and an `on_hover_end` callback to clear `hovered_thumb`.
+pub fn range_slider_with_focus_and_hover<Msg>(
+    th: MaterialTheme,
+    props: SliderProps,
+    st: SliderState,
+    move on_pointer_down: Msg,
+    move on_pointer_move: Msg,
+    move on_pointer_up: Msg,
+    on_thumb_focus: fn(u64) -> Msg,
+    on_thumb_blur: fn(u64) -> Msg,
+    on_thumb_key_down: fn(u64) -> Msg,
+    move on_hover_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    slider_impl<Msg>(
+        th, props, st, true,
+        move on_pointer_down, move on_pointer_move, move on_pointer_up,
+        .None, .Some(move on_hover_end), .Some(on_thumb_focus), .Some(on_thumb_blur), .Some(on_thumb_key_down),
+    )
+}

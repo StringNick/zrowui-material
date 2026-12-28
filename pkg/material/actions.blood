@@ -1,0 +1,1135 @@
+namespace zrowui_material
+
+// Material 3 Expressive & classic buttons and icon buttons.
+// Ports `MaterialButton` and `IconButton` from `packages/material/src/actions.tsx`.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ButtonVariant {
+    Filled,
+    Tonal,
+    Outlined,
+    Text,
+    Elevated,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ButtonSize {
+    ExtraSmall,
+    Small,
+    Medium,
+    Large,
+    ExtraLarge,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ButtonShape {
+    Round,
+    Square,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum IconButtonVariant {
+    Standard,
+    Filled,
+    Tonal,
+    Outlined,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum IconButtonSize {
+    ExtraSmall,
+    Small,
+    Medium,
+    Large,
+    ExtraLarge,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum IconButtonWidth {
+    Narrow,
+    Default,
+    Wide,
+}
+
+/// Resolved surface, ink, and border colors for a button or icon button face.
+@derive(Copy, Eq, Show)
+pub struct ActionPalette {
+    pub fill: zrowui_core_tree.Color
+    pub ink: zrowui_core_tree.Color
+    pub border: zrowui_core_tree.Color
+}
+
+/// Resolved container, spacing, glyph, and corner metrics for a text/action button.
+@derive(Copy, Eq, Show)
+pub struct ButtonSizeMetrics {
+    pub height: f32
+    pub pad_start: f32
+    pub pad_end: f32
+    pub icon_size: f32
+    pub gap: f32
+    pub radius_round: f32
+    pub radius_square: f32
+    pub radius_pressed: f32
+    pub stroke: f32
+    pub label_role: TypeRole
+}
+
+/// Resolved container, width, glyph, and corner metrics for an icon-only button.
+@derive(Copy, Eq, Show)
+pub struct IconButtonSizeMetrics {
+    pub width: f32
+    pub height: f32
+    pub icon_size: f32
+    pub radius_round: f32
+    pub radius_square: f32
+    pub radius_pressed: f32
+    pub stroke: f32
+}
+
+/// Configuration properties for `material_button`.
+@derive(Eq, Show)
+pub struct ButtonProps {
+    pub label: str
+    pub test_id: str
+    pub variant: ButtonVariant
+    pub size: ButtonSize
+    pub shape: ButtonShape
+    pub expressive: bool
+    pub icon: Option<IconId>
+    pub trailing_icon: Option<IconId>
+    pub icon_size: f32
+    pub icon_padding: Option<f32>
+    pub checkable: bool
+    pub checked: bool
+    pub disabled: bool
+    pub tooltip: str
+    pub max_lines: u32
+    pub ellipsis: bool
+    pub text_align: LogicalAlign
+    pub optical_center: bool
+    pub corner_radius: Option<f32>
+    pub bg_override: Option<zrowui_core_tree.Color>
+    pub fg_override: Option<zrowui_core_tree.Color>
+    pub stroke_color: Option<zrowui_core_tree.Color>
+    pub stroke_width: Option<f32>
+    pub inset_left: f32
+    pub inset_right: f32
+    pub inset_top: f32
+    pub inset_bottom: f32
+    pub elevation: Option<f32>
+    pub use_ripple: bool
+}
+
+pub fn ButtonProps.new(label: str) -> ButtonProps {
+    ButtonProps {
+        label: label.clone(),
+        test_id: "",
+        variant: .Filled,
+        size: .Small,
+        shape: .Round,
+        expressive: false,
+        icon: .None,
+        trailing_icon: .None,
+        icon_size: 0.0f32,
+        icon_padding: .None,
+        checkable: false,
+        checked: false,
+        disabled: false,
+        tooltip: "",
+        max_lines: 1u32,
+        ellipsis: true,
+        text_align: .Center,
+        optical_center: false,
+        corner_radius: .None,
+        bg_override: .None,
+        fg_override: .None,
+        stroke_color: .None,
+        stroke_width: .None,
+        inset_left: 0.0f32,
+        inset_right: 0.0f32,
+        inset_top: D_M3_BTN_INSET,
+        inset_bottom: D_M3_BTN_INSET,
+        elevation: .None,
+        use_ripple: true,
+    }
+}
+
+pub fn ButtonProps.with_test_id(move p: ButtonProps, id: str) -> ButtonProps { p.test_id = id.clone(); p }
+pub fn ButtonProps.with_variant(move p: ButtonProps, v: ButtonVariant) -> ButtonProps { p.variant = v; p }
+pub fn ButtonProps.with_size(move p: ButtonProps, s: ButtonSize) -> ButtonProps { p.size = s; p.expressive = true; p }
+pub fn ButtonProps.with_shape(move p: ButtonProps, sh: ButtonShape) -> ButtonProps { p.shape = sh; p.expressive = true; p }
+pub fn ButtonProps.with_expressive(move p: ButtonProps, on: bool) -> ButtonProps { p.expressive = on; p }
+pub fn ButtonProps.with_icon(move p: ButtonProps, ic: IconId) -> ButtonProps { p.icon = .Some(ic); p }
+pub fn ButtonProps.with_trailing_icon(move p: ButtonProps, ic: IconId) -> ButtonProps { p.trailing_icon = .Some(ic); p }
+pub fn ButtonProps.with_icon_size(move p: ButtonProps, sz: f32) -> ButtonProps { p.icon_size = std.f32.max(0.0f32, sz); p }
+pub fn ButtonProps.with_icon_padding(move p: ButtonProps, pad: f32) -> ButtonProps { p.icon_padding = .Some(std.f32.max(0.0f32, pad)); p }
+pub fn ButtonProps.with_checkable(move p: ButtonProps, on: bool) -> ButtonProps { p.checkable = on; p }
+pub fn ButtonProps.with_checked(move p: ButtonProps, on: bool) -> ButtonProps { p.checkable = true; p.checked = on; p }
+pub fn ButtonProps.with_disabled(move p: ButtonProps, on: bool) -> ButtonProps { p.disabled = on; p }
+pub fn ButtonProps.with_tooltip(move p: ButtonProps, tip: str) -> ButtonProps { p.tooltip = tip.clone(); p }
+pub fn ButtonProps.with_max_lines(move p: ButtonProps, n: u32) -> ButtonProps { p.max_lines = if n < 1u32 { 1u32 } else { n }; p }
+pub fn ButtonProps.with_ellipsis(move p: ButtonProps, on: bool) -> ButtonProps { p.ellipsis = on; p }
+pub fn ButtonProps.with_text_align(move p: ButtonProps, align: LogicalAlign) -> ButtonProps { p.text_align = align; p }
+pub fn ButtonProps.with_optical_center(move p: ButtonProps, on: bool) -> ButtonProps { p.optical_center = on; p }
+pub fn ButtonProps.with_corner_radius(move p: ButtonProps, r: f32) -> ButtonProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn ButtonProps.with_bg_override(move p: ButtonProps, c: zrowui_core_tree.Color) -> ButtonProps { p.bg_override = .Some(c); p }
+pub fn ButtonProps.with_fg_override(move p: ButtonProps, c: zrowui_core_tree.Color) -> ButtonProps { p.fg_override = .Some(c); p }
+pub fn ButtonProps.with_stroke_color(move p: ButtonProps, c: zrowui_core_tree.Color) -> ButtonProps { p.stroke_color = .Some(c); p }
+pub fn ButtonProps.with_stroke_width(move p: ButtonProps, w: f32) -> ButtonProps { p.stroke_width = .Some(std.f32.max(0.0f32, w)); p }
+pub fn ButtonProps.with_insets(move p: ButtonProps, left: f32, right: f32, top: f32, bottom: f32) -> ButtonProps {
+    p.inset_left = std.f32.max(0.0f32, left)
+    p.inset_right = std.f32.max(0.0f32, right)
+    p.inset_top = std.f32.max(0.0f32, top)
+    p.inset_bottom = std.f32.max(0.0f32, bottom)
+    p
+}
+pub fn ButtonProps.with_elevation(move p: ButtonProps, e: f32) -> ButtonProps { p.elevation = .Some(std.f32.max(0.0f32, e)); p }
+pub fn ButtonProps.with_ripple(move p: ButtonProps, on: bool) -> ButtonProps { p.use_ripple = on; p }
+
+/// Imperative/local state holder for `material_button` (mirrors TS `MaterialButtonRef` / `ButtonCtrl`).
+@derive(Eq, Show)
+pub struct ButtonState {
+    pub checked: bool
+    pub checkable: bool
+    pub toggle_on_click: bool
+    pub text_override: Option<str>
+    pub enabled_override: Option<bool>
+    pub icon_override: Option<IconId>
+    pub trailing_icon_override: Option<IconId>
+    pub icon_padding_override: Option<f32>
+    pub corner_radius_override: Option<f32>
+    pub bg_override: Option<zrowui_core_tree.Color>
+    pub fg_override: Option<zrowui_core_tree.Color>
+    pub stroke_color_override: Option<zrowui_core_tree.Color>
+    pub stroke_width_override: Option<f32>
+    pub optical_center_override: Option<bool>
+    pub ripple: RippleState
+    pub hovered: bool
+    pub focused: bool
+    pub pressed: bool
+}
+
+pub fn ButtonState.new() -> ButtonState {
+    ButtonState {
+        checked: false,
+        checkable: false,
+        toggle_on_click: true,
+        text_override: .None,
+        enabled_override: .None,
+        icon_override: .None,
+        trailing_icon_override: .None,
+        icon_padding_override: .None,
+        corner_radius_override: .None,
+        bg_override: .None,
+        fg_override: .None,
+        stroke_color_override: .None,
+        stroke_width_override: .None,
+        optical_center_override: .None,
+        ripple: RippleState.new(),
+        hovered: false,
+        focused: false,
+        pressed: false,
+    }
+}
+
+pub fn ButtonState.set_checked(mut st: ButtonState, checked: bool) {
+    if st.checkable { st.checked = checked }
+}
+
+pub fn ButtonState.toggle(mut st: ButtonState) {
+    if st.checkable { st.checked = !st.checked }
+}
+
+pub fn ButtonState.is_checked(st: ButtonState) -> bool {
+    st.checkable && st.checked
+}
+
+pub fn ButtonState.set_checkable(mut st: ButtonState, on: bool) {
+    st.checkable = on
+    if !on { st.checked = false }
+}
+
+pub fn ButtonState.set_toggle_on_click(mut st: ButtonState, on: bool) {
+    st.toggle_on_click = on
+}
+
+pub fn ButtonState.set_text(mut st: ButtonState, text: str) {
+    st.text_override = .Some(text.clone())
+}
+
+pub fn ButtonState.clear_text(mut st: ButtonState) {
+    st.text_override = .None
+}
+
+pub fn ButtonState.set_enabled(mut st: ButtonState, enabled: bool) {
+    st.enabled_override = .Some(enabled)
+}
+
+pub fn ButtonState.clear_enabled(mut st: ButtonState) {
+    st.enabled_override = .None
+}
+
+pub fn ButtonState.set_icon(mut st: ButtonState, ic: Option<IconId>) {
+    st.icon_override = ic
+}
+
+pub fn ButtonState.set_trailing_icon(mut st: ButtonState, ic: Option<IconId>) {
+    st.trailing_icon_override = ic
+}
+
+pub fn ButtonState.set_icon_padding(mut st: ButtonState, pad: Option<f32>) {
+    st.icon_padding_override = pad
+}
+
+pub fn ButtonState.set_corner_radius(mut st: ButtonState, r: Option<f32>) {
+    st.corner_radius_override = r
+}
+
+pub fn ButtonState.set_bg_override(mut st: ButtonState, c: Option<zrowui_core_tree.Color>) {
+    st.bg_override = c
+}
+
+pub fn ButtonState.set_fg_override(mut st: ButtonState, c: Option<zrowui_core_tree.Color>) {
+    st.fg_override = c
+}
+
+pub fn ButtonState.set_stroke_color(mut st: ButtonState, c: Option<zrowui_core_tree.Color>) {
+    st.stroke_color_override = c
+}
+
+pub fn ButtonState.set_stroke_width(mut st: ButtonState, w: Option<f32>) {
+    st.stroke_width_override = w
+}
+
+pub fn ButtonState.set_optical_center(mut st: ButtonState, on: Option<bool>) {
+    st.optical_center_override = on
+}
+
+pub fn ButtonState.press_down(mut st: ButtonState, local_x: f32, local_y: f32) {
+    st.pressed = true
+    st.ripple.press_down(local_x, local_y)
+}
+
+pub fn ButtonState.press_up(mut st: ButtonState) {
+    st.pressed = false
+    st.ripple.press_up()
+}
+
+pub fn ButtonState.set_hovered(mut st: ButtonState, on: bool) { st.hovered = on }
+pub fn ButtonState.set_focused(mut st: ButtonState, on: bool) { st.focused = on }
+pub fn ButtonState.set_pressed(mut st: ButtonState, on: bool) { st.pressed = on }
+
+/// Configuration properties for `icon_button`.
+@derive(Eq, Show)
+pub struct IconButtonProps {
+    pub icon: IconId
+    pub checked_icon: Option<IconId>
+    pub label: str
+    pub test_id: str
+    pub variant: IconButtonVariant
+    pub size: IconButtonSize
+    pub width: IconButtonWidth
+    pub shape: ButtonShape
+    pub expressive: bool
+    pub checkable: bool
+    pub checked: bool
+    pub disabled: bool
+    pub tooltip: str
+    pub icon_size: f32
+    pub corner_radius: Option<f32>
+    pub bg_override: Option<zrowui_core_tree.Color>
+    pub fg_override: Option<zrowui_core_tree.Color>
+    pub stroke_color: Option<zrowui_core_tree.Color>
+    pub stroke_width: Option<f32>
+    pub use_ripple: bool
+}
+
+pub fn IconButtonProps.new(icon: IconId, label: str) -> IconButtonProps {
+    IconButtonProps {
+        icon: icon,
+        checked_icon: .None,
+        label: label.clone(),
+        test_id: "",
+        variant: .Standard,
+        size: .Small,
+        width: .Default,
+        shape: .Round,
+        expressive: false,
+        checkable: false,
+        checked: false,
+        disabled: false,
+        tooltip: "",
+        icon_size: 0.0f32,
+        corner_radius: .None,
+        bg_override: .None,
+        fg_override: .None,
+        stroke_color: .None,
+        stroke_width: .None,
+        use_ripple: true,
+    }
+}
+
+pub fn IconButtonProps.with_checked_icon(move p: IconButtonProps, ic: IconId) -> IconButtonProps { p.checked_icon = .Some(ic); p }
+pub fn IconButtonProps.with_test_id(move p: IconButtonProps, id: str) -> IconButtonProps { p.test_id = id.clone(); p }
+pub fn IconButtonProps.with_variant(move p: IconButtonProps, v: IconButtonVariant) -> IconButtonProps { p.variant = v; p }
+pub fn IconButtonProps.with_size(move p: IconButtonProps, s: IconButtonSize) -> IconButtonProps { p.size = s; p.expressive = true; p }
+pub fn IconButtonProps.with_width(move p: IconButtonProps, w: IconButtonWidth) -> IconButtonProps { p.width = w; p.expressive = true; p }
+pub fn IconButtonProps.with_shape(move p: IconButtonProps, sh: ButtonShape) -> IconButtonProps { p.shape = sh; p.expressive = true; p }
+pub fn IconButtonProps.with_checkable(move p: IconButtonProps, on: bool) -> IconButtonProps { p.checkable = on; p }
+pub fn IconButtonProps.with_checked(move p: IconButtonProps, on: bool) -> IconButtonProps { p.checkable = true; p.checked = on; p }
+pub fn IconButtonProps.with_disabled(move p: IconButtonProps, on: bool) -> IconButtonProps { p.disabled = on; p }
+pub fn IconButtonProps.with_tooltip(move p: IconButtonProps, tip: str) -> IconButtonProps { p.tooltip = tip.clone(); p }
+pub fn IconButtonProps.with_icon_size(move p: IconButtonProps, sz: f32) -> IconButtonProps { p.icon_size = std.f32.max(0.0f32, sz); p }
+pub fn IconButtonProps.with_corner_radius(move p: IconButtonProps, r: f32) -> IconButtonProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn IconButtonProps.with_bg_override(move p: IconButtonProps, c: zrowui_core_tree.Color) -> IconButtonProps { p.bg_override = .Some(c); p }
+pub fn IconButtonProps.with_fg_override(move p: IconButtonProps, c: zrowui_core_tree.Color) -> IconButtonProps { p.fg_override = .Some(c); p }
+pub fn IconButtonProps.with_stroke_color(move p: IconButtonProps, c: zrowui_core_tree.Color) -> IconButtonProps { p.stroke_color = .Some(c); p }
+pub fn IconButtonProps.with_stroke_width(move p: IconButtonProps, w: f32) -> IconButtonProps { p.stroke_width = .Some(std.f32.max(0.0f32, w)); p }
+pub fn IconButtonProps.with_ripple(move p: IconButtonProps, on: bool) -> IconButtonProps { p.use_ripple = on; p }
+
+/// Truncates `x` toward zero (matching JS `Math.trunc`).
+pub fn trunc_f32(x: f32) -> f32 {
+    if x >= 0.0f32 { std.f32.floor(x) } else { std.f32.ceil(x) }
+}
+
+/// Applies logical corner radii `(top_start, top_end, bottom_end, bottom_start)` respecting RTL.
+pub fn logical_radii_style(
+    move st: zrowui_ui.Style,
+    rtl: bool,
+    top_start: f32,
+    top_end: f32,
+    bottom_end: f32,
+    bottom_start: f32,
+) -> zrowui_ui.Style {
+    if rtl {
+        st.border_radius_each(top_end, top_start, bottom_start, bottom_end)
+    } else {
+        st.border_radius_each(top_start, top_end, bottom_end, bottom_start)
+    }
+}
+
+/// Applies logical horizontal padding `(start, end)` with top/bottom padding respecting RTL.
+pub fn logical_padding_tblr(
+    move st: zrowui_ui.Style,
+    rtl: bool,
+    top: f32,
+    start: f32,
+    bottom: f32,
+    end: f32,
+) -> zrowui_ui.Style {
+    if rtl {
+        st.padding_tblr(top, start, bottom, end)
+    } else {
+        st.padding_tblr(top, end, bottom, start)
+    }
+}
+
+/// Applies logical start margin respecting RTL.
+pub fn logical_margin_start(move st: zrowui_ui.Style, rtl: bool, start: f32) -> zrowui_ui.Style {
+    if rtl { st.margin_right(start) } else { st.margin_left(start) }
+}
+
+/// Estimates label advance width using Material 3 Roboto ASCII metrics.
+pub fn estimate_label_width(label: str, font_size: f32) -> f32 {
+    let total = 0.0f32
+    let len = label.len()
+    let i = 0u64
+    while i < len {
+        let b = label.byte(i)
+        if (b & 0xC0u8) == 0x80u8 {
+            i = i + 1u64
+            continue
+        }
+        if b < 128u8 {
+            total = total + button_ascii_advance(b.to_u32(), font_size)
+        } else {
+            total = total + font_size * 0.58f32
+        }
+        i = i + 1u64
+    }
+    total
+}
+
+/// Returns physical corner spring transition matching `m3_sys_motion_expressive_spring_fast_spatial`.
+pub fn button_corner_spring(expressive: bool) -> zrowui_engine.Transition {
+    let k = if expressive {
+        D_M3_SYS_MOTION_EXPRESSIVE_SPRING_FAST_SPATIAL_STIFFNESS
+    } else {
+        D_M3_SYS_MOTION_STANDARD_SPRING_FAST_SPATIAL_STIFFNESS
+    }
+    let ratio = if expressive {
+        D_M3_SYS_MOTION_EXPRESSIVE_SPRING_FAST_SPATIAL_DAMPING
+    } else {
+        D_M3_SYS_MOTION_STANDARD_SPRING_FAST_SPATIAL_DAMPING
+    }
+    let damping = 2.0f32 * std.f32.sqrt(k) * ratio
+    zrowui_engine.Transition.spring_physical(k, damping, 1.0f32).only(zrowui_engine.MOTION_LOOK)
+}
+
+pub fn button_label_role(size: ButtonSize) -> TypeRole {
+    match size {
+        .ExtraSmall => .LabelLarge,
+        .Small => .LabelLarge,
+        .Medium => .TitleMedium,
+        .Large => .HeadlineSmall,
+        .ExtraLarge => .HeadlineLarge,
+    }
+}
+
+pub fn button_square_radius(size: ButtonSize) -> f32 {
+    match size {
+        .ExtraSmall => D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+        .Small => D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+        .Medium => D_M3_SYS_SHAPE_CORNER_VALUE_LARGE,
+        .Large => D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE,
+        .ExtraLarge => D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE,
+    }
+}
+
+pub fn button_pressed_radius(size: ButtonSize) -> f32 {
+    match size {
+        .ExtraSmall => D_M3_SYS_SHAPE_CORNER_VALUE_SMALL,
+        .Small => D_M3_SYS_SHAPE_CORNER_VALUE_SMALL,
+        .Medium => D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+        .Large => D_M3_SYS_SHAPE_CORNER_VALUE_LARGE,
+        .ExtraLarge => D_M3_SYS_SHAPE_CORNER_VALUE_LARGE,
+    }
+}
+
+pub fn button_size_height(size: ButtonSize) -> f32 {
+    match size {
+        .ExtraSmall => D_M3_COMP_ICON_BUTTON_XSMALL_ICON_SIZE + D_M3_COMP_ICON_BUTTON_XSMALL_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XSMALL_DEFAULT_TRAILING_SPACE,
+        .Small => D_M3_COMP_ICON_BUTTON_SMALL_ICON_SIZE + D_M3_COMP_ICON_BUTTON_SMALL_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_SMALL_DEFAULT_TRAILING_SPACE,
+        .Medium => D_M3_COMP_ICON_BUTTON_MEDIUM_ICON_SIZE + D_M3_COMP_ICON_BUTTON_MEDIUM_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_MEDIUM_DEFAULT_TRAILING_SPACE,
+        .Large => D_M3_COMP_ICON_BUTTON_LARGE_ICON_SIZE + D_M3_COMP_ICON_BUTTON_LARGE_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_LARGE_DEFAULT_TRAILING_SPACE,
+        .ExtraLarge => D_M3_COMP_ICON_BUTTON_XLARGE_ICON_SIZE + D_M3_COMP_ICON_BUTTON_XLARGE_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XLARGE_DEFAULT_TRAILING_SPACE,
+    }
+}
+
+/// Computes Material 3 button metrics for classic and expressive sizes.
+pub fn button_size_metrics(
+    size: ButtonSize,
+    expressive: bool,
+    variant: ButtonVariant,
+    has_start_icon: bool,
+    has_end_icon: bool,
+) -> ButtonSizeMetrics {
+    let classic_h = D_MTRL_MIN_TOUCH_TARGET_SIZE - 2.0f32 * D_M3_BTN_INSET
+    if !expressive {
+        let is_text = variant == .Text
+        let pad_s = if is_text {
+            if has_start_icon { D_M3_BTN_TEXT_BTN_ICON_PADDING_LEFT } else { D_M3_BTN_TEXT_BTN_PADDING_LEFT }
+        } else {
+            if has_start_icon { D_M3_BTN_ICON_BTN_PADDING_LEFT } else { D_M3_BTN_PADDING_LEFT }
+        }
+        let pad_e = if is_text {
+            if has_end_icon { D_M3_BTN_TEXT_BTN_ICON_PADDING_LEFT } else if has_start_icon { D_M3_BTN_TEXT_BTN_ICON_PADDING_RIGHT } else { D_M3_BTN_TEXT_BTN_PADDING_RIGHT }
+        } else {
+            if has_end_icon { D_M3_BTN_ICON_BTN_PADDING_LEFT } else if has_start_icon { D_M3_BTN_ICON_BTN_PADDING_RIGHT } else { D_M3_BTN_PADDING_RIGHT }
+        }
+        let stroke = if variant == .Outlined { D_M3_COMP_BUTTON_SMALL_OUTLINED_OUTLINE_WIDTH } else { 0.0f32 }
+        return ButtonSizeMetrics {
+            height: classic_h,
+            pad_start: pad_s,
+            pad_end: pad_e,
+            icon_size: D_M3_COMP_BUTTON_SMALL_ICON_SIZE,
+            gap: D_M3_COMP_BUTTON_SMALL_ICON_LABEL_SPACE,
+            radius_round: classic_h * 0.5f32,
+            radius_square: D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+            radius_pressed: D_M3_SYS_SHAPE_CORNER_VALUE_SMALL,
+            stroke: stroke,
+            label_role: .LabelLarge,
+        }
+    }
+    let h = button_size_height(size)
+    let (ps, pe, ic, gap, ow) = match size {
+        .ExtraSmall => (
+            D_M3_COMP_BUTTON_XSMALL_LEADING_SPACE,
+            D_M3_COMP_BUTTON_XSMALL_TRAILING_SPACE,
+            D_M3_COMP_BUTTON_XSMALL_ICON_SIZE,
+            D_M3_COMP_BUTTON_XSMALL_ICON_LABEL_SPACE,
+            D_M3_COMP_BUTTON_XSMALL_OUTLINED_OUTLINE_WIDTH,
+        ),
+        .Small => (
+            D_M3_COMP_BUTTON_SMALL_LEADING_SPACE,
+            D_M3_COMP_BUTTON_SMALL_TRAILING_SPACE,
+            D_M3_COMP_BUTTON_SMALL_ICON_SIZE,
+            D_M3_COMP_BUTTON_SMALL_ICON_LABEL_SPACE,
+            D_M3_COMP_BUTTON_SMALL_OUTLINED_OUTLINE_WIDTH,
+        ),
+        .Medium => (
+            D_M3_COMP_BUTTON_MEDIUM_LEADING_SPACE,
+            D_M3_COMP_BUTTON_MEDIUM_TRAILING_SPACE,
+            D_M3_COMP_BUTTON_MEDIUM_ICON_SIZE,
+            D_M3_COMP_BUTTON_MEDIUM_ICON_LABEL_SPACE,
+            D_M3_COMP_BUTTON_MEDIUM_OUTLINED_OUTLINE_WIDTH,
+        ),
+        .Large => (
+            D_M3_COMP_BUTTON_LARGE_LEADING_SPACE,
+            D_M3_COMP_BUTTON_LARGE_TRAILING_SPACE,
+            D_M3_COMP_BUTTON_LARGE_ICON_SIZE,
+            D_M3_COMP_BUTTON_LARGE_ICON_LABEL_SPACE,
+            D_M3_COMP_BUTTON_LARGE_OUTLINED_OUTLINE_WIDTH,
+        ),
+        .ExtraLarge => (
+            D_M3_COMP_BUTTON_XLARGE_LEADING_SPACE,
+            D_M3_COMP_BUTTON_XLARGE_TRAILING_SPACE,
+            D_M3_COMP_BUTTON_XLARGE_ICON_SIZE,
+            D_M3_COMP_BUTTON_XLARGE_ICON_LABEL_SPACE,
+            D_M3_COMP_BUTTON_XLARGE_OUTLINED_OUTLINE_WIDTH,
+        ),
+    }
+    ButtonSizeMetrics {
+        height: h,
+        pad_start: ps,
+        pad_end: pe,
+        icon_size: ic,
+        gap: gap,
+        radius_round: h * 0.5f32,
+        radius_square: button_square_radius(size),
+        radius_pressed: button_pressed_radius(size),
+        stroke: if variant == .Outlined { ow } else { 0.0f32 },
+        label_role: button_label_role(size),
+    }
+}
+
+fn icon_btn_to_btn_size(s: IconButtonSize) -> ButtonSize {
+    match s {
+        .ExtraSmall => .ExtraSmall,
+        .Small => .Small,
+        .Medium => .Medium,
+        .Large => .Large,
+        .ExtraLarge => .ExtraLarge,
+    }
+}
+
+/// Computes Material 3 icon button metrics for classic and expressive sizes/widths.
+pub fn icon_button_size_metrics(
+    size: IconButtonSize,
+    width: IconButtonWidth,
+    expressive: bool,
+    variant: IconButtonVariant,
+) -> IconButtonSizeMetrics {
+    let classic_h = D_MTRL_MIN_TOUCH_TARGET_SIZE - 2.0f32 * D_M3_BTN_INSET
+    if !expressive {
+        let stroke = if variant == .Outlined { D_M3_COMP_BUTTON_SMALL_OUTLINED_OUTLINE_WIDTH } else { 0.0f32 }
+        return IconButtonSizeMetrics {
+            width: classic_h,
+            height: classic_h,
+            icon_size: D_M3_BTN_ICON_ONLY_DEFAULT_SIZE,
+            radius_round: classic_h * 0.5f32,
+            radius_square: D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+            radius_pressed: D_M3_SYS_SHAPE_CORNER_VALUE_SMALL,
+            stroke: stroke,
+        }
+    }
+    let bs = icon_btn_to_btn_size(size)
+    let h = button_size_height(bs)
+    let (ic, ow, pad_pair) = match size {
+        .ExtraSmall => (
+            D_M3_COMP_ICON_BUTTON_XSMALL_ICON_SIZE,
+            D_M3_COMP_ICON_BUTTON_XSMALL_OUTLINED_OUTLINE_WIDTH,
+            match width {
+                .Narrow => D_M3_COMP_ICON_BUTTON_XSMALL_NARROW_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XSMALL_NARROW_TRAILING_SPACE,
+                .Default => D_M3_COMP_ICON_BUTTON_XSMALL_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XSMALL_DEFAULT_TRAILING_SPACE,
+                .Wide => D_M3_COMP_ICON_BUTTON_XSMALL_WIDE_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XSMALL_WIDE_TRAILING_SPACE,
+            },
+        ),
+        .Small => (
+            D_M3_COMP_ICON_BUTTON_SMALL_ICON_SIZE,
+            D_M3_COMP_ICON_BUTTON_SMALL_OUTLINED_OUTLINE_WIDTH,
+            match width {
+                .Narrow => D_M3_COMP_ICON_BUTTON_SMALL_NARROW_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_SMALL_NARROW_TRAILING_SPACE,
+                .Default => D_M3_COMP_ICON_BUTTON_SMALL_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_SMALL_DEFAULT_TRAILING_SPACE,
+                .Wide => D_M3_COMP_ICON_BUTTON_SMALL_WIDE_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_SMALL_WIDE_TRAILING_SPACE,
+            },
+        ),
+        .Medium => (
+            D_M3_COMP_ICON_BUTTON_MEDIUM_ICON_SIZE,
+            D_M3_COMP_ICON_BUTTON_MEDIUM_OUTLINED_OUTLINE_WIDTH,
+            match width {
+                .Narrow => D_M3_COMP_ICON_BUTTON_MEDIUM_NARROW_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_MEDIUM_NARROW_TRAILING_SPACE,
+                .Default => D_M3_COMP_ICON_BUTTON_MEDIUM_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_MEDIUM_DEFAULT_TRAILING_SPACE,
+                .Wide => D_M3_COMP_ICON_BUTTON_MEDIUM_WIDE_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_MEDIUM_WIDE_TRAILING_SPACE,
+            },
+        ),
+        .Large => (
+            D_M3_COMP_ICON_BUTTON_LARGE_ICON_SIZE,
+            D_M3_COMP_ICON_BUTTON_LARGE_OUTLINED_OUTLINE_WIDTH,
+            match width {
+                .Narrow => D_M3_COMP_ICON_BUTTON_LARGE_NARROW_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_LARGE_NARROW_TRAILING_SPACE,
+                .Default => D_M3_COMP_ICON_BUTTON_LARGE_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_LARGE_DEFAULT_TRAILING_SPACE,
+                .Wide => D_M3_COMP_ICON_BUTTON_LARGE_WIDE_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_LARGE_WIDE_TRAILING_SPACE,
+            },
+        ),
+        .ExtraLarge => (
+            D_M3_COMP_ICON_BUTTON_XLARGE_ICON_SIZE,
+            D_M3_COMP_ICON_BUTTON_XLARGE_OUTLINED_OUTLINE_WIDTH,
+            match width {
+                .Narrow => D_M3_COMP_ICON_BUTTON_XLARGE_NARROW_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XLARGE_NARROW_TRAILING_SPACE,
+                .Default => D_M3_COMP_ICON_BUTTON_XLARGE_DEFAULT_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XLARGE_DEFAULT_TRAILING_SPACE,
+                .Wide => D_M3_COMP_ICON_BUTTON_XLARGE_WIDE_LEADING_SPACE + D_M3_COMP_ICON_BUTTON_XLARGE_WIDE_TRAILING_SPACE,
+            },
+        ),
+    }
+    IconButtonSizeMetrics {
+        width: ic + pad_pair,
+        height: h,
+        icon_size: ic,
+        radius_round: h * 0.5f32,
+        radius_square: button_square_radius(bs),
+        radius_pressed: button_pressed_radius(bs),
+        stroke: if variant == .Outlined { ow } else { 0.0f32 },
+    }
+}
+
+/// Resolves fill, ink, and border colors for `ButtonVariant` matching `actions.tsx`.
+pub fn button_variant_colors(
+    th: MaterialTheme,
+    variant: ButtonVariant,
+    checkable: bool,
+    checked: bool,
+    expressive: bool,
+    disabled: bool,
+) -> ActionPalette {
+    let cs = th.colors
+    let unselected = checkable && !checked
+    let clear = zrowui_ui.transparent()
+    let (fill, ink) = match variant {
+        .Filled => if unselected {
+            (if expressive { cs.surface_container } else { cs.surface_container_highest }, cs.on_surface_variant)
+        } else {
+            (cs.primary, cs.on_primary)
+        },
+        .Tonal => if checked {
+            (cs.secondary, cs.on_secondary)
+        } else {
+            (cs.secondary_container, cs.on_secondary_container)
+        },
+        .Elevated => if checked {
+            (cs.primary, cs.on_primary)
+        } else {
+            (cs.surface_container_low, cs.primary)
+        },
+        .Outlined => if checked {
+            (cs.inverse_surface, cs.inverse_on_surface)
+        } else {
+            (clear, if expressive { cs.on_surface_variant } else { cs.primary })
+        },
+        .Text => (clear, if unselected { cs.on_surface_variant } else { cs.primary }),
+    }
+    let inactive = alpha(cs.on_surface, D_M3_COMP_OUTLINED_CARD_DISABLED_OUTLINE_OPACITY)
+    let out_fill = if disabled && fill.a > 0u8 { inactive } else { fill }
+    let out_ink = if disabled { alpha(cs.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY) } else { ink }
+    let out_border = if checked {
+        clear
+    } else if expressive {
+        cs.outline_variant
+    } else if disabled {
+        inactive
+    } else {
+        cs.outline
+    }
+    ActionPalette { fill: out_fill, ink: out_ink, border: out_border }
+}
+
+/// Resolves fill, ink, and border colors for `IconButtonVariant` matching `actions.tsx`.
+pub fn icon_button_variant_colors(
+    th: MaterialTheme,
+    variant: IconButtonVariant,
+    checkable: bool,
+    checked: bool,
+    expressive: bool,
+    disabled: bool,
+) -> ActionPalette {
+    let cs = th.colors
+    let unselected = checkable && !checked
+    let clear = zrowui_ui.transparent()
+    let (fill, ink) = match variant {
+        .Standard => (clear, if checked { cs.primary } else { cs.on_surface_variant }),
+        .Filled => if unselected {
+            (if expressive { cs.surface_container } else { cs.surface_container_highest }, cs.on_surface_variant)
+        } else {
+            (cs.primary, cs.on_primary)
+        },
+        .Tonal => if checked {
+            (cs.secondary, cs.on_secondary)
+        } else {
+            (cs.secondary_container, cs.on_secondary_container)
+        },
+        .Outlined => if checked {
+            (cs.inverse_surface, cs.inverse_on_surface)
+        } else {
+            (clear, cs.on_surface_variant)
+        },
+    }
+    let inactive = alpha(cs.on_surface, D_M3_COMP_OUTLINED_CARD_DISABLED_OUTLINE_OPACITY)
+    let out_fill = if disabled && fill.a > 0u8 { inactive } else { fill }
+    let out_ink = if disabled { alpha(cs.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY) } else { ink }
+    let out_border = if checked {
+        clear
+    } else if expressive {
+        cs.outline_variant
+    } else if disabled {
+        inactive
+    } else {
+        cs.outline
+    }
+    ActionPalette { fill: out_fill, ink: out_ink, border: out_border }
+}
+
+fn button_elevation_level(variant: ButtonVariant, disabled: bool, elevation_override: Option<f32>) -> u32 {
+    if disabled { return 0u32 }
+    if elevation_override is .Some(ev) {
+        if ev <= 0.0f32 { return 0u32 }
+        if ev <= 1.0f32 { return 1u32 }
+        if ev <= 3.0f32 { return 2u32 }
+        if ev <= 6.0f32 { return 3u32 }
+        if ev <= 8.0f32 { return 4u32 }
+        return 5u32
+    }
+    match variant {
+        .Elevated => 1u32,
+        _ => 0u32,
+    }
+}
+
+fn button_variant_key(v: ButtonVariant) -> str {
+    match v {
+        .Filled => "filled",
+        .Tonal => "tonal",
+        .Outlined => "outlined",
+        .Text => "text",
+        .Elevated => "elevated",
+    }
+}
+
+fn icon_button_variant_key(v: IconButtonVariant) -> str {
+    match v {
+        .Standard => "standard",
+        .Filled => "filled",
+        .Tonal => "tonal",
+        .Outlined => "outlined",
+    }
+}
+
+fn button_hover_elevation_level(variant: ButtonVariant, disabled: bool, elevation_override: Option<f32>) -> u32 {
+    if disabled { return 0u32 }
+    let base = button_elevation_level(variant, false, elevation_override)
+    match variant {
+        .Elevated => if base < 5u32 { base + 1u32 } else { 5u32 },
+        .Filled => if base == 0u32 { 1u32 } else { base },
+        .Tonal => if base == 0u32 { 1u32 } else { base },
+        _ => base,
+    }
+}
+
+/// Renders a Material 3 action button with optional local `ButtonState` overrides,
+/// hover lift/shadow, corner morphing, ripple state layer, tooltip, and keyboard focus ring.
+pub fn material_button<Msg>(
+    th: MaterialTheme,
+    props: ButtonProps,
+    state_opt: Option<ButtonState>,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    let label = props.label.clone()
+    let disabled = props.disabled
+    let checkable = props.checkable
+    let checked = props.checked
+    let icon_opt = props.icon
+    let trailing_opt = props.trailing_icon
+    let icon_pad_opt = props.icon_padding
+    let corner_opt = props.corner_radius
+    let bg_ov = props.bg_override
+    let fg_ov = props.fg_override
+    let stroke_col_ov = props.stroke_color
+    let stroke_w_ov = props.stroke_width
+    let optical_center = props.optical_center
+    let ripple_opt: Option<RippleState> = .None
+    let is_pressed = false
+
+    if state_opt is .Some(st) {
+        if st.text_override is .Some(t_ov) { label = t_ov.clone() }
+        if st.enabled_override is .Some(en) { disabled = !en }
+        if st.checkable || props.checkable {
+            checkable = true
+            checked = st.checked
+        }
+        if st.icon_override is .Some(ic) { icon_opt = .Some(ic) }
+        if st.trailing_icon_override is .Some(tc) { trailing_opt = .Some(tc) }
+        if st.icon_padding_override is .Some(ip) { icon_pad_opt = .Some(ip) }
+        if st.corner_radius_override is .Some(cr) { corner_opt = .Some(cr) }
+        if st.bg_override is .Some(bg) { bg_ov = .Some(bg) }
+        if st.fg_override is .Some(fg) { fg_ov = .Some(fg) }
+        if st.stroke_color_override is .Some(sc) { stroke_col_ov = .Some(sc) }
+        if st.stroke_width_override is .Some(sw) { stroke_w_ov = .Some(sw) }
+        if st.optical_center_override is .Some(oc) { optical_center = oc }
+        ripple_opt = .Some(st.ripple)
+        is_pressed = st.pressed
+    }
+
+    let is_checked = checkable && checked
+    let expressive = props.expressive || checkable
+    let has_start = icon_opt.is_some()
+    let has_end = trailing_opt.is_some()
+    let m = button_size_metrics(props.size, expressive, props.variant, has_start, has_end)
+    let stroke_w = stroke_w_ov ?? m.stroke
+    let icon_sz = if props.icon_size > 0.0f32 { props.icon_size } else { m.icon_size }
+    let icon_gap = icon_pad_opt ?? m.gap
+    let pal = button_variant_colors(th, props.variant, checkable, is_checked, expressive, disabled)
+    let fill = if disabled { pal.fill } else { bg_ov ?? pal.fill }
+    let ink = if disabled { pal.ink } else { fg_ov ?? pal.ink }
+    let border_col = if disabled { pal.border } else { stroke_col_ov ?? pal.border }
+
+    let is_square = (props.shape == .Square) != is_checked
+    let rest_radius = if corner_opt is .Some(cr) {
+        std.f32.min(m.height * 0.5f32, cr)
+    } else if is_square {
+        m.radius_square
+    } else {
+        m.radius_round
+    }
+    let radius = if is_pressed && expressive && corner_opt.is_none() { m.radius_pressed } else { rest_radius }
+
+    let base_elev = button_elevation_level(props.variant, disabled, props.elevation)
+    let hover_elev = button_hover_elevation_level(props.variant, disabled, props.elevation)
+    let classic_h = D_MTRL_MIN_TOUCH_TARGET_SIZE - 2.0f32 * D_M3_BTN_INSET
+    let min_w = std.f32.max(0.0f32, D_M3_BTN_PADDING_LEFT + classic_h + D_M3_BTN_PADDING_RIGHT - props.inset_left - props.inset_right)
+    let _ = optical_center
+    let optical_off = 0.0f32
+    let pad_start = std.f32.max(0.0f32, m.pad_start - stroke_w + optical_off)
+    let pad_end = std.f32.max(0.0f32, m.pad_end - stroke_w - optical_off)
+    let slop = std.f32.max(
+        std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - m.height) * 0.5f32),
+        std.f32.max(props.inset_top, props.inset_bottom),
+    )
+    let group_name = if !props.test_id.is_empty() {
+        "m3-btn-${props.test_id}"
+    } else {
+        "m3-btn-${button_variant_key(props.variant)}-${label}"
+    }
+
+    let face_st = zrowui_ui.Style.new()
+        .height(m.height)
+        .min_width(min_w)
+        .max_width(D_M3_BTN_MAX_WIDTH)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .gap(icon_gap)
+        .background_color(fill)
+        .border_radius(radius)
+        .hit_slop(slop)
+        .pointer_events(.Auto)
+    face_st = th.row_style(move face_st)
+    face_st = logical_padding_tblr(move face_st, th.rtl, 0.0f32, pad_start, 0.0f32, pad_end)
+    if stroke_w > 0.0f32 {
+        face_st = face_st.border(stroke_w, border_col)
+    }
+    if base_elev == 0u32 {
+        face_st = face_st.clip(true)
+    }
+    if !disabled {
+        face_st = face_st.cursor(.Pointer)
+    }
+    if props.inset_left > 0.0f32 || props.inset_right > 0.0f32 || props.inset_top > 0.0f32 || props.inset_bottom > 0.0f32 {
+        face_st = face_st.margin_tblr(props.inset_top, props.inset_right, props.inset_bottom, props.inset_left)
+    }
+
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.use_ripple {
+        kids.push(ripple_overlay_corners<Msg>(
+            group_name,
+            ink,
+            radius,
+            radius,
+            radius,
+            radius,
+            disabled,
+            true,
+            th.reduced_motion,
+            ripple_opt,
+            default_sparkle_color(th.dark),
+        ))
+    }
+    if icon_opt is .Some(ic) {
+        kids.push(material_icon<Msg>(ic, icon_sz, ink))
+    }
+    let text_p = MaterialTextProps.new(label.clone(), m.label_role)
+        .with_color(ink)
+        .with_max_lines(props.max_lines)
+        .with_ellipsis(props.ellipsis)
+        .with_align(props.text_align)
+    if props.max_lines <= 1u32 {
+        text_p = text_p.with_no_wrap(true)
+    }
+    let label_st = resolve_material_text_style(th, text_p).flex_shrink(1.0f32)
+    let label_v = zrowui_ui.text<Msg>(label.clone(), label_st)
+        .with_key("${group_name}-label")
+    kids.push(move label_v)
+    if trailing_opt is .Some(tc) {
+        kids.push(material_icon<Msg>(tc, icon_sz, ink))
+    }
+
+    let role = if checkable { "toggleButton" } else { "button" }
+    let v = zrowui_ui.box_view<Msg>(face_st, move kids)
+        .group(group_name)
+        .with_role(role)
+        .with_ax_label(label)
+        .with_disabled(disabled)
+        .with_focusable(!disabled)
+        .with_cue(if disabled { "dead" } else if checkable { "" } else { "release" })
+
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if checkable {
+        v = v.with_state(.Checked, is_checked)
+    }
+    if !disabled {
+        v = v.on_click(move on_click)
+        v = v.when(.FocusVisible, m3_focus_ring(th))
+        if hover_elev > base_elev {
+            v = v.when(.Hovered, apply_elevation(zrowui_ui.Style.new(), hover_elev, th.dark))
+        }
+        if expressive && corner_opt.is_none() {
+            v = v.when(.Pressed, zrowui_ui.Style.new().border_radius(m.radius_pressed))
+        }
+        if !th.reduced_motion {
+            v = v.with_transition(button_corner_spring(expressive))
+        }
+        if !props.tooltip.is_empty() {
+            v = v.tooltip(props.tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center))
+        }
+    }
+    if base_elev > 0u32 {
+        v = with_elevation(move v, base_elev, th.dark)
+    }
+    v
+}
+
+/// Concise helper for a standard Material 3 button with label, variant, and click message.
+pub fn material_button_simple<Msg>(
+    th: MaterialTheme,
+    label: str,
+    variant: ButtonVariant,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    let p = ButtonProps.new(label).with_variant(variant)
+    material_button<Msg>(th, p, .None, move on_click)
+}
+
+/// Renders a Material 3 icon button with optional checked icon swap, hover lift/shadow,
+/// tooltip, corner morphing, focus ring, and ripple state layer.
+pub fn icon_button<Msg>(
+    th: MaterialTheme,
+    props: IconButtonProps,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    let is_checked = props.checkable && props.checked
+    let m = icon_button_size_metrics(props.size, props.width, props.expressive, props.variant)
+    let stroke_w = props.stroke_width ?? m.stroke
+    let icon_sz = if props.icon_size > 0.0f32 { props.icon_size } else { m.icon_size }
+    let expand_classic = !props.expressive && props.icon_size > 24.0f32
+    let box_w = if expand_classic {
+        std.f32.max(m.width, icon_sz + 2.0f32 * D_M3_BTN_ICON_ONLY_DEFAULT_PADDING)
+    } else {
+        m.width
+    }
+    let box_h = if expand_classic {
+        std.f32.max(m.height, icon_sz + 2.0f32 * D_M3_BTN_ICON_ONLY_DEFAULT_PADDING)
+    } else {
+        m.height
+    }
+    let pal = icon_button_variant_colors(th, props.variant, props.checkable, is_checked, props.expressive, props.disabled)
+    let fill = if props.disabled { pal.fill } else { props.bg_override ?? pal.fill }
+    let ink = if props.disabled { pal.ink } else { props.fg_override ?? pal.ink }
+    let border_col = if props.disabled { pal.border } else { props.stroke_color ?? pal.border }
+
+    let is_square = (props.shape == .Square) != is_checked
+    let radius = if props.corner_radius is .Some(cr) {
+        std.f32.min(box_h * 0.5f32, cr)
+    } else if is_square {
+        m.radius_square
+    } else if expand_classic {
+        box_h * 0.5f32
+    } else {
+        m.radius_round
+    }
+    let glyph_id = if is_checked {
+        props.checked_icon ?? props.icon
+    } else {
+        props.icon
+    }
+    let slop_x = std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - box_w) * 0.5f32)
+    let slop_y = std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - box_h) * 0.5f32)
+    let slop = std.f32.max(slop_x, slop_y)
+    let group_name = if !props.test_id.is_empty() {
+        "m3-icbtn-${props.test_id}"
+    } else {
+        "m3-icbtn-${icon_button_variant_key(props.variant)}-${props.label}"
+    }
+
+    let face_st = zrowui_ui.Style.new()
+        .size(box_w, box_h)
+        .flex_shrink(0.0f32)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .background_color(fill)
+        .border_radius(radius)
+        .clip(true)
+        .hit_slop(slop)
+    if stroke_w > 0.0f32 {
+        face_st = face_st.border(stroke_w, border_col)
+    }
+    if !props.disabled {
+        face_st = face_st.cursor(.Pointer)
+    }
+
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.use_ripple {
+        kids.push(ripple_overlay_corners<Msg>(
+            group_name,
+            ink,
+            radius,
+            radius,
+            radius,
+            radius,
+            props.disabled,
+            true,
+            th.reduced_motion,
+            .None,
+            default_sparkle_color(th.dark),
+        ))
+    }
+    kids.push(material_icon<Msg>(glyph_id, icon_sz, ink))
+
+    let role = if props.checkable { "toggleButton" } else { "button" }
+    let v = zrowui_ui.box_view<Msg>(face_st, move kids)
+        .group(group_name)
+        .with_role(role)
+        .with_ax_label(props.label)
+        .with_disabled(props.disabled)
+        .with_focusable(!props.disabled)
+        .with_cue(if props.disabled { "dead" } else if props.checkable { "" } else { "release" })
+
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if props.checkable {
+        v = v.with_state(.Checked, is_checked)
+    }
+    if !props.disabled {
+        v = v.on_click(move on_click)
+        v = v.when(.FocusVisible, m3_focus_ring(th))
+        if props.expressive && props.corner_radius.is_none() {
+            v = v.when(.Pressed, zrowui_ui.Style.new().border_radius(m.radius_pressed))
+        }
+        if !th.reduced_motion {
+            v = v.with_transition(button_corner_spring(props.expressive))
+        }
+        if !props.tooltip.is_empty() {
+            v = v.tooltip(props.tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center))
+        }
+    }
+    v
+}

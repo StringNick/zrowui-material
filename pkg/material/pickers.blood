@@ -1,0 +1,1142 @@
+namespace zrowui_material
+
+// Material 3 DatePicker: pure-Blood Gregorian calendar math (Howard Hinnant civil <-> days),
+// DD.MM.YYYY auto-dot input formatting & validation, single and range selection, today ring,
+// disabled date constraints, keyboard navigation (Home/End/PgUp/PgDn/Shift+PgUp/PgDn/arrows),
+// RTL mirroring, and Calendar / Input mode switching.
+
+// ---------------------------------------------------------------------------
+// SimpleDate & Gregorian calendar math
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct SimpleDate {
+    pub year: i32
+    pub month: u32
+    pub day: u32
+}
+
+pub fn SimpleDate.new(year: i32, month: u32, day: u32) -> SimpleDate {
+    SimpleDate { year: year, month: month, day: day }
+}
+
+pub fn is_leap_year(year: i32) -> bool {
+    (year % 4i32 == 0i32 && year % 100i32 != 0i32) || (year % 400i32 == 0i32)
+}
+
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1u32 => 31u32,
+        2u32 => if is_leap_year(year) { 29u32 } else { 28u32 },
+        3u32 => 31u32,
+        4u32 => 30u32,
+        5u32 => 31u32,
+        6u32 => 30u32,
+        7u32 => 31u32,
+        8u32 => 31u32,
+        9u32 => 30u32,
+        10u32 => 31u32,
+        11u32 => 30u32,
+        12u32 => 31u32,
+        _ => 30u32,
+    }
+}
+
+/// Converts Gregorian `(year, month 1..=12, day 1..=31)` to days since Unix epoch (1970-01-01 = 0).
+pub fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
+    let m = month.to_i64()
+    let y = year.to_i64() - (if m <= 2i64 { 1i64 } else { 0i64 })
+    let era = (if y >= 0i64 { y } else { y - 399i64 }) / 400i64
+    let yoe = y - era * 400i64
+    let mp = m + (if m > 2i64 { -3i64 } else { 9i64 })
+    let doy = (153i64 * mp + 2i64) / 5i64 + day.to_i64() - 1i64
+    let doe = yoe * 365i64 + yoe / 4i64 - yoe / 100i64 + doy
+    era * 146097i64 + doe - 719468i64
+}
+
+/// Inverse of `days_from_civil`: converts days since 1970-01-01 back to `SimpleDate`.
+pub fn civil_from_days(z: i64) -> SimpleDate {
+    let z2 = z + 719468i64
+    let era = (if z2 >= 0i64 { z2 } else { z2 - 146096i64 }) / 146097i64
+    let doe = z2 - era * 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y = yoe + era * 400i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    let d = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m = mp + (if mp < 10i64 { 3i64 } else { -9i64 })
+    let final_y = y + (if m <= 2i64 { 1i64 } else { 0i64 })
+    SimpleDate { year: final_y.to_i32(), month: m.to_u32(), day: d.to_u32() }
+}
+
+/// Day of week: `0 = Sunday, 1 = Monday, ..., 6 = Saturday`.
+pub fn day_of_week(d: SimpleDate) -> u32 {
+    let days = days_from_civil(d.year, d.month, d.day)
+    let raw = (days + 4i64) % 7i64
+    (if raw < 0i64 { raw + 7i64 } else { raw }).to_u32()
+}
+
+pub fn add_days(d: SimpleDate, delta: i32) -> SimpleDate {
+    civil_from_days(days_from_civil(d.year, d.month, d.day) + delta.to_i64())
+}
+
+pub fn add_months(d: SimpleDate, delta: i32) -> SimpleDate {
+    let total = d.year.to_i64() * 12i64 + (d.month.to_i64() - 1i64) + delta.to_i64()
+    let ny = (if total >= 0i64 { total / 12i64 } else { (total - 11i64) / 12i64 }).to_i32()
+    let nm = (total - ny.to_i64() * 12i64 + 1i64).to_u32()
+    let max_d = days_in_month(ny, nm)
+    let nd = if d.day > max_d { max_d } else { d.day }
+    SimpleDate { year: ny, month: nm, day: nd }
+}
+
+pub fn compare_date(a: SimpleDate, b: SimpleDate) -> i32 {
+    let ka = days_from_civil(a.year, a.month, a.day)
+    let kb = days_from_civil(b.year, b.month, b.day)
+    if ka < kb { -1i32 } else if ka > kb { 1i32 } else { 0i32 }
+}
+
+pub fn date_eq(a: SimpleDate, b: SimpleDate) -> bool {
+    a.year == b.year && a.month == b.month && a.day == b.day
+}
+
+fn pad2_u32(n: u32) -> str {
+    if n < 10u32 { "0${n}" } else { "${n}" }
+}
+
+fn pad4_i32(y: i32) -> str {
+    let n = if y < 0i32 { 0i32 } else { y }
+    if n < 10i32 {
+        "000${n}"
+    } else if n < 100i32 {
+        "00${n}"
+    } else if n < 1000i32 {
+        "0${n}"
+    } else {
+        "${n}"
+    }
+}
+
+pub fn format_dd_mm_yyyy(d: SimpleDate) -> str {
+    "${pad2_u32(d.day)}.${pad2_u32(d.month)}.${pad4_i32(d.year)}"
+}
+
+fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+fn parse_digits(s: str, start: u64, count: u64) -> Option<u32> {
+    if start + count > s.len() { return .None }
+    let acc = 0u32
+    for i in 0u64..count {
+        let b = s.byte(start + i)
+        if !is_ascii_digit(b) { return .None }
+        acc = acc * 10u32 + (b - 48u8).to_u32()
+    }
+    .Some(acc)
+}
+
+/// Parses strict `DD.MM.YYYY` (also rejects invalid calendar days like `31.02.2026`).
+pub fn parse_dd_mm_yyyy(text: str) -> Option<SimpleDate> {
+    if text.len() != 10u64 { return .None }
+    if text.byte(2u64) != 46u8 || text.byte(5u64) != 46u8 { return .None }
+    let .Some(dd) = parse_digits(text, 0u64, 2u64) else { return .None }
+    let .Some(mm) = parse_digits(text, 3u64, 2u64) else { return .None }
+    let .Some(yy) = parse_digits(text, 6u64, 4u64) else { return .None }
+    if yy == 0u32 || mm < 1u32 || mm > 12u32 { return .None }
+    let max_d = days_in_month(yy.to_i32(), mm)
+    if dd < 1u32 || dd > max_d { return .None }
+    .Some(SimpleDate { year: yy.to_i32(), month: mm, day: dd })
+}
+
+fn starts_with_str(text: str, prefix: str) -> bool {
+    if prefix.len() > text.len() { return false }
+    for i in 0u64..prefix.len() {
+        if text.byte(i) != prefix.byte(i) { return false }
+    }
+    true
+}
+
+/// Automatically inserts `.` separators for `DD.MM.YYYY` when appending digits.
+/// Deletions or mid-string edits are left untouched so the caret behaves naturally.
+pub fn auto_format_date_input(raw: str, prev: str) -> str {
+    let len = raw.len()
+    if len <= prev.len() || !starts_with_str(raw, prev) || len > 10u64 {
+        return raw.clone()
+    }
+    // Ignore duplicate dot typed right after an auto-inserted dot
+    if len == prev.len() + 1u64 && raw.byte(len - 1u64) == 46u8 && prev.len() > 0u64 && prev.byte(prev.len() - 1u64) == 46u8 {
+        return prev.clone()
+    }
+    let out: Vec<u8> = Vec.with_capacity(10u64)
+    let digits = 0u32
+    for i in 0u64..len {
+        let b = raw.byte(i)
+        if b == 46u8 {
+            if digits == 2u32 || digits == 4u32 {
+                // Keep separator slot emitted below
+            } else {
+                return raw.clone()
+            }
+        } else if is_ascii_digit(b) {
+            if digits == 8u32 { return raw.clone() }
+            if digits == 2u32 || digits == 4u32 {
+                out.push(46u8)
+            }
+            out.push(b)
+            digits += 1u32
+            if digits == 2u32 || digits == 4u32 {
+                out.push(46u8)
+            }
+        } else {
+            return raw.clone()
+        }
+    }
+    // Avoid double dot when user typed digits up to 2 or 4
+    let cleaned: Vec<u8> = Vec.with_capacity(10u64)
+    let prev_dot = false
+    for i in 0u64..out.len() {
+        let b = out[i]
+        if b == 46u8 && prev_dot {
+        } else {
+            cleaned.push(b)
+            prev_dot = b == 46u8
+        }
+    }
+    std.text.from_utf8_lossy(cleaned.view_of())
+}
+
+pub fn month_name(month: u32) -> str {
+    match month {
+        1u32 => "January",
+        2u32 => "February",
+        3u32 => "March",
+        4u32 => "April",
+        5u32 => "May",
+        6u32 => "June",
+        7u32 => "July",
+        8u32 => "August",
+        9u32 => "September",
+        10u32 => "October",
+        11u32 => "November",
+        12u32 => "December",
+        _ => "Unknown",
+    }
+}
+
+pub fn month_short(month: u32) -> str {
+    match month {
+        1u32 => "Jan",
+        2u32 => "Feb",
+        3u32 => "Mar",
+        4u32 => "Apr",
+        5u32 => "May",
+        6u32 => "Jun",
+        7u32 => "Jul",
+        8u32 => "Aug",
+        9u32 => "Sep",
+        10u32 => "Oct",
+        11u32 => "Nov",
+        12u32 => "Dec",
+        _ => "?",
+    }
+}
+
+pub fn weekday_short(dow: u32) -> str {
+    match dow % 7u32 {
+        0u32 => "Sun",
+        1u32 => "Mon",
+        2u32 => "Tue",
+        3u32 => "Wed",
+        4u32 => "Thu",
+        5u32 => "Fri",
+        _ => "Sat",
+    }
+}
+
+pub fn weekday_narrow(dow: u32) -> str {
+    match dow % 7u32 {
+        0u32 => "S",
+        1u32 => "M",
+        2u32 => "T",
+        3u32 => "W",
+        4u32 => "T",
+        5u32 => "F",
+        _ => "S",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DatePicker types & state
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DatePickerMode {
+    Calendar,
+    Input,
+}
+
+@derive(Eq)
+pub struct DatePickerProps {
+    pub test_id: str
+    pub title: str
+    pub is_range: bool
+    pub first_day_of_week: u32
+    pub min_date: Option<SimpleDate>
+    pub max_date: Option<SimpleDate>
+    pub today: SimpleDate
+    pub confirm_label: str
+    pub dismiss_label: str
+    pub show_actions: bool
+    pub weekday_labels_override: Option<[str; 7]>
+}
+
+pub fn DatePickerProps.new(test_id: str, today: SimpleDate) -> DatePickerProps {
+    DatePickerProps {
+        test_id: test_id.clone(),
+        title: "",
+        is_range: false,
+        first_day_of_week: 0u32,
+        min_date: .Some(SimpleDate.new(1900i32, 1u32, 1u32)),
+        max_date: .Some(SimpleDate.new(2100i32, 12u32, 31u32)),
+        today: today,
+        confirm_label: "OK",
+        dismiss_label: "Cancel",
+        show_actions: true,
+        weekday_labels_override: .None,
+    }
+}
+
+pub fn DatePickerProps.with_range(move p: DatePickerProps, is_range: bool) -> DatePickerProps {
+    p.is_range = is_range
+    p
+}
+
+pub fn DatePickerProps.with_first_day(move p: DatePickerProps, dow: u32) -> DatePickerProps {
+    p.first_day_of_week = dow % 7u32
+    p
+}
+
+pub fn DatePickerProps.with_bounds(move p: DatePickerProps, min_d: Option<SimpleDate>, max_d: Option<SimpleDate>) -> DatePickerProps {
+    p.min_date = min_d
+    p.max_date = max_d
+    p
+}
+
+pub fn DatePickerProps.with_title(move p: DatePickerProps, title: str) -> DatePickerProps {
+    p.title = title.clone()
+    p
+}
+
+@derive(Eq, Show)
+pub struct DatePickerState {
+    pub mode: DatePickerMode
+    pub view_year: i32
+    pub view_month: u32
+    pub focused_date: SimpleDate
+    pub selected_start: Option<SimpleDate>
+    pub selected_end: Option<SimpleDate>
+    pub input_text: str
+    pub input_end_text: str
+    pub input_error: str
+    pub input_end_error: str
+    pub confirmed: bool
+    pub cancelled: bool
+}
+
+pub fn DatePickerState.new(today: SimpleDate) -> DatePickerState {
+    DatePickerState {
+        mode: .Calendar,
+        view_year: today.year,
+        view_month: today.month,
+        focused_date: today,
+        selected_start: .None,
+        selected_end: .None,
+        input_text: "",
+        input_end_text: "",
+        input_error: "",
+        input_end_error: "",
+        confirmed: false,
+        cancelled: false,
+    }
+}
+
+pub fn DatePickerState.is_date_enabled(d: SimpleDate, props: DatePickerProps) -> bool {
+    if props.min_date is .Some(lo) {
+        if compare_date(d, lo) < 0i32 { return false }
+    }
+    if props.max_date is .Some(hi) {
+        if compare_date(d, hi) > 0i32 { return false }
+    }
+    true
+}
+
+fn clamp_date_to_props(d: SimpleDate, props: DatePickerProps) -> SimpleDate {
+    let out = d
+    if props.min_date is .Some(lo) {
+        if compare_date(out, lo) < 0i32 { out = lo }
+    }
+    if props.max_date is .Some(hi) {
+        if compare_date(out, hi) > 0i32 { out = hi }
+    }
+    out
+}
+
+fn format_header_short(d: SimpleDate, include_year: bool) -> str {
+    if include_year {
+        "${month_short(d.month)} ${d.day}, ${d.year}"
+    } else {
+        "${weekday_short(day_of_week(d))}, ${month_short(d.month)} ${d.day}"
+    }
+}
+
+pub fn DatePickerState.get_header_text(st: DatePickerState, is_range: bool, today_year: i32) -> str {
+    if is_range {
+        let diff_years = match (st.selected_start, st.selected_end) {
+            (.Some(a), .Some(b)) => a.year != b.year,
+            _ => false,
+        }
+        let first = match st.selected_start {
+            .Some(a) => {
+                let show_y = diff_years || (st.selected_end.is_none() && a.year != today_year)
+                if show_y { "${month_short(a.month)} ${a.day}, ${a.year}" } else { "${month_short(a.month)} ${a.day}" }
+            },
+            .None => "Start date",
+        }
+        let last = match st.selected_end {
+            .Some(b) => {
+                let show_y = diff_years || b.year != today_year
+                if show_y { "${month_short(b.month)} ${b.day}, ${b.year}" } else { "${month_short(b.month)} ${b.day}" }
+            },
+            .None => "End date",
+        }
+        return "${first} – ${last}"
+    }
+    match st.selected_start {
+        .Some(d) => format_header_short(d, d.year != today_year),
+        .None => "Select date",
+    }
+}
+
+pub fn DatePickerState.toggle_mode(mut st: DatePickerState) {
+    match st.mode {
+        .Calendar => {
+            st.mode = .Input
+            st.input_text = match st.selected_start { .Some(d) => format_dd_mm_yyyy(d), .None => "" }
+            st.input_end_text = match st.selected_end { .Some(d) => format_dd_mm_yyyy(d), .None => "" }
+            st.input_error = ""
+            st.input_end_error = ""
+        },
+        .Input => {
+            st.mode = .Calendar
+        },
+    }
+}
+
+pub fn DatePickerState.select_day(mut st: DatePickerState, day: u32, props: DatePickerProps) {
+    let max_d = days_in_month(st.view_year, st.view_month)
+    let clamped_d = if day < 1u32 { 1u32 } else if day > max_d { max_d } else { day }
+    let picked = SimpleDate.new(st.view_year, st.view_month, clamped_d)
+    if !DatePickerState.is_date_enabled(picked, props) { return }
+    st.focused_date = picked
+    if props.is_range {
+        match (st.selected_start, st.selected_end) {
+            (.Some(start), .None) => {
+                if compare_date(picked, start) < 0i32 {
+                    st.selected_start = .Some(picked)
+                    st.selected_end = .None
+                } else {
+                    st.selected_end = .Some(picked)
+                }
+            },
+            _ => {
+                st.selected_start = .Some(picked)
+                st.selected_end = .None
+            },
+        }
+    } else {
+        st.selected_start = .Some(picked)
+        st.selected_end = .None
+    }
+    st.input_text = match st.selected_start { .Some(d) => format_dd_mm_yyyy(d), .None => "" }
+    st.input_end_text = match st.selected_end { .Some(d) => format_dd_mm_yyyy(d), .None => "" }
+    st.input_error = ""
+    st.input_end_error = ""
+}
+
+pub fn DatePickerState.move_focus_days(mut st: DatePickerState, delta: i32, props: DatePickerProps) {
+    let target = clamp_date_to_props(add_days(st.focused_date, delta), props)
+    st.focused_date = target
+    st.view_year = target.year
+    st.view_month = target.month
+}
+
+pub fn DatePickerState.move_focus_week_edge(mut st: DatePickerState, to_end: bool, props: DatePickerProps) {
+    let dow = day_of_week(st.focused_date)
+    let col = (dow + 7u32 - (props.first_day_of_week % 7u32)) % 7u32
+    let delta = if to_end { (6u32 - col).to_i32() } else { -(col.to_i32()) }
+    st.move_focus_days(delta, props)
+}
+
+pub fn DatePickerState.change_month(mut st: DatePickerState, delta: i32, props: DatePickerProps) {
+    let next = add_months(SimpleDate.new(st.view_year, st.view_month, st.focused_date.day), delta)
+    let clamped = clamp_date_to_props(next, props)
+    st.view_year = clamped.year
+    st.view_month = clamped.month
+    st.focused_date = clamped
+}
+
+pub fn DatePickerState.change_year(mut st: DatePickerState, delta: i32, props: DatePickerProps) {
+    st.change_month(delta * 12i32, props)
+}
+
+fn validate_partial_dd_mm_yyyy(text: str) -> bool {
+    let len = text.len()
+    if len > 10u64 { return false }
+    for i in 0u64..len {
+        let b = text.byte(i)
+        if i == 2u64 || i == 5u64 {
+            if b != 46u8 { return false }
+        } else if !is_ascii_digit(b) {
+            return false
+        }
+    }
+    true
+}
+
+fn revalidate_range_inputs(mut st: DatePickerState, props: DatePickerProps) {
+    if !props.is_range { return }
+    // Re-parse end text if it previously failed solely due to range order.
+    if st.selected_end.is_none() && st.input_end_text.len() == 10u64 {
+        if parse_dd_mm_yyyy(st.input_end_text) is .Some(end_parsed) {
+            if DatePickerState.is_date_enabled(end_parsed, props) {
+                st.selected_end = .Some(end_parsed)
+                st.input_end_error = ""
+            }
+        }
+    }
+    if st.selected_start.is_none() && st.input_text.len() == 10u64 {
+        if parse_dd_mm_yyyy(st.input_text) is .Some(start_parsed) {
+            if DatePickerState.is_date_enabled(start_parsed, props) {
+                st.selected_start = .Some(start_parsed)
+            }
+        }
+    }
+    if st.input_error == "Invalid range" {
+        st.input_error = ""
+    }
+    if st.input_end_error == "End must be on or after start" {
+        st.input_end_error = ""
+    }
+    match (st.selected_start, st.selected_end) {
+        (.Some(start_d), .Some(end_d)) => {
+            if compare_date(end_d, start_d) < 0i32 {
+                st.input_end_error = "End must be on or after start"
+            }
+        },
+        _ => {},
+    }
+}
+
+pub fn DatePickerState.set_input_text(mut st: DatePickerState, raw: str, props: DatePickerProps) {
+    let formatted = auto_format_date_input(raw, st.input_text)
+    st.input_text = formatted.clone()
+    if formatted.is_empty() {
+        st.input_error = ""
+        st.selected_start = .None
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    if formatted.len() < 10u64 {
+        st.selected_start = .None
+        st.input_error = if validate_partial_dd_mm_yyyy(formatted) {
+            ""
+        } else {
+            "Use DD.MM.YYYY"
+        }
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    let .Some(parsed) = parse_dd_mm_yyyy(formatted) else {
+        st.selected_start = .None
+        st.input_error = "Invalid date. Use DD.MM.YYYY"
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    if !DatePickerState.is_date_enabled(parsed, props) {
+        st.selected_start = .None
+        st.input_error = "Out of range: ${format_dd_mm_yyyy(parsed)}"
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    st.input_error = ""
+    st.selected_start = .Some(parsed)
+    st.focused_date = parsed
+    st.view_year = parsed.year
+    st.view_month = parsed.month
+    revalidate_range_inputs(mut st, props)
+}
+
+pub fn DatePickerState.set_end_input_text(mut st: DatePickerState, raw: str, props: DatePickerProps) {
+    let formatted = auto_format_date_input(raw, st.input_end_text)
+    st.input_end_text = formatted.clone()
+    if formatted.is_empty() {
+        st.input_end_error = ""
+        st.selected_end = .None
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    if formatted.len() < 10u64 {
+        st.selected_end = .None
+        st.input_end_error = if validate_partial_dd_mm_yyyy(formatted) { "" } else { "Use DD.MM.YYYY" }
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    let .Some(parsed) = parse_dd_mm_yyyy(formatted) else {
+        st.selected_end = .None
+        st.input_end_error = "Invalid date. Use DD.MM.YYYY"
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    if !DatePickerState.is_date_enabled(parsed, props) {
+        st.selected_end = .None
+        st.input_end_error = "Out of range: ${format_dd_mm_yyyy(parsed)}"
+        revalidate_range_inputs(mut st, props)
+        return
+    }
+    st.input_end_error = ""
+    st.selected_end = .Some(parsed)
+    revalidate_range_inputs(mut st, props)
+}
+
+pub fn DatePickerState.can_confirm(st: DatePickerState, props: DatePickerProps) -> bool {
+    if !st.input_error.is_empty() || !st.input_end_error.is_empty() { return false }
+    let .Some(s) = st.selected_start else { return false }
+    if !DatePickerState.is_date_enabled(s, props) { return false }
+    if props.is_range {
+        let .Some(e) = st.selected_end else { return false }
+        return DatePickerState.is_date_enabled(e, props) && compare_date(e, s) >= 0i32
+    }
+    true
+}
+
+pub fn DatePickerState.confirm(mut st: DatePickerState, props: DatePickerProps) -> bool {
+    if !st.can_confirm(props) { return false }
+    st.confirmed = true
+    st.cancelled = false
+    true
+}
+
+pub fn DatePickerState.cancel(mut st: DatePickerState) {
+    st.cancelled = true
+    st.confirmed = false
+}
+
+/// Handles standard Material 3 calendar keyboard shortcuts (`Arrow*`, `Home`, `End`, `PageUp`,
+/// `PageDown`, `Shift+PageUp`, `Shift+PageDown`, `Enter`, ` `).
+pub fn DatePickerState.handle_key(
+    mut st: DatePickerState,
+    key: str,
+    shift: bool,
+    rtl: bool,
+    props: DatePickerProps,
+) -> bool {
+    match key {
+        "ArrowLeft" => { st.move_focus_days(if rtl { 1i32 } else { -1i32 }, props); true },
+        "ArrowRight" => { st.move_focus_days(if rtl { -1i32 } else { 1i32 }, props); true },
+        "ArrowUp" => { st.move_focus_days(-7i32, props); true },
+        "ArrowDown" => { st.move_focus_days(7i32, props); true },
+        "Home" => { st.move_focus_week_edge(false, props); true },
+        "End" => { st.move_focus_week_edge(true, props); true },
+        "PageUp" => { if shift { st.change_year(-1i32, props) } else { st.change_month(-1i32, props) }; true },
+        "PageDown" => { if shift { st.change_year(1i32, props) } else { st.change_month(1i32, props) }; true },
+        "Enter" => {
+            if st.focused_date.year == st.view_year && st.focused_date.month == st.view_month {
+                st.select_day(st.focused_date.day, props)
+            }
+            true
+        },
+        " " => {
+            if st.focused_date.year == st.view_year && st.focused_date.month == st.view_month {
+                st.select_day(st.focused_date.day, props)
+            }
+            true
+        },
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DatePicker view
+// ---------------------------------------------------------------------------
+
+fn dp_icon_button<Msg>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    icon: IconId,
+    disabled: bool,
+    move msg: Msg,
+) -> zrowui_ui.View<Msg> {
+    let target = D_MTRL_CALENDAR_NAVIGATION_HEIGHT
+    let ink = if disabled { alpha(th.colors.on_surface_variant, 0.38f32) } else { th.colors.on_surface_variant }
+    let btn = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(target, target)
+            .border_radius(target * 0.5f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .cursor(if disabled { .Default } else { .Pointer }),
+        [material_icon<Msg>(icon, 20.0f32, ink)],
+    )
+        .with_test_id(test_id)
+        .with_key(test_id)
+        .with_role("button")
+        .with_ax_label(label)
+        .with_focusable(!disabled)
+        .with_disabled(disabled)
+        .with_cue("click")
+        .when(.FocusVisible, m3_focus_ring(th))
+    if !disabled {
+        btn = btn.on_click(move msg)
+    }
+    btn
+}
+
+fn dp_text_action<Msg>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    disabled: bool,
+    move msg: Msg,
+) -> zrowui_ui.View<Msg> {
+    let ink = if disabled { alpha(th.colors.primary, 0.38f32) } else { th.colors.primary }
+    let btn = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .min_width(D_MTRL_CALENDAR_ACTION_CONFIRM_BUTTON_MIN_WIDTH)
+            .height(40.0f32)
+            .padding_xy(12.0f32, 0.0f32)
+            .border_radius(20.0f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .cursor(if disabled { .Default } else { .Pointer }),
+        [m3_text<Msg>(th, label, .LabelLarge, ink)],
+    )
+        .with_test_id(test_id)
+        .with_key(test_id)
+        .with_role("button")
+        .with_ax_label(label)
+        .with_focusable(!disabled)
+        .with_disabled(disabled)
+        .with_cue("click")
+        .when(.FocusVisible, m3_focus_ring(th))
+    if !disabled {
+        btn = btn.on_click(move msg)
+    }
+    btn
+}
+
+fn date_picker_inner<Msg>(
+    th: MaterialTheme,
+    props: DatePickerProps,
+    st: DatePickerState,
+    on_select_day: fn(u32) -> Msg,
+    move on_prev_month: Msg,
+    move on_next_month: Msg,
+    move on_toggle_mode: Msg,
+    move on_input_change: Msg,
+    move on_end_input_change: Option<Msg>,
+    move on_confirm: Msg,
+    move on_cancel: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    let inset = D_MTRL_CALENDAR_CONTENT_PADDING
+    let gap = D_MTRL_CALENDAR_ACTION_PADDING
+    let target = D_MTRL_CALENDAR_NAVIGATION_HEIGHT
+    let cell = target - 2.0f32 * D_MTRL_CALENDAR_NAVIGATION_TOP_PADDING
+    let pad = D_MTRL_CALENDAR_HEADER_CONTENT_PADDING + D_MTRL_CALENDAR_HEADER_TEXT_PADDING
+    let max_w = 7.0f32 * target + inset * 2.0f32
+
+    let title_text = if !props.title.is_empty() {
+        props.title.clone()
+    } else if props.is_range {
+        "Select dates"
+    } else {
+        "Select date"
+    }
+    let header_value = st.get_header_text(props.is_range, props.today.year)
+    let header_role = if props.is_range { TypeRole.TitleMedium } else { TypeRole.HeadlineLarge }
+    let mode_icon = if st.mode == .Input { IconId.Calendar } else { IconId.Pencil }
+    let mode_label = if st.mode == .Input { "Switch to calendar" } else { "Switch to text input" }
+    let mode_btn = dp_icon_button<Msg>(th, "${props.test_id}-mode", mode_label, mode_icon, false, move on_toggle_mode)
+
+    let header_row = zrowui_ui.box_view<Msg>(
+        th.row_style(zrowui_ui.Style.new().align_items(.Center).min_height(target).gap(8.0f32)),
+        [
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32),
+                [m3_text<Msg>(th, header_value, header_role, th.colors.on_surface)],
+            ),
+            move mode_btn,
+        ],
+    )
+    let header = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .padding_tblr(
+                D_MTRL_CALENDAR_TEXT_INPUT_PADDING_TOP,
+                if th.rtl { pad } else { inset },
+                gap,
+                if th.rtl { inset } else { pad },
+            )
+            .justify_content(.SpaceBetween)
+            .min_height(
+                if props.is_range {
+                    D_M3_COMP_DATE_PICKER_MODAL_RANGE_SELECTION_HEADER_CONTAINER_HEIGHT
+                } else {
+                    D_M3_COMP_DATE_PICKER_MODAL_HEADER_CONTAINER_HEIGHT
+                },
+            ),
+        [
+            m3_text<Msg>(th, title_text, .LabelLarge, th.colors.on_surface_variant),
+            move header_row,
+        ],
+    )
+
+    let root_kids: Vec<zrowui_ui.View<Msg>> = [
+        move header,
+        zrowui_ui.divider<Msg>(th.colors.outline_variant, D_MTRL_CALENDAR_HEADER_DIVIDER_THICKNESS),
+    ]
+
+    if st.mode == .Input {
+        let has_err = !st.input_error.is_empty()
+        let field_border = if has_err { th.colors.error } else { th.colors.primary }
+        let input_st = zrowui_ui.Style.new()
+            .align_self(.Stretch)
+            .height(56.0f32)
+            .padding_xy(16.0f32, 0.0f32)
+            .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+            .border(if has_err { 2.0f32 } else { 1.0f32 }, field_border)
+            .background_color(th.colors.surface_container_high)
+            .color(th.colors.on_surface)
+            .font_size(16.0f32)
+        let tf = zrowui_ui.text_field<Msg>("${props.test_id}-input", st.input_text, "DD.MM.YYYY", input_st)
+            .caret_color(th.colors.primary)
+            .selection_color(th.colors.secondary_container)
+            .with_ax_label(if props.is_range { "Start date" } else { "Date" })
+            .with_state(.Invalid, has_err)
+            .on_change(move on_input_change)
+        let form_kids: Vec<zrowui_ui.View<Msg>> = [
+            m3_text<Msg>(th, if props.is_range { "Start date (DD.MM.YYYY)" } else { "Date (DD.MM.YYYY)" }, .BodySmall, th.colors.on_surface_variant),
+            move tf,
+        ]
+        if has_err {
+            form_kids.push(m3_text<Msg>(th, st.input_error, .BodySmall, th.colors.error))
+        }
+        if props.is_range {
+            match on_end_input_change {
+                .Some(end_msg) => {
+                    let has_end_err = !st.input_end_error.is_empty()
+                    let end_border = if has_end_err { th.colors.error } else { th.colors.primary }
+                    let end_input_st = zrowui_ui.Style.new()
+                        .align_self(.Stretch)
+                        .height(56.0f32)
+                        .padding_xy(16.0f32, 0.0f32)
+                        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+                        .border(if has_end_err { 2.0f32 } else { 1.0f32 }, end_border)
+                        .background_color(th.colors.surface_container_high)
+                        .color(th.colors.on_surface)
+                        .font_size(16.0f32)
+                    let end_tf = zrowui_ui.text_field<Msg>("${props.test_id}-end-input", st.input_end_text, "DD.MM.YYYY", end_input_st)
+                        .caret_color(th.colors.primary)
+                        .selection_color(th.colors.secondary_container)
+                        .with_ax_label("End date")
+                        .with_state(.Invalid, has_end_err)
+                        .on_change(move end_msg)
+                    form_kids.push(m3_text<Msg>(th, "End date (DD.MM.YYYY)", .BodySmall, th.colors.on_surface_variant))
+                    form_kids.push(move end_tf)
+                },
+                .None => {
+                    if !st.input_end_text.is_empty() {
+                        form_kids.push(m3_text<Msg>(th, "End date: ${st.input_end_text}", .BodyMedium, th.colors.on_surface_variant))
+                    }
+                },
+            }
+        }
+        if !st.input_end_error.is_empty() {
+            form_kids.push(m3_text<Msg>(th, st.input_end_error, .BodySmall, th.colors.error))
+        }
+        root_kids.push(zrowui_ui.col<Msg>(zrowui_ui.Style.new().padding(pad).gap(gap), move form_kids))
+    } else {
+        let prev_disabled = match props.min_date {
+            .Some(lo) => st.view_year < lo.year || (st.view_year == lo.year && st.view_month <= lo.month),
+            .None => false,
+        }
+        let next_disabled = match props.max_date {
+            .Some(hi) => st.view_year > hi.year || (st.view_year == hi.year && st.view_month >= hi.month),
+            .None => false,
+        }
+        let prev_ic = if th.rtl { IconId.ChevronRight } else { IconId.ChevronLeft }
+        let next_ic = if th.rtl { IconId.ChevronLeft } else { IconId.ChevronRight }
+        let nav_row = zrowui_ui.box_view<Msg>(
+            th.row_style(zrowui_ui.Style.new().align_items(.Center).height(target + gap)),
+            [
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().flex_grow(1.0f32).padding_left(inset),
+                    [m3_text<Msg>(th, "${month_name(st.view_month)} ${st.view_year}", .TitleSmall, th.colors.on_surface_variant)],
+                ),
+                dp_icon_button<Msg>(th, "${props.test_id}-prev", "Previous month", prev_ic, prev_disabled, move on_prev_month),
+                dp_icon_button<Msg>(th, "${props.test_id}-next", "Next month", next_ic, next_disabled, move on_next_month),
+            ],
+        )
+
+        // Weekday header row
+        let wk_kids: Vec<zrowui_ui.View<Msg>> = []
+        let first_dow = props.first_day_of_week % 7u32
+        for c in 0u64..7u64 {
+            let lbl = match props.weekday_labels_override {
+                .Some(ov) => ov[c].clone(),
+                .None => weekday_narrow((first_dow + c.to_u32()) % 7u32),
+            }
+            wk_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).align_items(.Center).justify_content(.Center),
+                    [
+                        material_text_view<Msg>(
+                            th,
+                            MaterialTextProps.new(lbl, .BodyLarge)
+                                .with_color(th.colors.on_surface)
+                                .with_align(.Center),
+                        ),
+                    ],
+                ),
+            )
+        }
+        let wk_row = zrowui_ui.box_view<Msg>(
+            th.row_style(zrowui_ui.Style.new().height(target).align_items(.Center)),
+            move wk_kids,
+        )
+
+        let cal_kids: Vec<zrowui_ui.View<Msg>> = [move nav_row, move wk_row]
+
+        let first_of_month = SimpleDate.new(st.view_year, st.view_month, 1u32)
+        let first_offset = (day_of_week(first_of_month) + 7u32 - first_dow) % 7u32
+        let month_len = days_in_month(st.view_year, st.view_month)
+        let start_key = match st.selected_start {
+            .Some(s) => days_from_civil(s.year, s.month, s.day),
+            .None => -999999999i64,
+        }
+        let end_key = match st.selected_end {
+            .Some(e) => days_from_civil(e.year, e.month, e.day),
+            .None => -999999999i64,
+        }
+        let today_key = days_from_civil(props.today.year, props.today.month, props.today.day)
+        let focus_key = days_from_civil(st.focused_date.year, st.focused_date.month, st.focused_date.day)
+        let has_range = props.is_range && st.selected_start.is_some() && st.selected_end.is_some()
+
+        for r in 0u32..6u32 {
+            let row_kids: Vec<zrowui_ui.View<Msg>> = []
+            for c in 0u32..7u32 {
+                let slot = r * 7u32 + c
+                let visible = slot >= first_offset && (slot - first_offset) < month_len
+                if !visible {
+                    row_kids.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).height(cell), []))
+                } else {
+                    let day_num = slot - first_offset + 1u32
+                    let d = SimpleDate.new(st.view_year, st.view_month, day_num)
+                    let key = days_from_civil(d.year, d.month, d.day)
+                    let valid = DatePickerState.is_date_enabled(d, props)
+                    let is_start = st.selected_start.is_some() && key == start_key
+                    let is_end = st.selected_end.is_some() && key == end_key
+                    let is_selected = valid && (is_start || is_end)
+                    let is_today = valid && !is_selected && key == today_key
+                    let is_focused = key == focus_key
+                    let in_span = has_range && key >= start_key && key <= end_key
+
+                    let cell_kids: Vec<zrowui_ui.View<Msg>> = []
+                    if in_span && !(is_start && is_end) {
+                        let span_st = zrowui_ui.Style.new()
+                            .position(.Absolute)
+                            .top(0.0f32)
+                            .bottom(0.0f32)
+                            .background_color(th.colors.secondary_container)
+                            .pointer_events(.None)
+                        if is_start {
+                            span_st = if th.rtl { span_st.left(0.0f32).right_pct(50.0f32) } else { span_st.left_pct(50.0f32).right(0.0f32) }
+                        } else if is_end {
+                            span_st = if th.rtl { span_st.left_pct(50.0f32).right(0.0f32) } else { span_st.left(0.0f32).right_pct(50.0f32) }
+                        } else {
+                            span_st = span_st.left(0.0f32).right(0.0f32)
+                        }
+                        cell_kids.push(zrowui_ui.box_view<Msg>(span_st, []))
+                    }
+
+                    let ink = if !valid {
+                        alpha(th.colors.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY)
+                    } else if is_selected {
+                        th.colors.on_primary
+                    } else if is_today {
+                        th.colors.primary
+                    } else {
+                        th.colors.on_surface
+                    }
+                    let btn_st = zrowui_ui.Style.new()
+                        .size(cell, cell)
+                        .border_radius(cell * 0.5f32)
+                        .align_items(.Center)
+                        .justify_content(.Center)
+                        .cursor(if valid { .Pointer } else { .Default })
+                    if is_selected {
+                        btn_st = btn_st.background_color(th.colors.primary)
+                    }
+                    if is_today {
+                        btn_st = btn_st.border(D_MTRL_CALENDAR_DAY_TODAY_STROKE, th.colors.primary)
+                    }
+                    if is_focused && !is_selected {
+                        btn_st = btn_st.outline(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, 0.0f32, th.colors.secondary)
+                    }
+                    let day_btn = zrowui_ui.box_view<Msg>(
+                        btn_st,
+                        [
+                            material_text_view<Msg>(
+                                th,
+                                MaterialTextProps.new("${day_num}", .BodyLarge)
+                                    .with_color(ink)
+                                    .with_align(.Center),
+                            ),
+                        ],
+                    )
+                        .with_key("${props.test_id}-day-${day_num}")
+                        .with_test_id("${props.test_id}-day-${day_num}")
+                        .with_role("button")
+                        .with_ax_label("${day_num} ${month_name(st.view_month)} ${st.view_year}")
+                        .with_focusable(valid)
+                        .with_disabled(!valid)
+                        .with_state(.Selected, is_selected)
+                        .with_cue("click")
+                        .when(.FocusVisible, m3_focus_ring(th))
+                    if valid {
+                        day_btn = day_btn.on_click(on_select_day(day_num))
+                    }
+                    cell_kids.push(move day_btn)
+                    row_kids.push(
+                        zrowui_ui.box_view<Msg>(
+                            zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).height(cell).align_items(.Center).justify_content(.Center),
+                            move cell_kids,
+                        ),
+                    )
+                }
+            }
+            cal_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    th.row_style(zrowui_ui.Style.new().height(target).align_items(.Center)),
+                    move row_kids,
+                ),
+            )
+        }
+
+        let grid_wrap = zrowui_ui.col<Msg>(
+            zrowui_ui.Style.new().padding_xy(inset, 0.0f32),
+            move cal_kids,
+        )
+            .with_focusable(true)
+            .on_key_down(move on_key_down)
+        root_kids.push(move grid_wrap)
+    }
+
+    if props.show_actions {
+        let can_ok = st.can_confirm(props)
+        let actions = zrowui_ui.box_view<Msg>(
+            th.row_style(
+                zrowui_ui.Style.new()
+                    .height(D_MTRL_CALENDAR_ACTION_HEIGHT)
+                    .align_items(.Center)
+                    .justify_content(.End)
+                    .gap(gap)
+                    .padding_xy(gap, 0.0f32),
+            ),
+            [
+                dp_text_action<Msg>(th, "${props.test_id}-cancel", props.dismiss_label, false, move on_cancel),
+                dp_text_action<Msg>(th, "${props.test_id}-confirm", props.confirm_label, !can_ok, move on_confirm),
+            ],
+        )
+        root_kids.push(move actions)
+    }
+
+    let root = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .align_self(.Center)
+            .width(max_w)
+            .max_width(max_w)
+            .background_color(th.colors.surface_container_high)
+            .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE)
+            .overflow(.Hidden)
+            .clip(true),
+        move root_kids,
+    )
+        .with_test_id(props.test_id)
+        .with_key(props.test_id)
+        .with_role("dialog")
+        .with_ax_label(title_text)
+    with_elevation<Msg>(move root, 3u32, th.dark)
+}
+
+/// Renders a Material 3 modal DatePicker with full calendar grid, range highlight span,
+/// today ring, disabled dates, keyboard shortcuts, and DD.MM.YYYY text input mode.
+pub fn date_picker<Msg>(
+    th: MaterialTheme,
+    props: DatePickerProps,
+    st: DatePickerState,
+    on_select_day: fn(u32) -> Msg,
+    move on_prev_month: Msg,
+    move on_next_month: Msg,
+    move on_toggle_mode: Msg,
+    move on_input_change: Msg,
+    move on_confirm: Msg,
+    move on_cancel: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    date_picker_inner<Msg>(
+        th,
+        props,
+        st,
+        on_select_day,
+        move on_prev_month,
+        move on_next_month,
+        move on_toggle_mode,
+        move on_input_change,
+        .None,
+        move on_confirm,
+        move on_cancel,
+        move on_key_down,
+    )
+}
+
+/// Renders a Material 3 modal DatePicker with an editable second end-date `text_field` in range Input mode.
+pub fn date_picker_range<Msg>(
+    th: MaterialTheme,
+    props: DatePickerProps,
+    st: DatePickerState,
+    on_select_day: fn(u32) -> Msg,
+    move on_prev_month: Msg,
+    move on_next_month: Msg,
+    move on_toggle_mode: Msg,
+    move on_input_change: Msg,
+    move on_end_input_change: Msg,
+    move on_confirm: Msg,
+    move on_cancel: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    date_picker_inner<Msg>(
+        th,
+        props,
+        st,
+        on_select_day,
+        move on_prev_month,
+        move on_next_month,
+        move on_toggle_mode,
+        move on_input_change,
+        .Some(move on_end_input_change),
+        move on_confirm,
+        move on_cancel,
+        move on_key_down,
+    )
+}

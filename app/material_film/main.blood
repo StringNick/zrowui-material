@@ -1,0 +1,125 @@
+// Plays the demos by a script, without a window. The moving pictures of README.md come from here, see tools/readme_media.sh.
+//     material_film --take actions --fps 30 --scale 2            raw RGBA on stdout, one frame after another
+//     material_film --take actions --size                        width and height of a frame at scale 1
+//     material_film --take actions --still 120 --out frame.png   one frame, to look at
+namespace zrowui_material_film
+
+/// What stands after an option, "" when it is not given.
+fn word(args: [str], name: str) -> str {
+    for i in 0u64..args.len() { if args[i] == name && i + 1u64 < args.len() { return args[i + 1u64].clone() } }
+    ""
+}
+
+struct Hand {
+    x: f32
+    y: f32
+    down: bool
+}
+
+/// Where a finger would be: a round spot, smaller and darker while it presses.
+fn hand_view(h: Hand) -> zrowui_ui.View<zrowui_material_gallery_views.GalleryMsg> {
+    let r: f32 = if h.down { 11.0f32 } else { 14.0f32 }
+    zrowui_ui.box_view<zrowui_material_gallery_views.GalleryMsg>(
+        zrowui_ui.Style.new().position(.Absolute).left(h.x - r).top(h.y - r).size(r * 2.0f32, r * 2.0f32).border_radius(r)
+            .background_color(zrowui_ui.rgba(30u8, 26u8, 40u8, if h.down { 190u8 } else { 110u8 })).border(2.0f32, zrowui_ui.rgba(255u8, 255u8, 255u8, 235u8))
+            .pointer_events(.None),
+        [],
+    ).with_key("hand").on_top()
+}
+
+fn picture(st: zrowui_material_gallery_views.GalleryState, h: Hand, size: [f32; 2]) -> zrowui_ui.View<zrowui_material_gallery_views.GalleryMsg> {
+    let page = if st.selected is .Some(d) { d.title() } else { "overview" }
+    zrowui_ui.col<zrowui_material_gallery_views.GalleryMsg>(zrowui_ui.Style.new().size(size[0], size[1]).background_color(st.theme().colors.surface), [
+        zrowui_ui.col<zrowui_material_gallery_views.GalleryMsg>(zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).padding(16.0f32).justify_content(.Center), [zrowui_material_gallery_views.view_piece(st)])
+            .with_key("page-$page").with_enter(zrowui_engine.EnterMotion.fade()),
+        hand_view(h),
+    ])
+}
+
+pub fn main() -> u8 {
+    provide {
+        zrowui_ffi_shims.EventRingC, zrowui_ffi_shims.ThreadShimC, zrowui_text_engine.HbC, zrowui_gpu_metal.MetalC, zrowui_gpu_metal.MetalShadersC, zrowui_gpu_d3d12.D3D12C,
+        zrowui_gpu_d3d12.D3D12ShadersC, zrowui_gpu_vulkan.VkDlBridgeC, zrowui_gpu_vulkan.VkSpvC, std.sys.Host,
+    } {
+        let args = std.os.args()
+        let name = word(args.view_of(), "--take")
+        let .Some(take) = take_of(name) else {
+            std.sys.Stdio.eprintln("material_film: no take '$name'")
+            return 2u8
+        }
+        if args.contains("--size") {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${take.size[0].to_u32()}x${take.size[1].to_u32()}\n").view_of())
+            return 0u8
+        }
+        let fps = std.num.parse_u64(word(args.view_of(), "--fps")) ?? 60u64
+        let scale = (std.num.parse_u64(word(args.view_of(), "--scale")) ?? 1u64).to_f32()
+        let still = std.num.parse_u64(word(args.view_of(), "--still")) ?? 0u64
+        let c = zrowui_ui.AppConfig.default_with("film", (take.size[0] * scale).to_u32(), (take.size[1] * scale).to_u32()).with_ui_font_in("Roboto", ["fonts"])
+        c.scale = scale
+        let sess = zrowui_ui.AppSession.new<zrowui_material_gallery_views.GalleryMsg>(c) catch { _ => { std.sys.Stdio.eprintln("material_film: no session"); return 3u8 } }
+        defer sess.close()
+        zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut sess)
+        let st = zrowui_material_gallery_views.GalleryState.init()
+        st.dark = take.dark
+        let hand = Hand { x: take.size[0] * 0.7f32, y: take.size[1] * 0.8f32, down: false }
+        let frame = 0u64
+        for i in 0u64..take.steps.len() {
+            let sixtieths: u32 = match take.steps[i] {
+                .Go { over, .. } => over
+                .Rest(n) => n
+                _ => 0u32
+            }
+            match take.steps[i] {
+                .Press => { hand.down = true; touch(mut sess, mut st, hand, .PointerDown, frame, fps) }
+                .Release => { hand.down = false; touch(mut sess, mut st, hand, .PointerUp, frame, fps) }
+                .Show { demo } => st.selected = .Some(demo)
+                .Dark(on) => st.dark = on
+                .Contrast(n) => st.contrast = if n == 2u64 { .High } else if n == 1u64 { .Medium } else { .Standard }
+                .Rtl(on) => st.rtl = on
+                .Font(n) => st.font_scale_idx = n
+                _ => ()
+            }
+            let (x0, y0) = (hand.x, hand.y)
+            let to: [f32; 2] = [x0, y0]
+            if take.steps[i] is .Go { id, fx, fy, .. } {
+                let .Some(b) = sess.box_of_test_id(id) else {
+                    std.sys.Stdio.eprintln("material_film: nothing is called $id at frame $frame")
+                    return 4u8
+                }
+                to = [b[0] + b[2] * fx, b[1] + b[3] * fy]
+            }
+            let frames = sixtieths.to_u64() * fps / 60u64
+            for k in 0u64..frames {
+                if take.steps[i] is .Go { .. } {
+                    let t = (k + 1u64).to_f32() / frames.to_f32()
+                    let e = t * t * (3.0f32 - 2.0f32 * t)
+                    hand.x = x0 + (to[0] - x0) * e
+                    hand.y = y0 + (to[1] - y0) * e
+                    touch(mut sess, mut st, hand, .PointerMove, frame, fps)
+                }
+                let ms = frame * 1_000u64 / fps
+                let _ = zrowui_material_gallery_views.gallery_tick(mut st, ms)
+                sess.set_time_ms(ms)
+                sess.mount(picture(st, hand, take.size))
+                let _ = sess.step_frame() catch { e => { std.sys.Stdio.eprintln("material_film: $e at frame $frame ${sess.shader_error()}"); return 5u8 } }
+                if still > 0u64 {
+                    if frame == still {
+                        sess.save_png(word(args.view_of(), "--out")) catch { _ => { return 5u8 } }
+                        return 0u8
+                    }
+                } else {
+                    let _ = std.sys.Stdio.write_out(sess.last_rgba.view_of()) catch { _ => { return 5u8 } }
+                }
+                frame += 1u64
+            }
+        }
+        0u8
+    }
+}
+
+fn touch(mut sess: zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>, mut st: zrowui_material_gallery_views.GalleryState, h: Hand, kind: zrowui_engine.HostInputKind, frame: u64, fps: u64) needs { zrowui_ffi_shims.ThreadShimC } {
+    let ev = zrowui_engine.HostInput.pointer(kind, h.x, h.y, 0u32, 0u32, frame * 1_000_000_000u64 / fps)
+    ev.click_count = 1u32
+    sess.feed(ev)
+    while sess.next_delivery() is .Some(d) { let _ = zrowui_material_gallery_views.update_gallery(mut st, d.msg.clone(), d.event.clone()) }
+}

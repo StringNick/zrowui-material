@@ -1,0 +1,620 @@
+namespace zrowui_material_gallery_views
+
+// Five demos of the Containment and Feedback groups: Cards, Lists, Badges, Dividers and Carousel.
+
+pub struct ContentDemosState {
+    pub open_trail: str
+    pub img_shape_idx: u64
+    pub img_stroke: bool
+    pub img_scale_idx: u64
+    pub img_rot_deg: f32
+    pub list_active: str
+    pub list_pins: Vec<str>
+    pub list_revealed: str
+    pub badge_inbox_count: u32
+    pub badge_visible: bool
+    pub badge_cut: bool
+    pub div_thick: bool
+    pub car_st: zrowui_material.CarouselState
+    pub car_strategy_idx: u64
+    pub car_align_idx: u64
+    pub car_vertical: bool
+    pub car_fling: bool
+    pub car_drag_t_ms: f32
+}
+
+pub fn ContentDemosState.init() -> ContentDemosState {
+    ContentDemosState {
+        open_trail: "",
+        img_shape_idx: 0u64,
+        img_stroke: true,
+        img_scale_idx: 2u64,
+        img_rot_deg: 0.0f32,
+        list_active: "Trail photos",
+        list_pins: ["Route map"],
+        list_revealed: "",
+        badge_inbox_count: 7u32,
+        badge_visible: true,
+        badge_cut: false,
+        div_thick: false,
+        car_st: zrowui_material.CarouselState.new(0u64),
+        car_strategy_idx: 0u64,
+        car_align_idx: 0u64,
+        car_vertical: false,
+        car_fling: false,
+        car_drag_t_ms: 0.0f32,
+    }
+}
+
+pub enum ContentDemosMsg {
+    Noop,
+    DivToggleThick,
+    CarToggleVertical,
+    CarToggleFling,
+    ListTogglePin(str),
+    CardToggle(str),
+    ImgShape(u64),
+    ImgToggleStroke,
+    ImgScaleType(u64),
+    ImgRotateStep,
+    ListSelect(str),
+    ListToggleReveal(str),
+    BadgeInc,
+    BadgeReset,
+    BadgeToggleVisible,
+    BadgeToggleCut,
+    CarSelect(u64),
+    CarPrev,
+    CarNext,
+    CarStrategy(u64),
+    CarAlign(u64),
+    CarDragStart,
+    CarDragMove,
+    CarDragEnd,
+}
+
+fn ct_img_shape(idx: u64) -> ContentDemosMsg { .ImgShape(idx) }
+fn ct_img_scale_type(idx: u64) -> ContentDemosMsg { .ImgScaleType(idx) }
+fn ct_car_select(idx: u64) -> ContentDemosMsg { .CarSelect(idx) }
+fn ct_car_strategy(idx: u64) -> ContentDemosMsg { .CarStrategy(idx) }
+fn ct_car_align(idx: u64) -> ContentDemosMsg { .CarAlign(idx) }
+
+/// Exact quadratic-to-cubic degree elevation for `vector_builder_cubic_to`.
+fn ct_quad_to(
+    mut vb: zrowui_core_anim.VectorBuilder,
+    p0x: f32,
+    p0y: f32,
+    qx: f32,
+    qy: f32,
+    p2x: f32,
+    p2y: f32,
+) {
+    let k = 2.0f32 / 3.0f32
+    let c1x = p0x + (qx - p0x) * k
+    let c1y = p0y + (qy - p0y) * k
+    let c2x = p2x + (qx - p2x) * k
+    let c2y = p2y + (qy - p2y) * k
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, c1x, c1y, c2x, c2y, p2x, p2y)
+}
+
+/// Exact 48x48 route landscape vectors from `content.tsx` (`filled`, `elevated`, `outlined`).
+fn ct_landscape_vector(
+    variant: zrowui_material.CardVariant,
+    cs: zrowui_material.ColorScheme,
+) -> Vec<u8> {
+    let grove = variant == .Elevated
+    let lake = variant == .Outlined
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, 48.0f32, 48.0f32])
+    // Sky backdrop
+    let sky = if grove { cs.tertiary_container } else { cs.primary_container }
+    zrowui_core_anim.vector_builder_fill(mut vb, zrowui_material.color_to_vec_rgba(sky))
+    zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 48.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, 48.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Sun
+    zrowui_core_anim.vector_builder_fill(mut vb, zrowui_material.color_to_vec_rgba(cs.tertiary))
+    zrowui_core_anim.vector_builder_move_to(mut vb, 26.0f32, 14.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 26.0f32, 6.0f32, 38.0f32, 6.0f32, 38.0f32, 14.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 38.0f32, 22.0f32, 26.0f32, 22.0f32, 26.0f32, 14.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Ridge / trees
+    zrowui_core_anim.vector_builder_fill(mut vb, zrowui_material.color_to_vec_rgba(cs.secondary))
+    if grove {
+        zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 40.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 15.0f32, 5.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 27.0f32, 33.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 37.0f32, 15.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 40.0f32)
+        zrowui_core_anim.vector_builder_close(mut vb)
+    } else {
+        zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 12.0f32)
+        ct_quad_to(mut vb, 0.0f32, 12.0f32, 20.0f32, 12.0f32, 24.0f32, 30.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 21.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 48.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, 48.0f32)
+        zrowui_core_anim.vector_builder_close(mut vb)
+    }
+    // Foreground hill / water
+    zrowui_core_anim.vector_builder_fill(mut vb, zrowui_material.color_to_vec_rgba(cs.primary))
+    zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 32.0f32)
+    ct_quad_to(mut vb, 0.0f32, 32.0f32, 14.0f32, if lake { 23.0f32 } else { 42.0f32 }, 48.0f32, 28.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 48.0f32, 48.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, 48.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Trail / bridge highlight
+    zrowui_core_anim.vector_builder_fill(mut vb, zrowui_material.color_to_vec_rgba(cs.on_primary))
+    if lake {
+        zrowui_core_anim.vector_builder_move_to(mut vb, 4.0f32, 36.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 36.0f32, 36.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 28.0f32, 38.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 8.0f32, 38.0f32)
+        zrowui_core_anim.vector_builder_close(mut vb)
+    } else {
+        zrowui_core_anim.vector_builder_move_to(mut vb, 25.0f32, 30.0f32)
+        ct_quad_to(mut vb, 25.0f32, 30.0f32, 43.0f32, 40.0f32, 15.0f32, 48.0f32)
+        zrowui_core_anim.vector_builder_line_to(mut vb, 6.0f32, 48.0f32)
+        ct_quad_to(mut vb, 6.0f32, 48.0f32, 38.0f32, 40.0f32, 25.0f32, 30.0f32)
+        zrowui_core_anim.vector_builder_close(mut vb)
+    }
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn ct_carousel_items(cs: zrowui_material.ColorScheme) -> Vec<zrowui_material.CarouselItem> {
+    let _ = cs
+    // Tones of the baseline palette on which white text is AA in both themes.
+    [
+        zrowui_material.CarouselItem.new(
+            "Dawn",
+            "Dawn",
+            "Morning light",
+            0x6750A4u32,
+            0x4F378Bu32,
+            .Some(.Sun),
+        ),
+        zrowui_material.CarouselItem.new(
+            "Drift",
+            "Drift",
+            "Coastal wind",
+            0x7D5260u32,
+            0x633B48u32,
+            .Some(.Compass),
+        ),
+        zrowui_material.CarouselItem.new(
+            "Orbit",
+            "Orbit",
+            "Night skies",
+            0x625B71u32,
+            0x4A4458u32,
+            .Some(.Sparkles),
+        ),
+        zrowui_material.CarouselItem.new(
+            "Echo",
+            "Echo",
+            "Canyon sound",
+            0x4F378Bu32,
+            0x381E72u32,
+            .Some(.Music),
+        ),
+    ]
+}
+
+
+pub fn update_content_demos(
+    mut st: ContentDemosState,
+    move msg: ContentDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .DivToggleThick => { st.div_thick = !st.div_thick; true },
+        .CarToggleVertical => { st.car_vertical = !st.car_vertical; true },
+        .CarToggleFling => { st.car_fling = !st.car_fling; true },
+        .ListTogglePin(name) => {
+            let kept: Vec<str> = []
+            let was = false
+            for i in 0u64..st.list_pins.len() {
+                if st.list_pins[i] == name { was = true } else { kept.push(st.list_pins[i].clone()) }
+            }
+            if !was { kept.push(name) }
+            st.list_pins = move kept
+            st.list_revealed = ""
+            true
+        },
+        .CardToggle(name) => {
+            st.open_trail = if st.open_trail == name { "" } else { name }
+            true
+        },
+        .ImgShape(idx) => {
+            st.img_shape_idx = idx
+            true
+        },
+        .ImgToggleStroke => {
+            st.img_stroke = !st.img_stroke
+            true
+        },
+        .ImgScaleType(idx) => {
+            st.img_scale_idx = idx
+            true
+        },
+        .ImgRotateStep => {
+            st.img_rot_deg = st.img_rot_deg + 15.0f32
+            if st.img_rot_deg >= 360.0f32 { st.img_rot_deg -= 360.0f32 }
+            true
+        },
+        .ListSelect(name) => {
+            st.list_revealed = ""
+            st.list_active = name
+            true
+        },
+        .ListToggleReveal(name) => {
+            st.list_revealed = if st.list_revealed == name { "" } else { name }
+            true
+        },
+        .BadgeInc => {
+            st.badge_inbox_count += 1u32
+            true
+        },
+        .BadgeReset => {
+            st.badge_inbox_count = 7u32
+            true
+        },
+        .BadgeToggleVisible => {
+            st.badge_visible = !st.badge_visible
+            true
+        },
+        .BadgeToggleCut => {
+            st.badge_cut = !st.badge_cut
+            true
+        },
+        .CarSelect(idx) => {
+            st.car_st.smooth_scroll_to_position(idx, 4u64, 158.0f32)
+            true
+        },
+        .CarPrev => {
+            st.car_st.step_prev(4u64, 158.0f32)
+            true
+        },
+        .CarNext => {
+            st.car_st.step_next(4u64, 158.0f32)
+            true
+        },
+        .CarStrategy(idx) => {
+            st.car_strategy_idx = idx
+            true
+        },
+        .CarAlign(idx) => {
+            st.car_align_idx = idx
+            true
+        },
+        .CarDragStart => {
+            st.car_drag_t_ms = 0.0f32
+            let pos = if st.car_vertical { ev.y } else { ev.x }
+            st.car_st.drag_start(pos, st.car_drag_t_ms)
+            true
+        },
+        .CarDragMove => {
+            st.car_drag_t_ms = st.car_drag_t_ms + 16.0f32
+            let pos = if st.car_vertical { ev.y } else { ev.x }
+            st.car_st.drag_move(pos, st.car_drag_t_ms, 474.0f32)
+            true
+        },
+        .CarDragEnd => {
+            st.car_drag_t_ms = st.car_drag_t_ms + 16.0f32
+            let pos = if st.car_vertical { ev.y } else { ev.x }
+            let _ = st.car_st.drag_end(pos, st.car_drag_t_ms, 4u64, 158.0f32, st.car_fling)
+            true
+        },
+    }
+}
+
+fn ct_route_card(
+    th: zrowui_material.MaterialTheme,
+    test_id: str,
+    variant: zrowui_material.CardVariant,
+    kind: str,
+    name: str,
+    distance: str,
+    detail: str,
+    checked: bool,
+) -> zrowui_ui.View<ContentDemosMsg> {
+    let cs = th.colors
+    let img = zrowui_material.shapeable_image_view_with_aspect<ContentDemosMsg>(
+        th,
+        zrowui_material.ShapeableImageProps.new("$test_id-image", 240.0f32, 132.0f32)
+            .with_shape(zrowui_material.ShapeAppearance.rounded(0.0f32))
+            .with_scale_type(.CenterCrop)
+            .with_vector_key("m3-trail-$test_id", .None)
+            .with_ax_label("$name, drawn"),
+        48.0f32, 48.0f32,
+        .Some(ct_landscape_vector(variant, cs)),
+    )
+    zrowui_material.material_card<ContentDemosMsg>(
+        th,
+        zrowui_material.CardProps.new(test_id, variant).with_label(name).with_checkable(true).with_checked(checked).with_padding(0.0f32),
+        .None,
+        [
+            zrowui_ui.box_view<ContentDemosMsg>(
+                zrowui_ui.Style.new().width(240.0f32).height(132.0f32).border_radius_each(12.0f32, 12.0f32, 0.0f32, 0.0f32).clip(true),
+                [move img],
+            ).with_key("$test_id-top"),
+            zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().width(240.0f32).padding(16.0f32).gap(4.0f32), [
+                zrowui_material.m3_text<ContentDemosMsg>(th, name, .TitleMedium, cs.on_surface),
+                zrowui_material.m3_text<ContentDemosMsg>(th, distance, .LabelLarge, cs.primary),
+                zrowui_material.m3_text<ContentDemosMsg>(th, detail, .BodyMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().padding_top(4.0f32)),
+                zrowui_material.m3_text<ContentDemosMsg>(th, kind, .LabelMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().padding_top(12.0f32)),
+            ]).with_key("$test_id-words"),
+        ],
+        .Some(ContentDemosMsg.CardToggle(name.clone())),
+    )
+}
+
+fn view_demo_cards(th: zrowui_material.MaterialTheme, st: ContentDemosState) -> zrowui_ui.View<ContentDemosMsg> {
+    let shape = match st.img_shape_idx {
+        1u64 => zrowui_material.ShapeAppearance.cut(28.0f32),
+        2u64 => zrowui_material.ShapeAppearance {
+            tl_radius: 40.0f32,
+            tr_radius: 8.0f32,
+            br_radius: 40.0f32,
+            bl_radius: 8.0f32,
+            tl_family: .Cut,
+            tr_family: .Rounded,
+            br_family: .Cut,
+            bl_family: .Rounded,
+        },
+        _ => zrowui_material.ShapeAppearance.rounded(28.0f32),
+    }
+    let turned = st.img_rot_deg != 0.0f32
+    let scale_type = if turned {
+        zrowui_material.ScaleType.Matrix
+    } else {
+        match st.img_scale_idx {
+            1u64 => zrowui_material.ScaleType.FitXY,
+            2u64 => zrowui_material.ScaleType.CenterCrop,
+            _ => zrowui_material.ScaleType.FitCenter,
+        }
+    }
+    let img_props = zrowui_material.ShapeableImageProps.new("shapeable-showcase", 240.0f32, 180.0f32)
+        .with_shape(shape)
+        .with_scale_type(scale_type)
+        .with_bg(th.colors.surface_container_highest)
+        .with_vector_key("m3-showcase-landscape", .None)
+        .with_ax_label("A drawn landscape")
+    if st.img_stroke { img_props = img_props.with_stroke(3.0f32, th.colors.primary) }
+    if turned { img_props = img_props.with_matrix(zrowui_material.ImageMatrix2D.rotate_deg(st.img_rot_deg)) }
+    let cards = demo_frame<ContentDemosMsg>(
+        th,
+        "demo-cards",
+        [
+            zrowui_ui.box_view<ContentDemosMsg>(
+                th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).justify_content(.Center).gap(16.0f32)),
+                [
+                    ct_route_card(th, "card-filled", .Filled, "Filled", "Coastal trail", "8 km", "Start at the south pier.", st.open_trail == "Coastal trail"),
+                    ct_route_card(th, "card-elevated", .Elevated, "Elevated", "Cedar grove", "3 km", "Follow the blue markers.", st.open_trail == "Cedar grove"),
+                    ct_route_card(th, "card-outlined", .Outlined, "Outlined", "Lake loop", "5 km", "Cross the footbridge.", st.open_trail == "Lake loop"),
+                ],
+            ).with_key("route-cards"),
+        ],
+        [],
+    )
+    let image = demo_frame<ContentDemosMsg>(
+        th,
+        "demo-image",
+        [zrowui_material.shapeable_image_view<ContentDemosMsg>(th, img_props, .Some(ct_landscape_vector(.Elevated, th.colors)))],
+        [
+            demo_choice<ContentDemosMsg>(
+                th, "shape-family", "Corners",
+                [zrowui_material.SegmentItem.new("0", "Rounded"), zrowui_material.SegmentItem.new("1", "Cut"), zrowui_material.SegmentItem.new("2", "Mixed")],
+                "${st.img_shape_idx}", ct_img_shape,
+            ),
+            demo_choice<ContentDemosMsg>(
+                th, "image-scale-type", "Picture",
+                [zrowui_material.SegmentItem.new("0", "Fit"), zrowui_material.SegmentItem.new("1", "Stretch"), zrowui_material.SegmentItem.new("2", "Crop")],
+                "${st.img_scale_idx}", ct_img_scale_type,
+            ),
+            demo_toggle<ContentDemosMsg>(th, "img-stroke-toggle", "Outline", st.img_stroke, .ImgToggleStroke),
+            demo_action<ContentDemosMsg>(th, "img-rotate", "Turn", true, .ImgRotateStep),
+        ],
+    )
+    zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(24.0f32), [
+        move cards,
+        zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().gap(4.0f32).padding_top(16.0f32), [
+            zrowui_material.m3_text<ContentDemosMsg>(th, "Shapeable image", .TitleLarge, th.colors.on_surface),
+            zrowui_material.m3_text<ContentDemosMsg>(th, "The picture of a card can have its own corners and outline.", .BodyMedium, th.colors.on_surface_variant),
+        ]).with_key("image-head"),
+        move image,
+    ]).with_key("demo-cards-page")
+}
+
+fn ct_list_row(th: zrowui_material.MaterialTheme, st: ContentDemosState, name: str, note: str, icon: zrowui_material.IconId, pos: zrowui_material.ListItemPosition) -> zrowui_ui.View<ContentDemosMsg> {
+    let pinned = ct_has(st.list_pins.view_of(), name)
+    let revealed = st.list_revealed == name
+    let props = zrowui_material.ListItemProps.new("list-$name", name)
+        .with_supporting(note)
+        .with_icons(.Some(icon), .None)
+        .with_selected(st.list_active == name)
+        .with_pinned(pinned)
+        .with_trailing_text(if pinned && !revealed { "Pinned" } else { "" })
+        .with_segmented(pos)
+        .with_swipe(if revealed { -88.0f32 } else { 0.0f32 }, if pinned { "Unpin" } else { "Pin" }, .Some(.Pin))
+    zrowui_material.list_item<ContentDemosMsg>(th, props, .Some(ContentDemosMsg.ListSelect(name.clone())), .Some(ContentDemosMsg.ListTogglePin(name.clone())))
+}
+
+fn view_demo_lists(th: zrowui_material.MaterialTheme, st: ContentDemosState) -> zrowui_ui.View<ContentDemosMsg> {
+    let props = zrowui_material.ListProps.new("trip-list").with_segmented(true)
+    props.label = "Trip"
+    demo_frame<ContentDemosMsg>(
+        th,
+        "demo-lists",
+        [
+            zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(480.0f32), [
+                zrowui_material.material_list<ContentDemosMsg>(th, props, [
+                    ct_list_row(th, st, "Route map", "Three days along the lake", .Compass, .First),
+                    ct_list_row(th, st, "Trail photos", "48 pictures from Sunday", .Heart, .Middle),
+                    ct_list_row(th, st, "Packing list", "Rain coat, lamp, two maps", .File, .Middle),
+                    ct_list_row(th, st, "Train tickets", "Friday at 9:15", .Tag, .Last),
+                ]),
+            ]).with_key("list-box"),
+        ],
+        [demo_toggle<ContentDemosMsg>(th, "list-swipe", "Row swiped aside", !st.list_revealed.is_empty(), .ListToggleReveal(st.list_active.clone()))],
+    )
+}
+
+fn ct_badge_item(
+    th: zrowui_material.MaterialTheme,
+    test_id: str,
+    name: str,
+    icon: zrowui_material.IconId,
+    move badge_p: zrowui_material.BadgeProps,
+) -> zrowui_ui.View<ContentDemosMsg> {
+    let icon_sz = zrowui_material.D_M3_COMP_NAV_BAR_ITEM_ICON_SIZE
+    let anchor = zrowui_material.material_icon<ContentDemosMsg>(icon, icon_sz, th.colors.on_surface_variant)
+    zrowui_ui.col<ContentDemosMsg>(
+        zrowui_ui.Style.new()
+            .align_items(.Center)
+            .gap(zrowui_material.D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE * 0.5f32),
+        [
+            zrowui_material.badged_box<ContentDemosMsg>(th, badge_p, move anchor),
+            zrowui_material.m3_text<ContentDemosMsg>(th, name, .LabelMedium, th.colors.on_surface),
+        ],
+    ).with_key(test_id)
+}
+
+fn ct_badge(th: zrowui_material.MaterialTheme, st: ContentDemosState, move p: zrowui_material.BadgeProps, id: str) -> zrowui_material.BadgeProps {
+    p.with_test_id(id).with_visible(st.badge_visible).with_shape(if st.badge_cut { .Cut } else { .Round }).with_font_scale(th.font_scale).with_large_font_adjustment(4.0f32)
+}
+
+fn view_demo_badges(th: zrowui_material.MaterialTheme, st: ContentDemosState) -> zrowui_ui.View<ContentDemosMsg> {
+    demo_frame<ContentDemosMsg>(
+        th,
+        "demo-badges",
+        [
+            zrowui_ui.box_view<ContentDemosMsg>(
+                th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).flex_wrap(.Wrap).justify_content(.Center).col_gap(56.0f32).row_gap(32.0f32)),
+                [
+                    ct_badge_item(th, "bi-alerts", "Something new", .Bell, ct_badge(th, st, zrowui_material.BadgeProps.dot(), "badge-alerts")),
+                    ct_badge_item(th, "bi-inbox", "A number", .Inbox, ct_badge(th, st, zrowui_material.BadgeProps.count(st.badge_inbox_count), "badge-inbox")),
+                    ct_badge_item(th, "bi-all", "A large number", .Mail, ct_badge(th, st, zrowui_material.BadgeProps.count(1200u32), "badge-all")),
+                    ct_badge_item(th, "bi-tags", "A word", .Tag, ct_badge(th, st, zrowui_material.BadgeProps.label("New"), "badge-tags")),
+                ],
+            ).with_key("badges-row"),
+        ],
+        [
+            demo_action<ContentDemosMsg>(th, "badge-inc", "One more message", true, .BadgeInc),
+            demo_action<ContentDemosMsg>(th, "badge-reset", "Reset", st.badge_inbox_count != 7u32, .BadgeReset),
+            demo_toggle<ContentDemosMsg>(th, "badge-toggle-visible", "Shown", st.badge_visible, .BadgeToggleVisible),
+            demo_toggle<ContentDemosMsg>(th, "badge-toggle-cut", "Cut corners", st.badge_cut, .BadgeToggleCut),
+        ],
+    )
+}
+
+fn ct_fact(th: zrowui_material.MaterialTheme, value: str, name: str) -> zrowui_ui.View<ContentDemosMsg> {
+    zrowui_ui.col<ContentDemosMsg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).align_items(.Center).gap(2.0f32).padding_xy(0.0f32, 16.0f32), [
+        zrowui_material.m3_text<ContentDemosMsg>(th, value, .TitleLarge, th.colors.on_surface),
+        zrowui_material.m3_text<ContentDemosMsg>(th, name, .BodySmall, th.colors.on_surface_variant),
+    ]).with_key("fact-$name")
+}
+
+fn ct_line(th: zrowui_material.MaterialTheme, icon: zrowui_material.IconId, text: str) -> zrowui_ui.View<ContentDemosMsg> {
+    zrowui_ui.box_view<ContentDemosMsg>(th.row_style(zrowui_ui.Style.new().min_height(56.0f32).padding_xy(16.0f32, 0.0f32).gap(16.0f32).align_items(.Center)), [
+        zrowui_material.material_icon<ContentDemosMsg>(icon, 24.0f32, th.colors.on_surface_variant),
+        zrowui_material.m3_text<ContentDemosMsg>(th, text, .BodyLarge, th.colors.on_surface),
+    ]).with_key("div-line-$text")
+}
+
+fn ct_upright(th: zrowui_material.MaterialTheme, thickness: f32, id: str) -> zrowui_ui.View<ContentDemosMsg> {
+    zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.vertical().with_thickness(thickness).with_insets(12.0f32, 12.0f32).with_test_id(id))
+}
+
+fn view_demo_dividers(th: zrowui_material.MaterialTheme, st: ContentDemosState) -> zrowui_ui.View<ContentDemosMsg> {
+    let cs = th.colors
+    let thickness = if st.div_thick { 4.0f32 } else { zrowui_material.D_M3_COMP_DIVIDER_THICKNESS }
+    demo_frame<ContentDemosMsg>(
+        th,
+        "demo-dividers",
+        [
+            zrowui_ui.col<ContentDemosMsg>(
+                zrowui_ui.Style.new().width_pct(100.0f32).max_width(400.0f32).border_radius(16.0f32).background_color(cs.surface).clip(true),
+                [
+                    zrowui_ui.box_view<ContentDemosMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Stretch)), [
+                        ct_fact(th, "8 km", "Distance"),
+                        ct_upright(th, thickness, "vertical-divider"),
+                        ct_fact(th, "240 m", "Climb"),
+                        ct_upright(th, thickness, "vertical-divider-2"),
+                        ct_fact(th, "2:30", "Time"),
+                    ]).with_key("div-facts"),
+                    zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.horizontal().with_thickness(thickness).with_test_id("full-divider")),
+                    ct_line(th, .MapPin, "Start at the south pier"),
+                    zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.horizontal().with_thickness(thickness).with_insets(56.0f32, 0.0f32).with_test_id("inset-divider")),
+                    ct_line(th, .Compass, "Follow the blue markers"),
+                    zrowui_material.material_divider<ContentDemosMsg>(th, zrowui_material.DividerProps.horizontal().with_thickness(thickness).with_insets(56.0f32, 0.0f32).with_test_id("inset-divider-2")),
+                    ct_line(th, .Home, "Back along the shore"),
+                ],
+            ).with_key("div-card"),
+        ],
+        [demo_toggle<ContentDemosMsg>(th, "thick-dividers", "Thick", st.div_thick, .DivToggleThick)],
+    )
+}
+
+fn view_demo_carousel(th: zrowui_material.MaterialTheme, st: ContentDemosState) -> zrowui_ui.View<ContentDemosMsg> {
+    let strategy = match st.car_strategy_idx {
+        1u64 => zrowui_material.CarouselStrategy.Hero,
+        2u64 => zrowui_material.CarouselStrategy.Uncontained,
+        3u64 => zrowui_material.CarouselStrategy.FullScreen,
+        _ => zrowui_material.CarouselStrategy.MultiBrowse,
+    }
+    let props = zrowui_material.CarouselProps.new("albums", strategy)
+        .with_alignment(if st.car_align_idx == 1u64 { .Center } else { .Start })
+        .with_orientation(if st.car_vertical { .Vertical } else { .Horizontal })
+        .with_allow_fling(st.car_fling)
+        .with_rtl(th.rtl)
+        .with_viewport_extent(360.0f32)
+    props.label = "Albums"
+    let items = ct_carousel_items(th.colors)
+    demo_frame<ContentDemosMsg>(
+        th,
+        "demo-carousel",
+        [
+            zrowui_ui.box_view<ContentDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(400.0f32), [
+                zrowui_material.carousel<ContentDemosMsg>(th, props, items.view_of(), st.car_st, ct_car_select, .CarPrev, .CarNext, .CarDragStart, .CarDragMove, .CarDragEnd),
+            ]).with_key("car-box"),
+        ],
+        [
+            demo_choice<ContentDemosMsg>(
+                th, "album-strategy", "Layout",
+                [zrowui_material.SegmentItem.new("0", "Multi"), zrowui_material.SegmentItem.new("1", "Hero"), zrowui_material.SegmentItem.new("2", "Even"), zrowui_material.SegmentItem.new("3", "Full")],
+                "${st.car_strategy_idx}", ct_car_strategy,
+            ),
+            demo_choice<ContentDemosMsg>(
+                th, "album-alignment", "Large item",
+                [zrowui_material.SegmentItem.new("0", "First"), zrowui_material.SegmentItem.new("1", "Middle")],
+                "${st.car_align_idx}", ct_car_align,
+            ),
+            demo_toggle<ContentDemosMsg>(th, "album-vertical", "Vertical", st.car_vertical, .CarToggleVertical),
+            demo_toggle<ContentDemosMsg>(th, "album-fling", "Fling", st.car_fling, .CarToggleFling),
+        ],
+    )
+}
+
+fn ct_has(xs: [str], name: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == name { return true }
+    }
+    false
+}
+
+pub fn view_demo_content(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: ContentDemosState,
+) -> zrowui_ui.View<ContentDemosMsg> {
+    match demo {
+        .Cards => view_demo_cards(th, st),
+        .Lists => view_demo_lists(th, st),
+        .Badges => view_demo_badges(th, st),
+        .Dividers => view_demo_dividers(th, st),
+        .Carousel => view_demo_carousel(th, st),
+        _ => view_demo_cards(th, st),
+    }
+}

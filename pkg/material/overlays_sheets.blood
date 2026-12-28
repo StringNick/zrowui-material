@@ -1,0 +1,1270 @@
+namespace zrowui_material
+
+// Material 3 Sheets: BottomSheet (detents, drag handle, keyboard arrows/Home/End, predictive back,
+// nested-scroll expansion gating) and SideSheet (modal and coplanar docked layouts, RTL edges,
+// predictive back grow/shrink transform).
+
+/// Stable detent state for Material 3 bottom and side sheets.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum SheetStateKind {
+    Hidden,
+    Collapsed,
+    HalfExpanded,
+    Expanded,
+}
+
+pub fn SheetStateKind.to_name(k: SheetStateKind) -> str {
+    match k {
+        .Hidden => "hidden",
+        .Collapsed => "collapsed",
+        .HalfExpanded => "halfExpanded",
+        .Expanded => "expanded",
+    }
+}
+
+fn sheet_empty_slot<Msg>(key: str) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().width(0.0f32).height(0.0f32).pointer_events(.None),
+        [],
+    ).with_key(key)
+}
+
+fn sheet_scrim<Msg>(
+    test_id: str,
+    dismissable: bool,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .background_color(alpha(zrowui_ui.hex(0x000000u32), D_M3_COMP_SCRIM_CONTAINER_OPACITY))
+        .pointer_events(.Auto)
+    let v = zrowui_ui.box_view<Msg>(st, [])
+        .with_key("$test_id-scrim")
+        .with_test_id("$test_id-scrim")
+        .with_focusable(false)
+        .with_ax_label("Dismiss")
+    if dismissable {
+        v = v.on_click(move on_dismiss)
+    }
+    v
+}
+
+// --- BottomSheet ---
+
+/// Configuration props for `bottom_sheet`.
+@derive(Eq, Show)
+pub struct BottomSheetProps {
+    pub test_id: str
+    pub title: str
+    pub open: bool
+    pub peek_height: f32
+    pub half_expanded_ratio: f32
+    pub max_width: f32
+    pub max_height: f32
+    pub hideable: bool
+    pub cancelable: bool
+    pub skip_collapsed: bool
+    pub fit_to_contents: bool
+    pub draggable: bool
+    pub draggable_on_nested_scroll: bool
+    pub remove_expanded_corners: bool
+    pub show_drag_handle: bool
+    pub modal: bool
+    pub show_scrim: bool
+    pub hide_friction: f32
+    pub significant_velocity_threshold: f32
+    /// Fills the box it stands in instead of the window: for a window inside a window. No focus trap, and only the scrim dismisses.
+    pub contained: bool
+}
+
+pub fn BottomSheetProps.new(test_id: str, title: str) -> BottomSheetProps {
+    BottomSheetProps {
+        test_id: test_id.clone(),
+        title: title.clone(),
+        open: false,
+        peek_height: 0.0f32,
+        half_expanded_ratio: 0.5f32,
+        max_width: 640.0f32,
+        max_height: 0.0f32,
+        hideable: true,
+        cancelable: true,
+        skip_collapsed: false,
+        fit_to_contents: false,
+        draggable: true,
+        draggable_on_nested_scroll: true,
+        remove_expanded_corners: false,
+        show_drag_handle: true,
+        modal: true,
+        show_scrim: true,
+        hide_friction: 0.1f32,
+        significant_velocity_threshold: 500.0f32,
+        contained: false,
+    }
+}
+
+pub fn BottomSheetProps.with_contained(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.contained = on
+    p
+}
+
+pub fn BottomSheetProps.with_open(move p: BottomSheetProps, open: bool) -> BottomSheetProps {
+    p.open = open
+    p
+}
+
+pub fn BottomSheetProps.with_peek_height(move p: BottomSheetProps, h: f32) -> BottomSheetProps {
+    p.peek_height = std.f32.max(0.0f32, h)
+    p
+}
+
+pub fn BottomSheetProps.with_half_expanded_ratio(move p: BottomSheetProps, r: f32) -> BottomSheetProps {
+    p.half_expanded_ratio = std.f32.clamp(r, 0.1f32, 0.9f32)
+    p
+}
+
+pub fn BottomSheetProps.with_max_width(move p: BottomSheetProps, w: f32) -> BottomSheetProps {
+    p.max_width = w
+    p
+}
+
+pub fn BottomSheetProps.with_max_height(move p: BottomSheetProps, h: f32) -> BottomSheetProps {
+    p.max_height = std.f32.max(0.0f32, h)
+    p
+}
+
+pub fn BottomSheetProps.with_hideable(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.hideable = on
+    p
+}
+
+pub fn BottomSheetProps.with_cancelable(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.cancelable = on
+    p
+}
+
+pub fn BottomSheetProps.with_skip_collapsed(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.skip_collapsed = on
+    p
+}
+
+pub fn BottomSheetProps.with_fit_to_contents(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.fit_to_contents = on
+    p
+}
+
+pub fn BottomSheetProps.with_draggable(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.draggable = on
+    p
+}
+
+pub fn BottomSheetProps.with_draggable_on_nested_scroll(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.draggable_on_nested_scroll = on
+    p
+}
+
+pub fn BottomSheetProps.with_remove_expanded_corners(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.remove_expanded_corners = on
+    p
+}
+
+pub fn BottomSheetProps.with_show_drag_handle(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.show_drag_handle = on
+    p
+}
+
+pub fn BottomSheetProps.with_modal(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.modal = on
+    p
+}
+
+pub fn BottomSheetProps.with_show_scrim(move p: BottomSheetProps, on: bool) -> BottomSheetProps {
+    p.show_scrim = on
+    p
+}
+
+/// Interactive state machine for `bottom_sheet` mirroring Material 3 `BottomSheetBehavior`.
+@derive(Copy, Eq, Show)
+pub struct BottomSheetState {
+    pub state: SheetStateKind
+    pub last_stable_state: SheetStateKind
+    pub drag_offset_y: f32
+    pub drag_start_y: f32
+    pub back_progress: f32
+    pub dragging: bool
+}
+
+pub fn BottomSheetState.new(initial: SheetStateKind) -> BottomSheetState {
+    BottomSheetState {
+        state: initial,
+        last_stable_state: initial,
+        drag_offset_y: 0.0f32,
+        drag_start_y: 0.0f32,
+        back_progress: 0.0f32,
+        dragging: false,
+    }
+}
+
+pub fn BottomSheetState.get_state(st: BottomSheetState) -> SheetStateKind {
+    st.state
+}
+
+pub fn BottomSheetState.get_last_stable_state(st: BottomSheetState) -> SheetStateKind {
+    st.last_stable_state
+}
+
+pub fn BottomSheetState.set_state(mut st: BottomSheetState, next: SheetStateKind) {
+    st.state = next
+    st.last_stable_state = next
+    st.drag_offset_y = 0.0f32
+    st.dragging = false
+    if next == .Hidden {
+        st.back_progress = 0.0f32
+    }
+}
+
+fn bottom_sheet_effective_peek(props: BottomSheetProps, viewport_w: f32, viewport_h: f32) -> f32 {
+    let raw = if props.peek_height > 0.0f32 {
+        props.peek_height
+    } else {
+        let auto_peek = viewport_h - std.f32.floor(viewport_w * 9.0f32 / 16.0f32)
+        std.f32.max(D_DESIGN_BOTTOM_SHEET_PEEK_HEIGHT_MIN, auto_peek)
+    }
+    if props.max_height > 0.0f32 {
+        std.f32.min(raw, props.max_height)
+    } else {
+        raw
+    }
+}
+
+fn bottom_sheet_detent_offset(
+    kind: SheetStateKind,
+    props: BottomSheetProps,
+    sheet_h: f32,
+    viewport_h: f32,
+) -> f32 {
+    let peek = bottom_sheet_effective_peek(props, 360.0f32, viewport_h)
+    let collapsed = std.f32.max(0.0f32, sheet_h - peek)
+    let half = std.f32.max(0.0f32, sheet_h - std.f32.ceil(viewport_h * props.half_expanded_ratio))
+    match kind {
+        .Expanded => 0.0f32,
+        .HalfExpanded => if !props.fit_to_contents && half < collapsed { half } else { 0.0f32 },
+        .Collapsed => collapsed,
+        .Hidden => sheet_h,
+    }
+}
+
+/// Computes normalized slide offset: hidden = `-1`, collapsed = `0`, expanded = `1` (`0` if coincident).
+pub fn BottomSheetState.calculate_slide_offset(
+    st: BottomSheetState,
+    props: BottomSheetProps,
+    sheet_height: f32,
+    viewport_height: f32,
+) -> f32 {
+    if sheet_height <= 0.0f32 {
+        return -1.0f32
+    }
+    let collapsed = bottom_sheet_detent_offset(.Collapsed, props, sheet_height, viewport_height)
+    let value = if st.dragging {
+        std.f32.clamp(
+            bottom_sheet_detent_offset(st.state, props, sheet_height, viewport_height) + st.drag_offset_y,
+            0.0f32,
+            sheet_height,
+        )
+    } else {
+        bottom_sheet_detent_offset(st.state, props, sheet_height, viewport_height)
+    }
+    let range = if value > collapsed || collapsed <= 0.0f32 {
+        sheet_height - collapsed
+    } else {
+        collapsed
+    }
+    if range <= 0.0001f32 {
+        return 0.0f32
+    }
+    std.f32.clamp((collapsed - value) / range, -1.0f32, 1.0f32)
+}
+
+/// Traditional Back requests dismissal when hideable & cancelable, otherwise collapses.
+pub fn BottomSheetState.handle_back_invoked(mut st: BottomSheetState, props: BottomSheetProps) -> SheetStateKind {
+    st.back_progress = 0.0f32
+    st.drag_offset_y = 0.0f32
+    st.dragging = false
+    let can_hide = props.cancelable && props.hideable
+    let next = if can_hide {
+        SheetStateKind.Hidden
+    } else if !props.skip_collapsed {
+        SheetStateKind.Collapsed
+    } else {
+        SheetStateKind.Expanded
+    }
+    st.set_state(next)
+    next
+}
+
+/// Steps up one detent (e.g. `ArrowUp` on the drag handle).
+pub fn BottomSheetState.step_up(mut st: BottomSheetState, props: BottomSheetProps) -> SheetStateKind {
+    let next = match st.state {
+        .Hidden => if !props.skip_collapsed {
+            SheetStateKind.Collapsed
+        } else if !props.fit_to_contents {
+            SheetStateKind.HalfExpanded
+        } else {
+            SheetStateKind.Expanded
+        },
+        .Collapsed => if !props.fit_to_contents {
+            SheetStateKind.HalfExpanded
+        } else {
+            SheetStateKind.Expanded
+        },
+        .HalfExpanded => SheetStateKind.Expanded,
+        .Expanded => SheetStateKind.Expanded,
+    }
+    st.set_state(next)
+    next
+}
+
+/// Steps down one detent (e.g. `ArrowDown` on the drag handle).
+pub fn BottomSheetState.step_down(mut st: BottomSheetState, props: BottomSheetProps) -> SheetStateKind {
+    let can_hide = props.cancelable && props.hideable
+    let next = match st.state {
+        .Expanded => if !props.fit_to_contents {
+            SheetStateKind.HalfExpanded
+        } else if !props.skip_collapsed {
+            SheetStateKind.Collapsed
+        } else if can_hide {
+            SheetStateKind.Hidden
+        } else {
+            SheetStateKind.Expanded
+        },
+        .HalfExpanded => if !props.skip_collapsed {
+            SheetStateKind.Collapsed
+        } else if can_hide {
+            SheetStateKind.Hidden
+        } else {
+            SheetStateKind.HalfExpanded
+        },
+        .Collapsed => if can_hide {
+            SheetStateKind.Hidden
+        } else {
+            SheetStateKind.Collapsed
+        },
+        .Hidden => SheetStateKind.Hidden,
+    }
+    st.set_state(next)
+    next
+}
+
+/// Expands directly to full height (`Home` key on the drag handle).
+pub fn BottomSheetState.expand_full(mut st: BottomSheetState) {
+    st.set_state(.Expanded)
+}
+
+/// Collapses to the lowest allowed resting state (`End` key on the drag handle).
+pub fn BottomSheetState.collapse_end(mut st: BottomSheetState, props: BottomSheetProps) {
+    let can_hide = props.cancelable && props.hideable
+    let next = if !props.skip_collapsed || !can_hide {
+        SheetStateKind.Collapsed
+    } else {
+        SheetStateKind.Hidden
+    }
+    st.set_state(next)
+}
+
+/// Sets predictive back gesture progress in `[0.0, 1.0]`.
+pub fn BottomSheetState.set_back_progress(mut st: BottomSheetState, progress: f32) {
+    st.back_progress = std.f32.clamp(progress, 0.0f32, 1.0f32)
+}
+
+/// Cycles through allowed bottom sheet detents (matching the drag handle accessibility label).
+pub fn BottomSheetState.cycle_detent(mut st: BottomSheetState, props: BottomSheetProps) -> SheetStateKind {
+    match st.state {
+        .Expanded => st.step_down(props),
+        .HalfExpanded => st.step_up(props),
+        .Collapsed => st.step_up(props),
+        .Hidden => st.step_up(props),
+    }
+}
+
+/// Starts a drag gesture on the sheet at pointer coordinate `pointer_y`.
+pub fn BottomSheetState.drag_start(mut st: BottomSheetState, pointer_y: f32) {
+    st.dragging = true
+    st.drag_start_y = pointer_y
+    st.drag_offset_y = 0.0f32
+}
+
+/// Updates drag displacement clamped to valid sheet travel `[-base_off, max_off - base_off]`.
+pub fn BottomSheetState.drag_move_in_viewport(
+    mut st: BottomSheetState,
+    props: BottomSheetProps,
+    pointer_y: f32,
+    sheet_height: f32,
+    viewport_height: f32,
+) {
+    if !st.dragging {
+        return
+    }
+    if sheet_height <= 0.0f32 {
+        st.drag_offset_y = 0.0f32
+        return
+    }
+    let can_hide = props.cancelable && props.hideable
+    let dy = pointer_y - st.drag_start_y
+    let base_off = bottom_sheet_detent_offset(st.state, props, sheet_height, viewport_height)
+    let collapsed_off = bottom_sheet_detent_offset(.Collapsed, props, sheet_height, viewport_height)
+    let max_off = if can_hide { sheet_height } else { collapsed_off }
+    let lo = -base_off
+    let hi = std.f32.max(lo, max_off - base_off)
+    st.drag_offset_y = std.f32.clamp(dy, lo, hi)
+}
+
+/// Updates drag displacement clamped to valid sheet travel.
+pub fn BottomSheetState.drag_move(
+    mut st: BottomSheetState,
+    props: BottomSheetProps,
+    pointer_y: f32,
+    sheet_height: f32,
+) {
+    st.drag_move_in_viewport(props, pointer_y, sheet_height, std.f32.max(0.0f32, sheet_height))
+}
+
+/// Ends a drag gesture and snaps to the nearest detent or dismisses on downward fling/friction threshold.
+pub fn BottomSheetState.drag_end(
+    mut st: BottomSheetState,
+    props: BottomSheetProps,
+    velocity_y: f32,
+    sheet_height: f32,
+    viewport_height: f32,
+) -> SheetStateKind {
+    let dy = st.drag_offset_y
+    st.dragging = false
+    st.drag_offset_y = 0.0f32
+    if sheet_height <= 0.0f32 {
+        return st.state
+    }
+    let can_hide = props.cancelable && props.hideable
+    let base_off = bottom_sheet_detent_offset(st.state, props, sheet_height, viewport_height)
+    let cur_off = std.f32.clamp(base_off + dy, 0.0f32, sheet_height)
+    let last_off = bottom_sheet_detent_offset(.Collapsed, props, sheet_height, viewport_height)
+    let half_off = bottom_sheet_detent_offset(.HalfExpanded, props, sheet_height, viewport_height)
+    let fling = std.f32.abs(velocity_y) > props.significant_velocity_threshold
+    let downward = velocity_y >= 0.0f32 && dy > 0.0f32
+    let projected = cur_off + velocity_y * props.hide_friction
+    let single_detent = props.fit_to_contents && (props.skip_collapsed || last_off <= 0.0f32)
+    if can_hide && downward && single_detent {
+        let fit_threshold = std.f32.min(sheet_height * 0.5f32, 64.0f32)
+        if fling || projected >= fit_threshold {
+            st.set_state(.Hidden)
+            return .Hidden
+        }
+        st.set_state(.Expanded)
+        return .Expanded
+    }
+    let should_hide = props.skip_collapsed || (cur_off >= last_off && projected - last_off > (sheet_height - last_off) * 0.5f32)
+    if can_hide && downward && should_hide {
+        if fling || cur_off > sheet_height * 0.5f32 {
+            st.set_state(.Hidden)
+            return .Hidden
+        }
+        if !props.fit_to_contents && half_off > 0.0f32 && cur_off > half_off * 0.5f32 {
+            st.set_state(.HalfExpanded)
+            return .HalfExpanded
+        }
+        st.set_state(.Expanded)
+        return .Expanded
+    }
+    if fling {
+        let next = if velocity_y < 0.0f32 { st.step_up(props) } else { st.step_down(props) }
+        return next
+    }
+    // Snap to closest enabled detent.
+    let best = SheetStateKind.Expanded
+    let best_d = std.f32.abs(cur_off)
+    if !props.fit_to_contents && half_off > 0.0f32 && half_off < last_off {
+        let d_half = std.f32.abs(cur_off - half_off)
+        if d_half < best_d {
+            best = .HalfExpanded
+            best_d = d_half
+        }
+    }
+    if !props.skip_collapsed && last_off > 0.0f32 {
+        let d_col = std.f32.abs(cur_off - last_off)
+        if d_col < best_d {
+            best = .Collapsed
+        }
+    }
+    st.set_state(best)
+    best
+}
+
+fn bottom_sheet_handle_label(st: BottomSheetState, props: BottomSheetProps) -> str {
+    match st.state {
+        .Expanded => if !props.fit_to_contents {
+            "Collapse sheet halfway"
+        } else if !props.skip_collapsed {
+            "Collapse sheet"
+        } else {
+            "Dismiss sheet"
+        },
+        .HalfExpanded => "Expand sheet",
+        .Collapsed => if !props.fit_to_contents { "Expand sheet halfway" } else { "Expand sheet" },
+        .Hidden => "Expand sheet",
+    }
+}
+
+fn bottom_sheet_impl<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: BottomSheetProps,
+    st: BottomSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+    move on_key_down: Msg,
+    move on_handle_click: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    if !props.open || st.state == .Hidden {
+        return sheet_empty_slot<Msg>("${props.test_id}-closed")
+    }
+    let inner_th = th.with_surface(th.colors.surface_container_low)
+    let can_hide = props.cancelable && props.hideable
+    let enter_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_MEDIUM4.to_u16() }
+    let exit_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_MEDIUM3.to_u16() }
+    let enter_t = m3_emphasized_decel(enter_ms)
+    let exit_t = m3_emphasized_accel(exit_ms)
+    let ref_w = if props.max_width > 0.0f32 { std.f32.min(props.max_width, 640.0f32) } else { 640.0f32 }
+    let ref_h = if props.max_height > 0.0f32 { props.max_height } else { 520.0f32 }
+    let bt = sheet_back_transform(st.back_progress, ref_w, ref_h, false, false, false)
+    let square_top = st.state == .Expanded && props.remove_expanded_corners
+    let top_r = if square_top { 0.0f32 } else { D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE }
+    let inset = D_MTRL_ALERT_DIALOG_PICKER_BACKGROUND_INSET
+    let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.show_drag_handle {
+        let pill = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(D_M3_COMP_SHEET_BOTTOM_DOCKED_DRAG_HANDLE_WIDTH, D_M3_COMP_SHEET_BOTTOM_DOCKED_DRAG_HANDLE_HEIGHT)
+                .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+                .background_color(inner_th.colors.on_surface_variant),
+            [],
+        ).with_key("${props.test_id}-handle-pill")
+        let handle = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .width_pct(100.0f32)
+                .height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                .padding_bottom(D_M3_BOTTOM_SHEET_DRAG_HANDLE_BOTTOM_PADDING)
+                .justify_content(.Center)
+                .align_items(.Center)
+                .flex_shrink(0.0f32)
+                .cursor(if props.draggable { .Move } else { .Pointer }),
+            [move pill],
+        ).with_key("${props.test_id}-handle")
+            .with_test_id("${props.test_id}-handle")
+            .with_role("button")
+            .with_ax_label(bottom_sheet_handle_label(st, props))
+            .with_focusable(true)
+            .when(.FocusVisible, m3_focus_ring(inner_th))
+            .on_key_down(move on_key_down)
+        if on_handle_click is .Some(click_msg) {
+            handle = handle.on_click(move click_msg)
+        }
+        if props.draggable {
+            handle = handle
+                .draggable("m3-bottom-sheet", props.test_id)
+                .on_drag_start(move on_drag_start)
+                .on_drag_move(move on_drag_move)
+                .on_drag_end(move on_drag_end)
+        }
+        inner_kids.push(move handle)
+    }
+    if !props.title.is_empty() {
+        let title_p = MaterialTextProps.new(props.title, .HeadlineSmall)
+            .with_color(inner_th.colors.on_surface)
+            .with_test_id("${props.test_id}-title")
+        inner_kids.push(
+            material_text_view<Msg>(inner_th, title_p)
+                .merge_style(zrowui_ui.Style.new().flex_shrink(0.0f32).margin_bottom(D_M3_ALERT_DIALOG_TITLE_BOTTOM_MARGIN)),
+        )
+    }
+    let lock_nested_scroll = props.draggable_on_nested_scroll && props.draggable && st.state != .Expanded
+    let body_st = zrowui_ui.Style.new()
+        .width_pct(100.0f32)
+        .flex_grow(1.0f32)
+        .flex_shrink(1.0f32)
+        .min_height(0.0f32)
+    if lock_nested_scroll {
+        body_st = body_st.overflow(.Hidden)
+    }
+    let body_v = if lock_nested_scroll {
+        zrowui_ui.box_view<Msg>(body_st, [move content])
+            .with_key("${props.test_id}-content")
+            .with_test_id("${props.test_id}-content")
+    } else {
+        zrowui_ui.scroll_area<Msg>(body_st, [move content])
+            .with_key("${props.test_id}-content")
+            .with_test_id("${props.test_id}-content")
+            .with_focusable(false)
+            .merge_style(zrowui_ui.Style.new().edge_fade(zrowui_core_tree.EdgeFade.y(12.0f32)))
+    }
+    inner_kids.push(move body_v)
+    let content_wrap = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .flex_grow(1.0f32)
+            .flex_shrink(1.0f32)
+            .min_height(0.0f32)
+            .transform_origin(0.5f32, 0.0f32)
+            .scale_xy(bt.content_x, bt.content_y),
+        move inner_kids,
+    ).with_key("${props.test_id}-body-wrap")
+    let panel_kids: Vec<zrowui_ui.View<Msg>> = [move content_wrap]
+    if !actions.is_empty() {
+        let act_st = inner_th.row_style(
+            zrowui_ui.Style.new()
+                .width_pct(100.0f32)
+                .flex_wrap(.Wrap)
+                .justify_content(.End)
+                .align_items(.Center)
+                .gap(D_M3_BTN_DIALOG_BTN_SPACING)
+                .margin_top(inset)
+                .flex_shrink(0.0f32)
+                .transform_origin(0.5f32, 0.0f32)
+                .scale_xy(bt.content_x, bt.content_y),
+        )
+        panel_kids.push(
+            zrowui_ui.box_view<Msg>(act_st, move actions)
+                .with_key("${props.test_id}-actions")
+                .with_test_id("${props.test_id}-actions"),
+        )
+    }
+    let eff_peek = bottom_sheet_effective_peek(props, ref_w, ref_h)
+    let panel_st = zrowui_ui.Style.new()
+        .width_pct(100.0f32)
+        .padding_tblr(if props.show_drag_handle { 0.0f32 } else { inset }, inset, inset, inset)
+        .border_radius_each(top_r, top_r, 0.0f32, 0.0f32)
+        .background_color(inner_th.surface_color)
+        .clip(true)
+        .pointer_events(.Auto)
+        .transform_origin(0.5f32, 1.0f32)
+        .translate(0.0f32, st.drag_offset_y)
+        .scale_xy(bt.scale_x, bt.scale_y)
+    if props.max_width >= 0.0f32 {
+        panel_st = panel_st.max_width(if props.max_width > 0.0f32 { props.max_width } else { 640.0f32 })
+    }
+    if props.max_height > 0.0f32 {
+        panel_st = panel_st.max_height(props.max_height)
+    } else {
+        panel_st = panel_st.max_height_pct(92.0f32)
+    }
+    match st.state {
+        .Collapsed => {
+            panel_st = panel_st.min_height(eff_peek).max_height(eff_peek)
+        },
+        .HalfExpanded => {
+            panel_st = panel_st.height_pct(props.half_expanded_ratio * 100.0f32)
+        },
+        .Expanded => {
+            if !props.fit_to_contents {
+                panel_st = panel_st.height_pct(90.0f32)
+            }
+        },
+        .Hidden => {},
+    }
+    let a11y_label = if !props.title.is_empty() { props.title.clone() } else { props.test_id.clone() }
+    let panel = zrowui_ui.col<Msg>(panel_st, move panel_kids)
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role(if props.modal { "dialog" } else { "group" })
+        .with_ax_label(a11y_label)
+        .with_transition(m3_standard(if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_LONG2.to_u16() }).only(zrowui_engine.MOTION_LOOK))
+        .with_cue("layer-open")
+    panel = with_elevation<Msg>(move panel, 1u32, inner_th.dark)
+    let layer_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.modal && props.show_scrim {
+        layer_kids.push(sheet_scrim<Msg>(props.test_id, can_hide, on_dismiss.clone()))
+    }
+    layer_kids.push(move panel)
+    let layer_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .flex_col()
+        .justify_content(.End)
+        .align_items(.Center)
+        .pointer_events(if props.modal { .Auto } else { .BoxNone })
+    let layer = zrowui_ui.box_view<Msg>(layer_st, move layer_kids)
+        .with_key("${props.test_id}-layer")
+        .with_test_id("${props.test_id}-layer")
+        .with_transition(enter_t)
+        .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 96.0f32))
+        .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_offset(0.0f32, 96.0f32))
+    if props.contained { return layer }
+    layer = layer.with_focus_trap(props.modal).on_top()
+    if props.cancelable {
+        layer = layer.on_dismiss(on_dismiss.clone())
+    }
+    layer
+}
+
+/// Renders a Material 3 BottomSheet with drag handle, detents, predictive back scale,
+/// rounded top corners (kept until `remove_expanded_corners`), scrollable body, and top-layer dismissal.
+pub fn bottom_sheet<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: BottomSheetProps,
+    st: BottomSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    bottom_sheet_impl<Msg>(
+        th,
+        props,
+        st,
+        move content,
+        move actions,
+        move on_dismiss,
+        move on_drag_start,
+        move on_drag_move,
+        move on_drag_end,
+        move on_key_down,
+        .None,
+    )
+}
+
+/// Renders a Material 3 BottomSheet with an explicit click handler on the drag handle
+/// so callers can route clicks to `BottomSheetState.cycle_detent`.
+pub fn bottom_sheet_with_handle_click<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: BottomSheetProps,
+    st: BottomSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+    move on_key_down: Msg,
+    move on_handle_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    bottom_sheet_impl<Msg>(
+        th,
+        props,
+        st,
+        move content,
+        move actions,
+        move on_dismiss,
+        move on_drag_start,
+        move on_drag_move,
+        move on_drag_end,
+        move on_key_down,
+        .Some(move on_handle_click),
+    )
+}
+
+// --- SideSheet ---
+
+/// Logical edge where a Material 3 SideSheet attaches (flips automatically in RTL).
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum SideSheetEdge {
+    Start,
+    End,
+}
+
+/// Configuration props for `side_sheet` and `coplanar_side_sheet_layout`.
+@derive(Eq, Show)
+pub struct SideSheetProps {
+    pub test_id: str
+    pub title: str
+    pub open: bool
+    pub edge: SideSheetEdge
+    pub modal: bool
+    pub coplanar: bool
+    pub width: f32
+    pub cancelable: bool
+    pub show_scrim: bool
+    pub show_divider: bool
+    pub draggable: bool
+    pub hide_friction: f32
+    /// A button with a cross beside the title. Only a sheet that can be dismissed has one.
+    pub show_close: bool
+    /// Fills the box it stands in instead of the window: for a window inside a window. No focus trap, and only the scrim dismisses.
+    pub contained: bool
+}
+
+pub fn SideSheetProps.new(test_id: str, title: str) -> SideSheetProps {
+    SideSheetProps {
+        test_id: test_id.clone(),
+        title: title.clone(),
+        open: false,
+        edge: .End,
+        modal: true,
+        coplanar: false,
+        width: D_M3_SIDE_SHEET_WIDTH,
+        cancelable: true,
+        show_scrim: true,
+        show_divider: false,
+        draggable: true,
+        hide_friction: 0.1f32,
+        show_close: true,
+        contained: false,
+    }
+}
+
+pub fn SideSheetProps.with_show_close(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.show_close = on
+    p
+}
+
+pub fn SideSheetProps.with_contained(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.contained = on
+    p
+}
+
+pub fn SideSheetProps.with_open(move p: SideSheetProps, open: bool) -> SideSheetProps {
+    p.open = open
+    p
+}
+
+pub fn SideSheetProps.with_edge(move p: SideSheetProps, edge: SideSheetEdge) -> SideSheetProps {
+    p.edge = edge
+    p
+}
+
+pub fn SideSheetProps.with_modal(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.modal = on
+    p
+}
+
+pub fn SideSheetProps.with_coplanar(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.coplanar = on
+    if on {
+        p.modal = false
+        p.show_scrim = false
+    }
+    p
+}
+
+pub fn SideSheetProps.with_width(move p: SideSheetProps, w: f32) -> SideSheetProps {
+    p.width = std.f32.max(120.0f32, w)
+    p
+}
+
+pub fn SideSheetProps.with_cancelable(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.cancelable = on
+    p
+}
+
+pub fn SideSheetProps.with_show_scrim(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.show_scrim = on
+    p
+}
+
+pub fn SideSheetProps.with_show_divider(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.show_divider = on
+    p
+}
+
+pub fn SideSheetProps.with_draggable(move p: SideSheetProps, on: bool) -> SideSheetProps {
+    p.draggable = on
+    p
+}
+
+pub fn SideSheetProps.with_hide_friction(move p: SideSheetProps, friction: f32) -> SideSheetProps {
+    p.hide_friction = std.f32.max(0.0f32, friction)
+    p
+}
+
+/// Interactive state machine for `side_sheet` mirroring Material 3 `SideSheetBehavior`.
+@derive(Copy, Eq, Show)
+pub struct SideSheetState {
+    pub state: SheetStateKind
+    pub last_stable_state: SheetStateKind
+    pub back_progress: f32
+    pub drag_offset_x: f32
+    pub drag_start_x: f32
+    pub dragging: bool
+}
+
+pub fn SideSheetState.new(initial: SheetStateKind) -> SideSheetState {
+    let stable = if initial == .Expanded { SheetStateKind.Expanded } else { SheetStateKind.Hidden }
+    SideSheetState {
+        state: stable,
+        last_stable_state: stable,
+        back_progress: 0.0f32,
+        drag_offset_x: 0.0f32,
+        drag_start_x: 0.0f32,
+        dragging: false,
+    }
+}
+
+pub fn SideSheetState.expand(mut st: SideSheetState) {
+    st.state = .Expanded
+    st.last_stable_state = .Expanded
+    st.back_progress = 0.0f32
+    st.drag_offset_x = 0.0f32
+    st.dragging = false
+}
+
+pub fn SideSheetState.hide(mut st: SideSheetState) {
+    st.state = .Hidden
+    st.last_stable_state = .Hidden
+    st.back_progress = 0.0f32
+    st.drag_offset_x = 0.0f32
+    st.dragging = false
+}
+
+pub fn SideSheetState.handle_back_invoked(mut st: SideSheetState, props: SideSheetProps) -> SheetStateKind {
+    st.back_progress = 0.0f32
+    st.drag_offset_x = 0.0f32
+    st.dragging = false
+    if props.cancelable {
+        st.hide()
+    }
+    st.state
+}
+
+/// Starts a horizontal drag gesture on the side sheet at pointer coordinate `pointer_x`.
+pub fn SideSheetState.drag_start(mut st: SideSheetState, pointer_x: f32) {
+    st.dragging = true
+    st.drag_start_x = pointer_x
+    st.drag_offset_x = 0.0f32
+}
+
+/// Updates horizontal drag displacement clamped to outward dismissal travel (RTL-aware).
+pub fn SideSheetState.drag_move(
+    mut st: SideSheetState,
+    props: SideSheetProps,
+    pointer_x: f32,
+    rtl: bool,
+) {
+    if !st.dragging || !props.draggable {
+        return
+    }
+    if !props.cancelable {
+        st.drag_offset_x = 0.0f32
+        return
+    }
+    let w = if props.width > 0.0f32 { props.width } else { D_M3_SIDE_SHEET_WIDTH }
+    let dx = pointer_x - st.drag_start_x
+    let is_left = (props.edge == .Start) != rtl
+    st.drag_offset_x = if is_left {
+        std.f32.clamp(dx, -w, 0.0f32)
+    } else {
+        std.f32.clamp(dx, 0.0f32, w)
+    }
+}
+
+/// Ends a side-sheet drag gesture, dismissing on outward fling or `hide_friction`-projected travel past half width.
+pub fn SideSheetState.drag_end(
+    mut st: SideSheetState,
+    props: SideSheetProps,
+    velocity_x: f32,
+    rtl: bool,
+) -> SheetStateKind {
+    let dx = st.drag_offset_x
+    st.dragging = false
+    st.drag_offset_x = 0.0f32
+    if !props.draggable || !props.cancelable || st.state == .Hidden {
+        return st.state
+    }
+    let w = if props.width > 0.0f32 { props.width } else { D_M3_SIDE_SHEET_WIDTH }
+    if w <= 0.0f32 {
+        return st.state
+    }
+    let is_left = (props.edge == .Start) != rtl
+    let out_sign = if is_left { -1.0f32 } else { 1.0f32 }
+    let outward_dist = std.f32.max(0.0f32, dx * out_sign)
+    let outward_vel = velocity_x * out_sign
+    let projected = outward_dist + outward_vel * props.hide_friction
+    if outward_dist > 0.0f32 && outward_vel >= 0.0f32 && projected > w * 0.5f32 {
+        st.hide()
+        return .Hidden
+    }
+    if outward_vel > 500.0f32 {
+        st.hide()
+        return .Hidden
+    }
+    st.expand()
+    .Expanded
+}
+
+pub fn SideSheetState.get_state(st: SideSheetState) -> SheetStateKind {
+    st.state
+}
+
+pub fn SideSheetState.get_last_stable_state(st: SideSheetState) -> SheetStateKind {
+    st.last_stable_state
+}
+
+pub fn SideSheetState.set_back_progress(mut st: SideSheetState, progress: f32) {
+    st.back_progress = std.f32.clamp(progress, 0.0f32, 1.0f32)
+}
+
+/// Resolves whether a logical `SideSheetEdge` sits on the physical left edge given `th.rtl`.
+pub fn side_sheet_is_left(th: MaterialTheme, edge: SideSheetEdge) -> bool {
+    let is_start = edge == .Start
+    is_start != th.rtl
+}
+
+fn side_sheet_panel<Msg>(
+    th: MaterialTheme,
+    props: SideSheetProps,
+    st: SideSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    is_left: bool,
+    move on_close: Msg,
+) -> zrowui_ui.View<Msg> {
+    let inner_th = th.with_surface(th.colors.surface_container_low)
+    let w = if props.width > 0.0f32 { props.width } else { D_M3_SIDE_SHEET_WIDTH }
+    let inset = D_MTRL_ALERT_DIALOG_PICKER_BACKGROUND_INSET
+    let bt = sheet_back_transform(st.back_progress, w, 720.0f32, true, is_left, false)
+    let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+    let head: Vec<zrowui_ui.View<Msg>> = [
+        zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32), if props.title.is_empty() { [] } else {
+            [material_text_view<Msg>(
+                inner_th,
+                MaterialTextProps.new(props.title, .HeadlineSmall).with_color(inner_th.colors.on_surface).with_test_id("${props.test_id}-title"),
+            )]
+        }).with_key("${props.test_id}-title-box"),
+    ]
+    let closes = props.show_close && props.cancelable
+    if closes {
+        // The cross stands as far from the edge of the sheet as the title does.
+        let edge = if th.rtl { zrowui_ui.Style.new().margin_left(-12.0f32) } else { zrowui_ui.Style.new().margin_right(-12.0f32) }
+        head.push(icon_button<Msg>(inner_th, IconButtonProps.new(.Close, "Close").with_test_id("${props.test_id}-close"), move on_close).merge_style(edge))
+    }
+    if closes || !props.title.is_empty() {
+        inner_kids.push(
+            zrowui_ui.box_view<Msg>(
+                inner_th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(8.0f32).flex_shrink(0.0f32).margin_bottom(D_M3_ALERT_DIALOG_TITLE_BOTTOM_MARGIN)),
+                move head,
+            ).with_key("${props.test_id}-head"),
+        )
+    }
+    let body = zrowui_ui.scroll_area<Msg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .flex_grow(1.0f32)
+            .flex_shrink(1.0f32)
+            .min_height(0.0f32),
+        [move content],
+    ).with_key("${props.test_id}-content")
+        .with_test_id("${props.test_id}-content")
+        .with_focusable(false)
+        .merge_style(zrowui_ui.Style.new().edge_fade(zrowui_core_tree.EdgeFade.y(12.0f32)))
+    inner_kids.push(move body)
+    let content_origin_x = if is_left { 1.0f32 } else { 0.0f32 }
+    let content_wrap = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .flex_grow(1.0f32)
+            .flex_shrink(1.0f32)
+            .min_height(0.0f32)
+            .transform_origin(content_origin_x, 0.0f32)
+            .scale_xy(bt.content_x, bt.content_y),
+        move inner_kids,
+    ).with_key("${props.test_id}-body-wrap")
+    let panel_kids: Vec<zrowui_ui.View<Msg>> = [move content_wrap]
+    if !actions.is_empty() {
+        let act_st = inner_th.row_style(
+            zrowui_ui.Style.new()
+                .width_pct(100.0f32)
+                .flex_wrap(.Wrap)
+                .justify_content(.End)
+                .align_items(.Center)
+                .gap(D_M3_BTN_DIALOG_BTN_SPACING)
+                .margin_top(inset)
+                .flex_shrink(0.0f32)
+                .transform_origin(content_origin_x, 1.0f32)
+                .scale_xy(bt.content_x, bt.content_y),
+        )
+        panel_kids.push(
+            zrowui_ui.box_view<Msg>(act_st, move actions)
+                .with_key("${props.test_id}-actions")
+                .with_test_id("${props.test_id}-actions"),
+        )
+    }
+    let side_r = if props.coplanar && props.show_divider { 0.0f32 } else { D_M3_SYS_SHAPE_CORNER_VALUE_LARGE }
+    let panel_st = zrowui_ui.Style.new()
+        .width(w)
+        .max_width_pct(100.0f32)
+        .height_pct(100.0f32)
+        .flex_shrink(0.0f32)
+        .padding(inset)
+        .background_color(inner_th.surface_color)
+        .clip(true)
+        .pointer_events(.Auto)
+        .transform_origin(if is_left { 0.0f32 } else { 1.0f32 }, 0.5f32)
+        .translate(st.drag_offset_x, 0.0f32)
+        .scale_xy(bt.scale_x, bt.scale_y)
+    panel_st = if is_left {
+        panel_st.border_radius_each(0.0f32, side_r, side_r, 0.0f32)
+    } else {
+        panel_st.border_radius_each(side_r, 0.0f32, 0.0f32, side_r)
+    }
+    if props.show_divider {
+        panel_st = if is_left {
+            panel_st.border_right(D_M3_COMP_DIVIDER_THICKNESS, inner_th.colors.outline_variant)
+        } else {
+            panel_st.border_left(D_M3_COMP_DIVIDER_THICKNESS, inner_th.colors.outline_variant)
+        }
+    }
+    let a11y_label = if !props.title.is_empty() { props.title.clone() } else { props.test_id.clone() }
+    let panel = zrowui_ui.col<Msg>(panel_st, move panel_kids)
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role(if props.modal { "dialog" } else { "complementary" })
+        .with_ax_label(a11y_label)
+        .with_cue("layer-open")
+    if props.modal {
+        panel = with_elevation<Msg>(move panel, 1u32, inner_th.dark)
+    }
+    panel
+}
+
+fn side_sheet_wrap<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: SideSheetProps,
+    move panel: zrowui_ui.View<Msg>,
+    is_left: bool,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let w = if props.width > 0.0f32 { props.width } else { D_M3_SIDE_SHEET_WIDTH }
+    let dx = if is_left { -w } else { w }
+    let dur = if th.reduced_motion { 0u16 } else { 275u16 }
+    let enter_t = m3_emphasized_decel(dur)
+    let exit_t = m3_emphasized_accel(dur)
+    if props.coplanar {
+        let dock = panel
+            .with_transition(enter_t)
+            .with_enter(zrowui_engine.EnterMotion.fade().from_offset(dx, 0.0f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_offset(dx, 0.0f32))
+        return dock
+    }
+    let layer_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.modal && props.show_scrim {
+        layer_kids.push(sheet_scrim<Msg>(props.test_id, props.cancelable, on_dismiss.clone()))
+    }
+    layer_kids.push(move panel)
+    let layer_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .flex_col()
+        .justify_content(.Start)
+        .align_items(if is_left { .Start } else { .End })
+        .pointer_events(if props.modal { .Auto } else { .BoxNone })
+    let layer = zrowui_ui.box_view<Msg>(layer_st, move layer_kids)
+        .with_key("${props.test_id}-layer")
+        .with_test_id("${props.test_id}-layer")
+        .with_transition(enter_t)
+        .with_enter(zrowui_engine.EnterMotion.fade().from_offset(dx, 0.0f32))
+        .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_offset(dx, 0.0f32))
+    if props.contained { return layer }
+    layer = layer.with_focus_trap(props.modal).on_top()
+    if props.cancelable {
+        layer = layer.on_dismiss(on_dismiss.clone())
+    }
+    layer
+}
+
+/// Renders a Material 3 modal or standalone SideSheet anchored to start/end edge (respecting `th.rtl`),
+/// with predictive back grow/shrink transform, optional scrim, focus trap, and top-layer dismissal.
+pub fn side_sheet<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: SideSheetProps,
+    st: SideSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    if !props.open || st.state == .Hidden {
+        return sheet_empty_slot<Msg>("${props.test_id}-closed")
+    }
+    let is_left = side_sheet_is_left(th, props.edge)
+    let panel = side_sheet_panel<Msg>(th, props, st, move content, move actions, is_left, on_dismiss.clone())
+    side_sheet_wrap<Msg>(th, props, move panel, is_left, move on_dismiss)
+}
+
+/// Renders a Material 3 SideSheet with horizontal drag-to-dismiss handlers attached when `props.draggable`
+/// and `props.cancelable` are both enabled.
+pub fn side_sheet_draggable<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: SideSheetProps,
+    st: SideSheetState,
+    move content: zrowui_ui.View<Msg>,
+    move actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    if !props.open || st.state == .Hidden {
+        return sheet_empty_slot<Msg>("${props.test_id}-closed")
+    }
+    let is_left = side_sheet_is_left(th, props.edge)
+    let panel = side_sheet_panel<Msg>(th, props, st, move content, move actions, is_left, on_dismiss.clone())
+    if props.draggable && props.cancelable {
+        panel = panel
+            .draggable("m3-side-sheet", props.test_id)
+            .on_drag_start(move on_drag_start)
+            .on_drag_move(move on_drag_move)
+            .on_drag_end(move on_drag_end)
+    }
+    side_sheet_wrap<Msg>(th, props, move panel, is_left, move on_dismiss)
+}
+
+/// Coplanar SideSheet layout helper: smoothly pushes `main_content` aside while the side sheet
+/// is open on the logical start or end edge (respecting `th.rtl`).
+pub fn coplanar_side_sheet_layout<Msg>(
+    th: MaterialTheme,
+    props: SideSheetProps,
+    st: SideSheetState,
+    move main_content: zrowui_ui.View<Msg>,
+    move sheet_content: zrowui_ui.View<Msg>,
+    move sheet_actions: Vec<zrowui_ui.View<Msg>>,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let is_left = side_sheet_is_left(th, props.edge)
+    let dur = if th.reduced_motion { 0u16 } else { 275u16 }
+    let layout_t = m3_emphasized_decel(dur)
+    let exit_t = m3_emphasized_accel(dur)
+    let coplanar_props = props.clone().with_coplanar(true)
+    let main_wrap = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .flex_grow(1.0f32)
+            .flex_shrink(1.0f32)
+            .min_width(0.0f32)
+            .height_pct(100.0f32),
+        [move main_content],
+    ).with_key("${coplanar_props.test_id}-coplanar-main")
+        .with_layout_transition(layout_t)
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if coplanar_props.open && st.state != .Hidden {
+        let w = if coplanar_props.width > 0.0f32 { coplanar_props.width } else { D_M3_SIDE_SHEET_WIDTH }
+        let dx = if is_left { -w } else { w }
+        let panel = side_sheet_panel<Msg>(th, coplanar_props, st, move sheet_content, move sheet_actions, is_left, move on_dismiss)
+            .with_transition(layout_t)
+            .with_layout_transition(layout_t)
+            .with_enter(zrowui_engine.EnterMotion.fade().from_offset(dx, 0.0f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_offset(dx, 0.0f32))
+        if is_left {
+            kids.push(move panel)
+            kids.push(move main_wrap)
+        } else {
+            kids.push(move main_wrap)
+            kids.push(move panel)
+        }
+    } else {
+        kids.push(move main_wrap)
+    }
+    zrowui_ui.row<Msg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).height_pct(100.0f32).align_items(.Stretch),
+        move kids,
+    ).with_key("${coplanar_props.test_id}-coplanar-layout")
+        .with_test_id("${coplanar_props.test_id}-coplanar-layout")
+}

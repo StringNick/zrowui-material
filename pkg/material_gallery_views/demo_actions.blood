@@ -1,0 +1,749 @@
+namespace zrowui_material_gallery_views
+
+// Nine demos of the Actions group: Buttons, IconButtons, ButtonGroups, SplitButtons, SegmentedButtons,
+// FloatingActionButtons, ExtendedFABs, FABMenu and Toolbars.
+
+pub struct ActionsDemosState {
+    pub btn_size: u64
+    pub btn_shape: u64
+    pub icon_size: u64
+    pub icon_on: Vec<bool>
+    pub split_size: u64
+    pub group_way: u64
+    pub group_guests: i64
+    pub group_st: zrowui_material.ButtonGroupState
+    pub split_st: zrowui_material.SplitButtonState
+    pub split_menu_st: zrowui_material.MenuState
+    pub split_status: str
+    pub period_st: zrowui_material.SegmentedButtonsState
+    pub calendars_st: zrowui_material.SegmentedButtonsState
+    pub fab_count: u64
+    pub fab_st: zrowui_material.FabState
+    pub fab_disabled: bool
+    pub ext_added: bool
+    pub ext_fab_st: zrowui_material.FabState
+    pub fab_menu_st: zrowui_material.FabMenuState
+    pub fab_menu_result: str
+    pub toolbar_st: zrowui_material.ToolbarState
+    pub toolbar_active: Vec<str>
+    pub toolbar_vibrant: bool
+    pub toolbar_floating: bool
+    pub toolbar_vertical: bool
+    pub toolbar_width_st: zrowui_material.SegmentedButtonsState
+    pub toolbar_max_visible: u64
+}
+
+pub fn ActionsDemosState.init() -> ActionsDemosState {
+    ActionsDemosState {
+        btn_size: 0u64,
+        btn_shape: 0u64,
+        icon_size: 0u64,
+        icon_on: [true, false, false, true, false, false, true, false, false, true, false, false],
+        split_size: 0u64,
+        group_way: 1u64,
+        group_guests: 2i64,
+        group_st: zrowui_material.ButtonGroupState.new(),
+        split_st: zrowui_material.SplitButtonState.new(),
+        split_menu_st: zrowui_material.MenuState.new(),
+        split_status: "",
+        period_st: zrowui_material.SegmentedButtonsState.from_selected(["week"], false, true),
+        calendars_st: zrowui_material.SegmentedButtonsState.from_selected(["work"], true, false),
+        fab_count: 0u64,
+        fab_st: zrowui_material.FabState.new(true),
+        fab_disabled: false,
+        ext_added: false,
+        ext_fab_st: zrowui_material.FabState.new(true),
+        fab_menu_st: zrowui_material.FabMenuState.new(),
+        fab_menu_result: "",
+        toolbar_st: zrowui_material.ToolbarState.new(5u64),
+        toolbar_active: [],
+        toolbar_vibrant: false,
+        toolbar_floating: true,
+        toolbar_vertical: false,
+        toolbar_width_st: zrowui_material.SegmentedButtonsState.from_selected(["medium"], false, true),
+        toolbar_max_visible: 5u64,
+    }
+}
+
+@derive(Eq, Show)
+pub enum ActionsDemosMsg {
+    Noop,
+    ButtonSizeSet(u64),
+    ButtonShapeSet(u64),
+    IconSizeSet(u64),
+    IconToggle(u64),
+    SplitSizeSet(u64),
+    GroupWay(u64),
+    ToolbarPlace(u64),
+    GroupPress(u64),
+    GroupHoldNone,
+    GroupHoldRemove,
+    GroupHoldAdd,
+    SplitSend,
+    SplitToggleMenu,
+    SplitMenuSelect(str),
+    SplitMenuSubmenu(str),
+    SplitMenuDismiss,
+    SplitMenuKeyDown,
+    SelectPeriod(u64),
+    SelectCalendar(u64),
+    FabCreate,
+    FabToggleVisible,
+    FabToggleDisabled,
+    ExtFabToggle,
+    ExtFabToggleSize,
+    FabMenuToggle,
+    FabMenuSelect(u64),
+    FabMenuDismiss,
+    ToolbarItem(str),
+    ToolbarToggleOverflow,
+    ToolbarDismissOverflow,
+    ToolbarToggleVariant,
+    ToolbarSelectWidth(u64),
+}
+
+fn act_group_press_msg(idx: u64) -> ActionsDemosMsg { .GroupPress(idx) }
+fn act_split_select_msg(id: str) -> ActionsDemosMsg { .SplitMenuSelect(id.clone()) }
+fn act_split_submenu_msg(id: str) -> ActionsDemosMsg { .SplitMenuSubmenu(id.clone()) }
+fn act_period_msg(idx: u64) -> ActionsDemosMsg { .SelectPeriod(idx) }
+fn act_calendar_msg(idx: u64) -> ActionsDemosMsg { .SelectCalendar(idx) }
+fn act_fab_menu_select_msg(idx: u64) -> ActionsDemosMsg { .FabMenuSelect(idx) }
+fn act_toolbar_item_msg(id: str) -> ActionsDemosMsg { .ToolbarItem(id.clone()) }
+fn act_toolbar_width_msg(idx: u64) -> ActionsDemosMsg { .ToolbarSelectWidth(idx) }
+
+fn act_period_items() -> Vec<zrowui_material.SegmentItem> {
+    [
+        zrowui_material.SegmentItem.new("day", "Day"),
+        zrowui_material.SegmentItem.new("week", "Week"),
+        zrowui_material.SegmentItem.new("month", "Month"),
+    ]
+}
+
+fn act_calendar_items() -> Vec<zrowui_material.SegmentItem> {
+    [
+        zrowui_material.SegmentItem.new("work", "Work"),
+        zrowui_material.SegmentItem.new("home", "Home"),
+        zrowui_material.SegmentItem.new("team", "Team").with_disabled(true),
+    ]
+}
+
+fn act_split_menu_items() -> Vec<zrowui_material.MenuItemSpec> {
+    [
+        zrowui_material.MenuItemSpec.item("later", "Send tomorrow").with_icon(.Clock),
+        zrowui_material.MenuItemSpec.item("draft", "Save draft").with_icon(.File),
+    ]
+}
+
+fn act_fab_menu_items() -> Vec<zrowui_material.FabMenuItem> {
+    [
+        zrowui_material.FabMenuItem.new("event", "New event").with_icon(.Plus),
+        zrowui_material.FabMenuItem.new("task", "New task").with_icon(.Check),
+    ]
+}
+
+fn act_toolbar_width_items() -> Vec<zrowui_material.SegmentItem> {
+    [zrowui_material.SegmentItem.new("narrow", "3"), zrowui_material.SegmentItem.new("medium", "5"), zrowui_material.SegmentItem.new("wide", "7")]
+}
+
+fn act_str_contains(xs: [str], target: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == target { return true }
+    }
+    false
+}
+
+fn act_toggle_str(mut xs: Vec<str>, target: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == target {
+            let _ = try xs.remove(i)
+            return false
+        }
+    }
+    xs.push(target.clone())
+    true
+}
+
+
+
+fn act_toolbar_items(active: [str]) -> Vec<zrowui_material.ToolbarButtonItem> {
+    [
+        zrowui_material.ToolbarButtonItem.new("bold", "Bold", .Bold)
+            .with_active(act_str_contains(active, "bold"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("italic", "Italic", .Italic)
+            .with_active(act_str_contains(active, "italic"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("underline", "Underline", .Underline)
+            .with_active(act_str_contains(active, "underline"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("strike", "Strikethrough", .Strikethrough)
+            .with_active(act_str_contains(active, "strike"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("code", "Inline code", .Code)
+            .with_active(act_str_contains(active, "code"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("superscript", "Superscript", .Superscript)
+            .with_active(act_str_contains(active, "superscript"))
+            .with_priority(.IfRoom),
+        zrowui_material.ToolbarButtonItem.new("subscript", "Subscript", .Subscript)
+            .with_active(act_str_contains(active, "subscript"))
+            .with_priority(.IfRoom),
+    ]
+}
+
+pub fn update_actions_demos(
+    mut st: ActionsDemosState,
+    move msg: ActionsDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .ButtonSizeSet(i) => { st.btn_size = i; true },
+        .ButtonShapeSet(i) => { st.btn_shape = i; true },
+        .IconSizeSet(i) => { st.icon_size = i; true },
+        .IconToggle(i) => {
+            if i < st.icon_on.len() { st.icon_on[i] = !st.icon_on[i] }
+            true
+        },
+        .SplitSizeSet(i) => { st.split_size = i; true },
+        .GroupWay(i) => { st.group_way = i; true },
+        .ToolbarPlace(i) => {
+            st.toolbar_floating = i != 1u64
+            st.toolbar_vertical = i == 2u64
+            st.toolbar_st.close_overflow()
+            true
+        },
+        .GroupPress(idx) => {
+            if idx == 0u64 {
+                if st.group_guests > 0i64 { st.group_guests -= 1i64 }
+            } else if idx == 1u64 {
+                st.group_guests += 1i64
+            }
+            if st.group_guests == 0i64 && st.group_st.pressed_index == .Some(0u64) {
+                st.group_st.set_pressed(.None)
+            }
+            true
+        },
+        .GroupHoldNone => {
+            st.group_st.set_pressed(.None)
+            true
+        },
+        .GroupHoldRemove => {
+            if st.group_guests > 0i64 {
+                st.group_st.set_pressed(.Some(0u64))
+            }
+            true
+        },
+        .GroupHoldAdd => {
+            st.group_st.set_pressed(.Some(1u64))
+            true
+        },
+        .SplitSend => {
+            st.split_status = "Sent."
+            st.split_st.set_expanded(false)
+            st.split_menu_st.close_menu()
+            true
+        },
+        .SplitToggleMenu => {
+            let next = !st.split_menu_st.open
+            if next {
+                st.split_menu_st.open_menu()
+                st.split_st.set_expanded(true)
+            } else {
+                st.split_menu_st.close_menu()
+                st.split_st.set_expanded(false)
+            }
+            true
+        },
+        .SplitMenuSelect(id) => {
+            if id == "later" {
+                st.split_status = "Goes out tomorrow."
+            } else if id == "draft" {
+                st.split_status = "Kept as a draft."
+            }
+            st.split_menu_st.close_menu()
+            st.split_st.set_expanded(false)
+            true
+        },
+        .SplitMenuSubmenu(id) => {
+            st.split_menu_st.open_submenu(id)
+            true
+        },
+        .SplitMenuDismiss => {
+            st.split_menu_st.close_menu()
+            st.split_st.set_expanded(false)
+            true
+        },
+        .SplitMenuKeyDown => {
+            let items = act_split_menu_items()
+            let handled = st.split_menu_st.handle_key_nav(items, ev.key, ev.alt, false)
+            if !st.split_menu_st.open {
+                st.split_st.set_expanded(false)
+            }
+            handled
+        },
+        .SelectPeriod(idx) => {
+            st.period_st.select_index(act_period_items(), idx)
+            true
+        },
+        .SelectCalendar(idx) => {
+            st.calendars_st.select_index(act_calendar_items(), idx)
+            true
+        },
+        .FabCreate => {
+            if st.fab_st.visible && !st.fab_disabled {
+                st.fab_count += 1u64
+            }
+            true
+        },
+        .FabToggleVisible => {
+            st.fab_st.set_visible(!st.fab_st.visible)
+            true
+        },
+        .FabToggleDisabled => {
+            if st.fab_st.visible {
+                st.fab_disabled = !st.fab_disabled
+            }
+            true
+        },
+        .ExtFabToggle => {
+            st.ext_added = !st.ext_added
+            true
+        },
+        .ExtFabToggleSize => {
+            st.ext_fab_st.set_extended(!st.ext_fab_st.extended)
+            true
+        },
+        .FabMenuToggle => {
+            st.fab_menu_st.toggle()
+            true
+        },
+        .FabMenuSelect(idx) => {
+            if idx == 0u64 {
+                st.fab_menu_result = "Event made."
+            } else if idx == 1u64 {
+                st.fab_menu_result = "Task made."
+            }
+            st.fab_menu_st.close()
+            true
+        },
+        .FabMenuDismiss => {
+            st.fab_menu_st.close()
+            true
+        },
+        .ToolbarItem(id) => {
+            let _ = act_toggle_str(mut st.toolbar_active, id)
+            st.toolbar_st.close_overflow()
+            true
+        },
+        .ToolbarToggleOverflow => {
+            st.toolbar_st.toggle_overflow()
+            true
+        },
+        .ToolbarDismissOverflow => {
+            st.toolbar_st.close_overflow()
+            true
+        },
+        .ToolbarToggleVariant => {
+            st.toolbar_vibrant = !st.toolbar_vibrant
+            true
+        },
+        .ToolbarSelectWidth(idx) => {
+            st.toolbar_width_st.select_index(act_toolbar_width_items(), idx)
+            st.toolbar_max_visible = if idx == 0u64 { 3u64 } else if idx == 1u64 { 5u64 } else { 7u64 }
+            st.toolbar_st.visible_count = st.toolbar_max_visible
+            st.toolbar_st.close_overflow()
+            true
+        },
+    }
+}
+
+fn view_buttons_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let plain: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    let iconed: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    let off: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    let shape: zrowui_material.ButtonShape = if st.btn_shape == 1u64 { .Square } else { .Round }
+    let icons: [zrowui_material.IconId; 5] = [.Send, .Plus, .Star, .Pencil, .Info]
+    for i in 0u64..5u64 {
+        let p = zrowui_material.ButtonProps.new(act_variant_name(i)).with_variant(act_variant(i)).with_size(act_size(st.btn_size)).with_shape(shape)
+        plain.push(zrowui_material.material_button<ActionsDemosMsg>(th, p.with_test_id("button-$i"), .None, .Noop))
+        let q = zrowui_material.ButtonProps.new(act_variant_name(i)).with_variant(act_variant(i)).with_size(act_size(st.btn_size)).with_shape(shape).with_icon(icons[i])
+        iconed.push(zrowui_material.material_button<ActionsDemosMsg>(th, q.with_test_id("button-icon-$i"), .None, .Noop))
+        let r = zrowui_material.ButtonProps.new(act_variant_name(i)).with_variant(act_variant(i)).with_size(act_size(st.btn_size)).with_shape(shape).with_disabled(true)
+        off.push(zrowui_material.material_button<ActionsDemosMsg>(th, r.with_test_id("button-off-$i"), .None, .Noop))
+    }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-buttons",
+        [
+            demo_spec_row<ActionsDemosMsg>(th, "Label", move plain),
+            demo_spec_row<ActionsDemosMsg>(th, "With icon", move iconed),
+            demo_spec_row<ActionsDemosMsg>(th, "Disabled", move off),
+        ],
+        [
+            demo_choice<ActionsDemosMsg>(th, "button-size", "Size", act_size_items(), "${st.btn_size}", act_button_size_msg),
+            demo_choice<ActionsDemosMsg>(th, "button-shape", "Shape", act_shape_items(), "${st.btn_shape}", act_button_shape_msg),
+        ],
+    )
+}
+
+fn view_icon_buttons_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let names: [str; 4] = ["Standard", "Filled", "Tonal", "Outlined"]
+    let icons: [zrowui_material.IconId; 3] = [.Heart, .Bell, .Pin]
+    let labels: [str; 3] = ["Like", "Notify", "Pin"]
+    let rows: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    for v in 0u64..4u64 {
+        let variant: zrowui_material.IconButtonVariant = match v {
+            0u64 => .Standard,
+            1u64 => .Filled,
+            2u64 => .Tonal,
+            _ => .Outlined,
+        }
+        let kids: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+        for i in 0u64..3u64 {
+            let n = v * 3u64 + i
+            kids.push(zrowui_material.icon_button<ActionsDemosMsg>(
+                th,
+                zrowui_material.IconButtonProps.new(icons[i], labels[i])
+                    .with_test_id("icon-button-$n")
+                    .with_variant(variant)
+                    .with_size(act_icon_size(st.icon_size))
+                    .with_checked(st.icon_on[n])
+                    .with_tooltip(labels[i]),
+                .IconToggle(n),
+            ))
+        }
+        kids.push(zrowui_material.icon_button<ActionsDemosMsg>(
+            th,
+            zrowui_material.IconButtonProps.new(.Settings, "Not available")
+                .with_test_id("icon-button-off-$v")
+                .with_variant(variant)
+                .with_size(act_icon_size(st.icon_size))
+                .with_disabled(true),
+            .Noop,
+        ))
+        rows.push(demo_spec_row<ActionsDemosMsg>(th, names[v], move kids))
+    }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-icon-buttons",
+        [zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().gap(16.0f32).max_width(400.0f32).width_pct(100.0f32), move rows).with_key("icon-buttons")],
+        [demo_choice<ActionsDemosMsg>(th, "icon-size", "Size", act_size_items(), "${st.icon_size}", act_icon_size_msg)],
+    )
+}
+
+fn view_button_groups_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let cs = th.colors
+    let items: Vec<zrowui_material.ButtonGroupItem> = [
+        zrowui_material.ButtonGroupItem.new("remove", "Remove").with_size(.Medium).with_variant(.Tonal).with_disabled(st.group_guests == 0i64),
+        zrowui_material.ButtonGroupItem.new("invite", "Add").with_size(.Medium).with_variant(.Filled),
+    ]
+    let g_props = zrowui_material.ButtonGroupProps.new("guest-group", move items)
+        .with_expressive(true)
+        .with_size_change(zrowui_material.ButtonGroupSizeChange.default_standard())
+    let ways: [str; 4] = ["Walk", "Bike", "Bus", "Train"]
+    let way_items: Vec<zrowui_material.ButtonGroupItem> = []
+    for i in 0u64..4u64 {
+        way_items.push(zrowui_material.ButtonGroupItem.new("way-$i", ways[i]).with_size(.Small).with_variant(.Tonal).with_checked(st.group_way == i))
+    }
+    let w_props = zrowui_material.ButtonGroupProps.new("way-group", move way_items).with_connected(true).with_expressive(true)
+    let guests = if st.group_guests == 1i64 { "1 guest" } else { "${st.group_guests} guests" }
+    let held = match st.group_st.pressed_index {
+        .Some(0u64) => "1",
+        .Some(1u64) => "2",
+        _ => "0",
+    }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-button-groups",
+        [
+            zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(16.0f32), [
+                zrowui_material.m3_text<ActionsDemosMsg>(th, guests, .HeadlineSmall, cs.on_surface).with_key("guests-count").with_test_id("guests-count"),
+                zrowui_material.button_group<ActionsDemosMsg>(th, g_props, st.group_st, act_group_press_msg),
+            ]).with_key("group-standard"),
+            zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(12.0f32).padding_top(16.0f32), [
+                zrowui_material.m3_text<ActionsDemosMsg>(th, "Getting there", .TitleSmall, cs.on_surface_variant),
+                zrowui_material.button_group<ActionsDemosMsg>(th, w_props, zrowui_material.ButtonGroupState.new(), act_group_way_msg),
+            ]).with_key("group-connected"),
+        ],
+        [
+            demo_choice<ActionsDemosMsg>(
+                th, "group-held", "Hold a button down",
+                [zrowui_material.SegmentItem.new("0", "None"), zrowui_material.SegmentItem.new("1", "Remove"), zrowui_material.SegmentItem.new("2", "Add")],
+                held, act_group_held_msg,
+            ),
+        ],
+    )
+}
+
+fn view_split_buttons_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let menu_p = zrowui_material.MenuProps.new("delivery", "send-anchor").with_label("Delivery options").with_open(st.split_menu_st.open)
+    let main = zrowui_ui.box_view<ActionsDemosMsg>(
+        th.row_style(zrowui_ui.Style.new().align_items(.Center)),
+        [
+            zrowui_ui.box_view<ActionsDemosMsg>(zrowui_ui.Style.new(), [
+                zrowui_material.split_button<ActionsDemosMsg>(
+                    th,
+                    zrowui_material.SplitButtonProps.new("send", "Send", "Delivery options").with_variant(.Filled).with_size(act_size(st.split_size)).with_icon(.Send).with_expanded(st.split_menu_st.open),
+                    st.split_st, .SplitSend, .SplitToggleMenu,
+                ),
+            ]).with_key("send-anchor").with_id("send-anchor"),
+            zrowui_material.material_menu<ActionsDemosMsg>(
+                th, menu_p, act_split_menu_items(), st.split_menu_st,
+                act_split_select_msg, act_split_submenu_msg, .SplitMenuDismiss, .SplitMenuKeyDown,
+            ),
+        ],
+    ).with_key("split-row")
+    let others: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    for i in 1u64..4u64 {
+        others.push(zrowui_material.split_button<ActionsDemosMsg>(
+            th,
+            zrowui_material.SplitButtonProps.new("split-$i", act_variant_name(i), "Options").with_variant(act_variant(i)).with_size(act_size(st.split_size)),
+            zrowui_material.SplitButtonState.new(), .Noop, .Noop,
+        ))
+    }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-split-buttons",
+        [
+            move main,
+            demo_caption<ActionsDemosMsg>(th, "split-status", if st.split_status.is_empty() { "The arrow opens more ways to send." } else { st.split_status.clone() }),
+            zrowui_ui.box_view<ActionsDemosMsg>(th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).justify_content(.Center).gap(16.0f32).padding_top(16.0f32)), move others).with_key("split-others"),
+        ],
+        [demo_choice<ActionsDemosMsg>(th, "split-size", "Size", act_size_items(), "${st.split_size}", act_split_size_msg)],
+    )
+}
+
+fn view_segmented_buttons_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let cs = th.colors
+    let p_props = zrowui_material.SegmentedButtonsProps.new("period", "Calendar view", act_period_items()).with_selection_required(true).with_multi_select(false)
+    let c_props = zrowui_material.SegmentedButtonsProps.new("calendars", "Visible calendars", act_calendar_items()).with_multi_select(true).with_selection_required(false)
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-segmented-buttons",
+        [
+            zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(12.0f32), [
+                zrowui_material.m3_text<ActionsDemosMsg>(th, "Calendar view", .TitleSmall, cs.on_surface),
+                zrowui_material.segmented_buttons<ActionsDemosMsg>(th, p_props, st.period_st, act_period_msg),
+                demo_caption<ActionsDemosMsg>(th, "segmented-one", "Pick one."),
+            ]).with_key("segmented-single"),
+            zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(12.0f32).padding_top(16.0f32), [
+                zrowui_material.m3_text<ActionsDemosMsg>(th, "Shown calendars", .TitleSmall, cs.on_surface),
+                zrowui_material.segmented_buttons<ActionsDemosMsg>(th, c_props, st.calendars_st, act_calendar_msg),
+                demo_caption<ActionsDemosMsg>(th, "segmented-many", "Pick any. Team is not available."),
+            ]).with_key("segmented-multi"),
+        ],
+        [],
+    )
+}
+
+fn view_fabs_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let sizes: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    let size_ids: [zrowui_material.FabSize; 3] = [.Small, .Default, .Large]
+    let size_names: [str; 3] = ["Small", "Default", "Large"]
+    for i in 0u64..3u64 {
+        sizes.push(zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(12.0f32), [
+            zrowui_material.fab<ActionsDemosMsg>(
+                th,
+                zrowui_material.FabProps.new(.Plus, "New list").with_test_id("fab-size-$i").with_size(size_ids[i]).with_variant(.PrimaryContainer)
+                    .with_visible(st.fab_st.visible).with_disabled(st.fab_disabled),
+                .None, .FabCreate,
+            ),
+            zrowui_material.m3_text<ActionsDemosMsg>(th, size_names[i], .LabelMedium, th.colors.on_surface_variant),
+        ]).with_key("fab-size-col-$i"))
+    }
+    let colors: Vec<zrowui_ui.View<ActionsDemosMsg>> = []
+    let color_ids: [zrowui_material.FabVariant; 4] = [.SecondaryContainer, .TertiaryContainer, .Primary, .Surface]
+    let icons: [zrowui_material.IconId; 4] = [.Pencil, .Heart, .Send, .Music]
+    let names: [str; 4] = ["Write", "Like", "Send", "Play music"]
+    for i in 0u64..4u64 {
+        colors.push(zrowui_material.fab<ActionsDemosMsg>(
+            th,
+            zrowui_material.FabProps.new(icons[i], names[i]).with_test_id("fab-color-$i").with_variant(color_ids[i])
+                .with_visible(st.fab_st.visible).with_disabled(st.fab_disabled),
+            .None, .FabCreate,
+        ))
+    }
+    let made = if st.fab_count == 0u64 { "Press one." } else if st.fab_count == 1u64 { "Pressed once." } else { "Pressed ${st.fab_count} times." }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-fabs",
+        [
+            zrowui_ui.box_view<ActionsDemosMsg>(th.row_style(zrowui_ui.Style.new().min_height(128.0f32).align_items(.End).justify_content(.Center).flex_wrap(.Wrap).gap(32.0f32)), move sizes).with_key("fabs-sizes"),
+            zrowui_ui.box_view<ActionsDemosMsg>(th.row_style(zrowui_ui.Style.new().min_height(56.0f32).align_items(.Center).justify_content(.Center).flex_wrap(.Wrap).gap(24.0f32)), move colors).with_key("fabs-colors"),
+            demo_caption<ActionsDemosMsg>(th, "fabs-status", made),
+        ],
+        [
+            demo_toggle<ActionsDemosMsg>(th, "visibility", "Shown", st.fab_st.visible, .FabToggleVisible),
+            demo_toggle<ActionsDemosMsg>(th, "availability", "Enabled", !st.fab_disabled, .FabToggleDisabled),
+        ],
+    )
+}
+
+fn view_extended_fabs_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let star = zrowui_material.FabProps.extended(.Star, if st.ext_added { "Remove from favorites" } else { "Add to favorites" })
+        .with_test_id("star")
+        .with_variant(if st.ext_added { .TertiaryContainer } else { .PrimaryContainer })
+        .with_extended(st.ext_fab_st.extended)
+    let compose = zrowui_material.FabProps.extended(.Pencil, "Compose").with_test_id("ext-compose").with_variant(.SecondaryContainer).with_extended(st.ext_fab_st.extended)
+    let route = zrowui_material.FabProps.extended(.Compass, "Start route").with_test_id("ext-route").with_variant(.Primary).with_extended(st.ext_fab_st.extended)
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-extended-fabs",
+        [
+            zrowui_ui.box_view<ActionsDemosMsg>(th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).align_items(.Center).justify_content(.Center).gap(24.0f32)), [
+                zrowui_material.extended_fab<ActionsDemosMsg>(th, star, .Some(st.ext_fab_st), .ExtFabToggle),
+                zrowui_material.extended_fab<ActionsDemosMsg>(th, compose, .Some(st.ext_fab_st), .Noop),
+                zrowui_material.extended_fab<ActionsDemosMsg>(th, route, .Some(st.ext_fab_st), .Noop),
+            ]).with_key("ext-fab-row"),
+            demo_caption<ActionsDemosMsg>(th, "ext-fab-status", if st.ext_added { "In your favorites." } else { "Not in your favorites." }),
+        ],
+        [demo_toggle<ActionsDemosMsg>(th, "star-resize", "Extended", st.ext_fab_st.extended, .ExtFabToggleSize)],
+    )
+}
+
+fn view_fab_menu_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let mp = zrowui_material.FabMenuProps.new("create", "Create", "Close menu", act_fab_menu_items()).with_icon(.Plus).with_variant(.Primary)
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-fab-menu",
+        [
+            demo_window<ActionsDemosMsg>(th, "fab-menu-window", 420.0f32, 420.0f32, [
+                zrowui_ui.box_view<ActionsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).padding_tblr(20.0f32, 16.0f32, 4.0f32, 16.0f32), [
+                    zrowui_material.m3_text<ActionsDemosMsg>(th, "Inbox", .TitleLarge, th.colors.on_surface),
+                ]).with_key("fab-menu-title"),
+                demo_mail_list<ActionsDemosMsg>(th),
+                zrowui_ui.box_view<ActionsDemosMsg>(
+                    if th.rtl { zrowui_ui.Style.new().position(.Absolute).bottom(16.0f32).left(16.0f32) } else { zrowui_ui.Style.new().position(.Absolute).bottom(16.0f32).right(16.0f32) },
+                    [zrowui_material.fab_menu<ActionsDemosMsg>(th, mp, st.fab_menu_st, .FabMenuToggle, act_fab_menu_select_msg, .FabMenuDismiss)],
+                ).with_key("fab-menu-corner"),
+            ]),
+            demo_caption<ActionsDemosMsg>(th, "fab-menu-result", if st.fab_menu_result.is_empty() { "The plus opens the menu." } else { st.fab_menu_result.clone() }),
+        ],
+        [],
+    )
+}
+
+fn view_toolbars_demo(th: zrowui_material.MaterialTheme, st: ActionsDemosState) -> zrowui_ui.View<ActionsDemosMsg> {
+    let cs = th.colors
+    let tp = zrowui_material.ToolbarProps.new(
+        "formatting", "Text formatting",
+        if st.toolbar_vibrant { .Vibrant } else { .Standard },
+        if st.toolbar_floating { .Floating } else { .Docked },
+        act_toolbar_items(st.toolbar_active.view_of()),
+    )
+    tp.orientation = if st.toolbar_vertical { .Vertical } else { .Horizontal }
+    tp.max_visible = st.toolbar_max_visible
+    let bar = zrowui_material.material_toolbar<ActionsDemosMsg>(th, tp, st.toolbar_st, act_toolbar_item_msg, .ToolbarToggleOverflow, .ToolbarDismissOverflow)
+    let bold = act_str_contains(st.toolbar_active.view_of(), "bold")
+    let italic = act_str_contains(st.toolbar_active.view_of(), "italic")
+    let under = act_str_contains(st.toolbar_active.view_of(), "underline")
+    let strike = act_str_contains(st.toolbar_active.view_of(), "strike")
+    let ink = zrowui_material.type_role_style(th, .HeadlineSmall).color(cs.on_surface).font_weight(if bold { 700u16 } else { 400u16 }).underline(under).strikethrough(strike)
+    if italic { ink = ink.italic() }
+    let place = if !st.toolbar_floating {
+        zrowui_ui.Style.new().position(.Absolute).left(0.0f32).right(0.0f32).bottom(0.0f32)
+    } else if st.toolbar_vertical {
+        zrowui_ui.Style.new().position(.Absolute).right(16.0f32).top(0.0f32).bottom(0.0f32).justify_content(.Center)
+    } else {
+        zrowui_ui.Style.new().position(.Absolute).left(0.0f32).right(0.0f32).bottom(16.0f32).align_items(.Center)
+    }
+    demo_frame<ActionsDemosMsg>(
+        th,
+        "demo-toolbars",
+        [
+            demo_window<ActionsDemosMsg>(th, "toolbar-window", 640.0f32, 420.0f32, [
+                zrowui_ui.col<ActionsDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).padding(24.0f32).padding_right(88.0f32).gap(12.0f32), [
+                    zrowui_ui.text<ActionsDemosMsg>("A walk along the lake", ink).with_key("toolbar-sample"),
+                    zrowui_material.m3_text<ActionsDemosMsg>(th, "The buttons of the toolbar change the line above. What does not fit goes into the menu at its end.", .BodyMedium, cs.on_surface_variant),
+                ]).with_key("toolbar-page"),
+                zrowui_ui.box_view<ActionsDemosMsg>(place.pointer_events(.BoxNone), [move bar]).with_key("toolbar-place"),
+            ]),
+        ],
+        [
+            demo_choice<ActionsDemosMsg>(
+                th, "toolbar-dock", "Position",
+                [zrowui_material.SegmentItem.new("0", "Floating"), zrowui_material.SegmentItem.new("1", "Docked"), zrowui_material.SegmentItem.new("2", "Vertical")],
+                if !st.toolbar_floating { "1" } else if st.toolbar_vertical { "2" } else { "0" },
+                act_toolbar_place_msg,
+            ),
+            demo_choice<ActionsDemosMsg>(
+                th, "toolbar-width", "Buttons shown", act_toolbar_width_items(),
+                st.toolbar_width_st.get_checked_id() ?? "medium", act_toolbar_width_msg,
+            ),
+            demo_toggle<ActionsDemosMsg>(th, "toolbar-variant", "Vibrant", st.toolbar_vibrant, .ToolbarToggleVariant),
+        ],
+    )
+}
+
+fn act_size(idx: u64) -> zrowui_material.ButtonSize {
+    match idx {
+        0u64 => .Small,
+        1u64 => .Medium,
+        _ => .Large,
+    }
+}
+
+fn act_icon_size(idx: u64) -> zrowui_material.IconButtonSize {
+    match idx {
+        0u64 => .Small,
+        1u64 => .Medium,
+        _ => .Large,
+    }
+}
+
+fn act_size_items() -> Vec<zrowui_material.SegmentItem> {
+    [zrowui_material.SegmentItem.new("0", "Small"), zrowui_material.SegmentItem.new("1", "Medium"), zrowui_material.SegmentItem.new("2", "Large")]
+}
+
+fn act_shape_items() -> Vec<zrowui_material.SegmentItem> {
+    [zrowui_material.SegmentItem.new("0", "Round"), zrowui_material.SegmentItem.new("1", "Square")]
+}
+
+fn act_variant_name(i: u64) -> str {
+    let names: [str; 5] = ["Filled", "Tonal", "Elevated", "Outlined", "Text"]
+    names[i].clone()
+}
+
+fn act_variant(i: u64) -> zrowui_material.ButtonVariant {
+    match i {
+        0u64 => .Filled,
+        1u64 => .Tonal,
+        2u64 => .Elevated,
+        3u64 => .Outlined,
+        _ => .Text,
+    }
+}
+
+fn act_button_size_msg(i: u64) -> ActionsDemosMsg { .ButtonSizeSet(i) }
+
+fn act_button_shape_msg(i: u64) -> ActionsDemosMsg { .ButtonShapeSet(i) }
+
+fn act_icon_size_msg(i: u64) -> ActionsDemosMsg { .IconSizeSet(i) }
+
+fn act_split_size_msg(i: u64) -> ActionsDemosMsg { .SplitSizeSet(i) }
+
+fn act_group_way_msg(i: u64) -> ActionsDemosMsg { .GroupWay(i) }
+
+fn act_group_held_msg(i: u64) -> ActionsDemosMsg { if i == 1u64 { .GroupHoldRemove } else if i == 2u64 { .GroupHoldAdd } else { .GroupHoldNone } }
+
+fn act_toolbar_place_msg(i: u64) -> ActionsDemosMsg { .ToolbarPlace(i) }
+
+pub fn view_demo_actions(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: ActionsDemosState,
+) -> zrowui_ui.View<ActionsDemosMsg> {
+    match demo {
+        .Buttons => view_buttons_demo(th, st),
+        .IconButtons => view_icon_buttons_demo(th, st),
+        .ButtonGroups => view_button_groups_demo(th, st),
+        .SplitButtons => view_split_buttons_demo(th, st),
+        .SegmentedButtons => view_segmented_buttons_demo(th, st),
+        .FloatingActionButtons => view_fabs_demo(th, st),
+        .ExtendedFABs => view_extended_fabs_demo(th, st),
+        .FABMenu => view_fab_menu_demo(th, st),
+        .Toolbars => view_toolbars_demo(th, st),
+        _ => zrowui_material.m3_text<ActionsDemosMsg>(th, "Select an actions demo", .BodyMedium, th.colors.on_surface_variant),
+    }
+}

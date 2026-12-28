@@ -1,0 +1,160 @@
+// Canonical zrowui_wasm v1 cdylib entrypoints for the Material 3 gallery in the browser.
+// The views are the ones of `app/material_gallery` (package `zrowui_material_gallery_views`), not a copy.
+namespace zrowui_material_web
+
+pub const GAL_KEY: std.hot.BoxKey<zrowui_wasm_runtime.WasmRunnerBox<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>> =
+    std.hot.box_key<zrowui_wasm_runtime.WasmRunnerBox<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>>()
+
+fn gal_view(mut st: zrowui_material_gallery_views.GalleryState) -> zrowui_ui.View<zrowui_material_gallery_views.GalleryMsg> {
+    zrowui_material_gallery_views.view_gallery(st.clone())
+}
+
+fn gal_settle(mut st: zrowui_material_gallery_views.GalleryState, mut sess: zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>) -> bool {
+    sess.set_tooltip_look(zrowui_material.material_tooltip_look(st.theme()))
+    sess.engine.set_reduced_motion(st.reduced_motion)
+    false
+}
+
+fn gal_update(mut st: zrowui_material_gallery_views.GalleryState, move msg: zrowui_material_gallery_views.GalleryMsg, move ev: zrowui_ui.UiEvent) {
+    let _ = zrowui_material_gallery_views.update_gallery(mut st, move msg, move ev)
+}
+
+fn with_runner(f: (mut zrowui_wasm_runtime.WasmAppRunner<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>) -> i32) -> i32 needs {
+    zrowui_wasm_runtime.WasmSlotC,
+} {
+    let raw = zrowui_wasm_runtime.WasmSlotC.slot_get()
+    if raw == 0u64 { return 0i32 }
+    let .Claimed(ticket) = std.hot.try_box_ticket(raw, GAL_KEY) else {
+        return 0i32
+    }
+    let (lease, box_val) = std.hot.box_open(move ticket)
+    let res = if !box_val.slot.is_empty() { f(mut box_val.slot[0]) } else { 0i32 }
+    std.hot.box_restore(move lease, move box_val)
+    res
+}
+
+@export("zrowui_wasm_init")
+pub fn zrowui_wasm_init(width_pt: f32, height_pt: f32, dpr: f32, dark: i32) -> i32 {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let is_dark = dark != 0i32
+        let old = zrowui_wasm_runtime.WasmSlotC.slot_get()
+        if old != 0u64 {
+            zrowui_wasm_runtime.WasmSlotC.slot_set(0u64)
+            if std.hot.try_box_ticket(old, GAL_KEY) is .Claimed(ticket) {
+                let (lease, box_val) = std.hot.box_open(move ticket)
+                box_val.close()
+                std.hot.box_retire(move lease)
+            }
+        }
+        let st = zrowui_material_gallery_views.GalleryState.init()
+        st.dark = is_dark
+        let bg = zrowui_material.MaterialTheme.new(is_dark, .Standard).colors.surface
+        let runner_res: Option<zrowui_wasm_runtime.WasmAppRunner<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>> = try {
+            .Some(zrowui_wasm_runtime.WasmAppRunner.init<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>(
+                "Material 3 Gallery",
+                width_pt,
+                height_pt,
+                dpr,
+                is_dark,
+                bg,
+                move st,
+            )?)
+        } catch { _ => .None }
+        let .Some(runner0) = move runner_res else { return -1i32 }
+        let runner = runner0
+        zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut runner.sess)
+        let carrier = zrowui_wasm_runtime.WasmRunnerBox.new<zrowui_material_gallery_views.GalleryState, zrowui_material_gallery_views.GalleryMsg>(move runner)
+        match std.hot.try_box_new(move carrier) {
+            .Ok(raw) => {
+                zrowui_wasm_runtime.WasmSlotC.slot_set(raw)
+                zrowui_wasm_runtime.browser_log("zrowui_material_web init OK")
+                0i32
+            }
+            .Err(dropped) => {
+                dropped.close()
+                -2i32
+            }
+        }
+    }
+}
+
+@export("zrowui_wasm_resize")
+pub fn zrowui_wasm_resize(width_pt: f32, height_pt: f32, dpr: f32) {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let _ = with_runner() { mut r => {
+            r.resize(width_pt, height_pt, dpr)
+            0i32
+        } }
+    }
+}
+
+@export("zrowui_wasm_tick")
+pub fn zrowui_wasm_tick(now_ms: f64) -> i32 {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        with_runner() { mut r => {
+            if zrowui_material_gallery_views.gallery_tick(mut r.state, now_ms.to_u64()) { r.mark_dirty() }
+            let answer = r.tick(now_ms, gal_view, gal_settle)
+            // Bit 2 asks the page for another frame.
+            if zrowui_material_gallery_views.gallery_wants_tick(r.state) { answer | 2i32 } else { answer }
+        } }
+    }
+}
+
+@export("zrowui_wasm_pointer")
+pub fn zrowui_wasm_pointer(kind: i32, x: f32, y: f32, button: i32, mods: i32) {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let _ = with_runner() { mut r => {
+            r.pointer(kind, x, y, button, mods, gal_update)
+            0i32
+        } }
+    }
+}
+
+/// 1 when something here scrolled, 0 when the wheel is for the page.
+@export("zrowui_wasm_wheel")
+pub fn zrowui_wasm_wheel(x: f32, y: f32, dx: f32, dy: f32, mods: i32) -> i32 {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        with_runner() { mut r => {
+            if r.wheel(x, y, dx, dy, mods, gal_update) { 1i32 } else { 0i32 }
+        } }
+    }
+}
+
+@export("zrowui_wasm_key")
+pub fn zrowui_wasm_key(down: i32, key_code: i32, mods: i32) {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let _ = with_runner() { mut r => {
+            r.key(down, key_code, mods, gal_update)
+            0i32
+        } }
+    }
+}
+
+@export("zrowui_wasm_text")
+pub fn zrowui_wasm_text(bytes: [u8]) {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let text = std.text.from_utf8_slice(bytes) catch { _ => "" }
+        let _ = with_runner() { mut r => {
+            r.text(text, gal_update)
+            0i32
+        } }
+    }
+}
+
+/// Command 2 sets the theme (0 dark, else light). Other commands are not used by the gallery.
+@export("zrowui_wasm_command")
+pub fn zrowui_wasm_command(cmd_id: i32, arg0: i32) {
+    provide { zrowui_wasm_runtime.WasmRuntimeC } {
+        let _ = with_runner() { mut r => {
+            if cmd_id == zrowui_wasm_runtime.CMD_SET_THEME {
+                let next_dark = arg0 == 0i32
+                r.state.dark = next_dark
+                r.dark = next_dark
+                r.set_clear_color(zrowui_material.MaterialTheme.new(next_dark, .Standard).colors.surface)
+                r.emit_cue(if next_dark { "switch-off" } else { "switch-on" })
+                r.mark_dirty()
+            }
+            0i32
+        } }
+    }
+}

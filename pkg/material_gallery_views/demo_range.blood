@@ -1,0 +1,545 @@
+namespace zrowui_material_gallery_views
+
+// Three demos: LoadingIndicator, ProgressIndicators and Sliders.
+
+pub struct RangeDemosState {
+    pub loading_visible: bool
+    pub loading_speed_id: str
+    pub loading_speed_st: zrowui_material.SegmentedButtonsState
+    pub loading_std_st: zrowui_material.LoadingIndicatorState
+    pub loading_cont_st: zrowui_material.LoadingIndicatorState
+    pub loading_pal_st: zrowui_material.LoadingIndicatorState
+    pub prog_syncing: bool
+    pub prog_wavy: bool
+    pub prog_known: bool
+    pub prog_upload_sl_st: zrowui_material.SliderState
+    pub prog_upload_st: zrowui_material.ProgressState
+    pub prog_sync_st: zrowui_material.ProgressState
+    pub sl_orient_st: zrowui_material.SegmentedButtonsState
+    pub sl_vertical: bool
+    pub sl_volume_st: zrowui_material.SliderState
+    pub sl_balance_st: zrowui_material.SliderState
+    pub sl_speed_st: zrowui_material.SliderState
+    pub sl_price_st: zrowui_material.SliderState
+    pub sl_bass_st: zrowui_material.SliderState
+    pub sl_custom: bool
+}
+
+pub fn RangeDemosState.init() -> RangeDemosState {
+    let std_st = zrowui_material.LoadingIndicatorState.new()
+    std_st.set_delays(0.0f32, zrowui_material.LOADING_SHAPE_MS)
+    let cont_st = zrowui_material.LoadingIndicatorState.new()
+    cont_st.set_delays(0.0f32, zrowui_material.LOADING_SHAPE_MS)
+    let pal_st = zrowui_material.LoadingIndicatorState.new()
+    pal_st.set_delays(0.0f32, zrowui_material.LOADING_SHAPE_MS)
+
+    let bal_st = zrowui_material.SliderState.single(-25.0f32, -50.0f32, 50.0f32, 0.0f32)
+    bal_st.centered = true
+    bal_st.set_decimals(0u32, true)
+    let vol_st = zrowui_material.SliderState.single(65.0f32, 0.0f32, 100.0f32, 0.0f32)
+    vol_st.set_decimals(0u32, true)
+    let price_st = zrowui_material.SliderState.range([20.0f32, 50.0f32, 70.0f32], 0.0f32, 100.0f32, 10.0f32)
+    price_st.set_min_separation(10.0f32)
+    let spd_st = zrowui_material.SliderState.single(1.0f32, 0.5f32, 2.0f32, 0.25f32)
+    spd_st.set_decimals(2u32, true)
+    let up_sl = zrowui_material.SliderState.single(65.0f32, 0.0f32, 100.0f32, 1.0f32)
+    up_sl.set_decimals(0u32, true)
+
+    RangeDemosState {
+        loading_visible: true,
+        loading_speed_id: "normal",
+        loading_speed_st: zrowui_material.SegmentedButtonsState.from_selected(["normal"], false, true),
+        loading_std_st: std_st,
+        loading_cont_st: cont_st,
+        loading_pal_st: pal_st,
+        prog_syncing: true,
+        prog_wavy: true,
+        prog_known: true,
+        prog_upload_sl_st: up_sl,
+        prog_upload_st: zrowui_material.ProgressState.determinate(0.65f32),
+        prog_sync_st: zrowui_material.ProgressState.indeterminate(),
+        sl_orient_st: zrowui_material.SegmentedButtonsState.from_selected(["horizontal"], false, true),
+        sl_vertical: false,
+        sl_volume_st: vol_st,
+        sl_balance_st: bal_st,
+        sl_speed_st: spd_st,
+        sl_price_st: price_st,
+        sl_bass_st: zrowui_material.SliderState.single(50.0f32, 0.0f32, 100.0f32, 0.0f32),
+        sl_custom: false,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum RangeDemosMsg {
+    Noop,
+    CustomHandlesToggle,
+    LoadingSpeedSelect(u64),
+    LoadingToggleVisible,
+    ProgUploadDown,
+    ProgUploadMove,
+    ProgUploadUp,
+    ProgUploadKey,
+    ProgToggleSync,
+    ProgToggleWave,
+    ProgToggleTotal,
+    SliderOrientSelect(u64),
+    VolDown,
+    VolMove,
+    VolUp,
+    VolKey,
+    SpdDown,
+    SpdMove,
+    SpdUp,
+    SpdKey,
+    PriceDown,
+    PriceMove,
+    PriceUp,
+    PriceKey,
+    BalDown,
+    BalMove,
+    BalUp,
+    BalKey,
+}
+
+fn rng_speed_select_msg(idx: u64) -> RangeDemosMsg { .LoadingSpeedSelect(idx) }
+fn rng_orient_select_msg(idx: u64) -> RangeDemosMsg { .SliderOrientSelect(idx) }
+
+fn rng_speed_items() -> Vec<zrowui_material.SegmentItem> {
+    [
+        zrowui_material.SegmentItem.new("off", "Off"),
+        zrowui_material.SegmentItem.new("slow", "0.5×"),
+        zrowui_material.SegmentItem.new("normal", "1×"),
+        zrowui_material.SegmentItem.new("fast", "2×"),
+    ]
+}
+
+fn rng_speed_scale(id: str) -> f32 {
+    if id == "off" { 0.0f32 }
+    else if id == "slow" { 2.0f32 }
+    else if id == "fast" { 0.5f32 }
+    else { 1.0f32 }
+}
+
+fn rng_orient_items() -> Vec<zrowui_material.SegmentItem> {
+    [
+        zrowui_material.SegmentItem.new("horizontal", "Horizontal"),
+        zrowui_material.SegmentItem.new("vertical", "Vertical"),
+    ]
+}
+
+fn rng_upload_slider_props(disabled: bool) -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Upload progress", 0.0f32, 100.0f32)
+        .with_test_id("upload-progress")
+        .with_step(1.0f32)
+        .with_ticks(false)
+        .with_disabled(disabled)
+    p.label_decimals = 0u32
+    p
+}
+
+fn rng_volume_props(vertical: bool, th: zrowui_material.MaterialTheme) -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Volume", 0.0f32, 100.0f32)
+        .with_test_id("slider-volume")
+        .with_orientation(if vertical { .Vertical } else { .Horizontal })
+        .with_track_icons(.Some(.Minus), .Some(.Plus))
+    p.track_height = zrowui_material.D_M3_COMP_SLIDER_MEDIUM_ACTIVE_TRACK_HEIGHT
+    p.track_icon_size = zrowui_material.D_M3_COMP_SLIDER_MEDIUM_ICON_SIZE
+    p.stop_indicator_size = 0.0f32
+    p.label_decimals = 0u32
+    let _ = th
+    p
+}
+
+fn rng_speed_slider_props() -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Playback speed", 0.5f32, 2.0f32)
+        .with_test_id("slider-speed")
+        .with_step(0.25f32)
+    p.label_decimals = 2u32
+    p
+}
+
+fn rng_balance_props(vertical: bool) -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Balance", -50.0f32, 50.0f32)
+        .with_test_id("slider-balance")
+        .with_orientation(if vertical { .Vertical } else { .Horizontal })
+        .with_centered(true)
+    p.continuous_tick_count = 9u32
+    p.label_decimals = 0u32
+    p
+}
+
+fn rng_price_props(vertical: bool, custom: bool, th: zrowui_material.MaterialTheme) -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Price", 0.0f32, 100.0f32)
+        .with_test_id("slider-price")
+        .with_orientation(if vertical { .Vertical } else { .Horizontal })
+        .with_step(10.0f32)
+        .with_min_separation(10.0f32)
+    p.label_decimals = 0u32
+    if custom {
+        p.thumb_width = 8.0f32
+        p.thumb_height = 28.0f32
+        p.thumb_color = .Some(th.colors.tertiary)
+    }
+    p
+}
+
+fn rng_format_prices(st: zrowui_material.SliderState) -> str {
+    let vals = st.values_sorted()
+    if vals.is_empty() { return "" }
+    let first_v = std.f32.round(vals[0]).to_i64()
+    let out = "$$"
+    out.push("$first_v")
+    for i in 1u64..vals.len() {
+        let vi = std.f32.round(vals[i]).to_i64()
+        out.push(" / $$")
+        out.push("$vi")
+    }
+    out
+}
+
+fn rng_handle_slider_key(
+    props: zrowui_material.SliderProps,
+    mut sl_st: zrowui_material.SliderState,
+    ev: zrowui_ui.UiEvent,
+) -> bool {
+    let delta_opt = zrowui_material.slider_key_delta(props, sl_st, ev.key, ev.repeat)
+    if delta_opt is .Some(delta) {
+        let idx = sl_st.focused_thumb ?? 0u64
+        let _ = sl_st.step_thumb(idx, delta)
+        return true
+    }
+    false
+}
+
+pub fn update_range_demos(
+    mut st: RangeDemosState,
+    move msg: RangeDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .CustomHandlesToggle => { st.sl_custom = !st.sl_custom; true },
+        .LoadingSpeedSelect(idx) => {
+            let items = rng_speed_items()
+            if idx < items.len() {
+                let id = items[idx].id.clone()
+                st.loading_speed_id = id.clone()
+                st.loading_speed_st.select_index(items, idx)
+                let scale = rng_speed_scale(id)
+                st.loading_std_st.set_duration_scale(scale)
+                st.loading_cont_st.set_duration_scale(scale)
+                st.loading_pal_st.set_duration_scale(scale)
+            }
+            true
+        },
+        .LoadingToggleVisible => {
+            st.loading_visible = !st.loading_visible
+            if st.loading_visible {
+                st.loading_std_st.show()
+                st.loading_cont_st.show()
+                st.loading_pal_st.show()
+            } else {
+                st.loading_std_st.hide()
+                st.loading_cont_st.hide()
+                st.loading_pal_st.hide()
+            }
+            true
+        },
+        .ProgUploadDown => {
+            if !st.prog_known { return false }
+            let p = rng_upload_slider_props(false)
+            st.prog_upload_sl_st.start_drag(zrowui_material.slider_norm_from_event(p, ev), .None)
+            st.prog_upload_st.set_progress(st.prog_upload_sl_st.value() / 100.0f32)
+            true
+        },
+        .ProgUploadMove => {
+            if !st.prog_upload_sl_st.dragging { return false }
+            let p = rng_upload_slider_props(false)
+            let changed = st.prog_upload_sl_st.drag_to(zrowui_material.slider_norm_from_event(p, ev))
+            if changed {
+                st.prog_upload_st.set_progress(st.prog_upload_sl_st.value() / 100.0f32)
+            }
+            true
+        },
+        .ProgUploadUp => {
+            st.prog_upload_sl_st.end_drag(ev.cancelled)
+            st.prog_upload_st.set_progress(st.prog_upload_sl_st.value() / 100.0f32)
+            true
+        },
+        .ProgUploadKey => {
+            if !st.prog_known { return false }
+            let p = rng_upload_slider_props(false)
+            let handled = rng_handle_slider_key(p, mut st.prog_upload_sl_st, ev)
+            if handled {
+                st.prog_upload_st.set_progress(st.prog_upload_sl_st.value() / 100.0f32)
+            }
+            handled
+        },
+        .ProgToggleSync => {
+            st.prog_syncing = !st.prog_syncing
+            if st.prog_syncing {
+                st.prog_sync_st.show()
+            } else {
+                st.prog_sync_st.hide()
+            }
+            true
+        },
+        .ProgToggleWave => {
+            st.prog_wavy = !st.prog_wavy
+            true
+        },
+        .ProgToggleTotal => {
+            st.prog_known = !st.prog_known
+            st.prog_upload_st.set_indeterminate(!st.prog_known)
+            if st.prog_known {
+                st.prog_upload_st.set_progress(st.prog_upload_sl_st.value() / 100.0f32)
+            }
+            true
+        },
+        .SliderOrientSelect(idx) => {
+            st.sl_orient_st.select_index(rng_orient_items(), idx)
+            st.sl_vertical = idx == 1u64
+            true
+        },
+        .VolDown => {
+            let p = rng_volume_props(st.sl_vertical, zrowui_material.MaterialTheme.light())
+            st.sl_volume_st.start_drag(zrowui_material.slider_norm_from_event(p, ev), .None)
+            true
+        },
+        .VolMove => {
+            if !st.sl_volume_st.dragging { return false }
+            let p = rng_volume_props(st.sl_vertical, zrowui_material.MaterialTheme.light())
+            let _ = st.sl_volume_st.drag_to(zrowui_material.slider_norm_from_event(p, ev))
+            true
+        },
+        .VolUp => {
+            st.sl_volume_st.end_drag(ev.cancelled)
+            true
+        },
+        .VolKey => {
+            let p = rng_volume_props(st.sl_vertical, zrowui_material.MaterialTheme.light())
+            rng_handle_slider_key(p, mut st.sl_volume_st, ev)
+        },
+        .SpdDown => {
+            let p = rng_speed_slider_props()
+            st.sl_speed_st.start_drag(zrowui_material.slider_norm_from_event(p, ev), .None)
+            true
+        },
+        .SpdMove => {
+            if !st.sl_speed_st.dragging { return false }
+            let p = rng_speed_slider_props()
+            let _ = st.sl_speed_st.drag_to(zrowui_material.slider_norm_from_event(p, ev))
+            true
+        },
+        .SpdUp => {
+            st.sl_speed_st.end_drag(ev.cancelled)
+            true
+        },
+        .SpdKey => rng_handle_slider_key(rng_speed_slider_props(), mut st.sl_speed_st, ev),
+        .PriceDown => {
+            let p = rng_price_props(st.sl_vertical, st.sl_custom, zrowui_material.MaterialTheme.light())
+            st.sl_price_st.start_drag(zrowui_material.slider_norm_from_event(p, ev), .None)
+            true
+        },
+        .PriceMove => {
+            if !st.sl_price_st.dragging { return false }
+            let p = rng_price_props(st.sl_vertical, st.sl_custom, zrowui_material.MaterialTheme.light())
+            let _ = st.sl_price_st.drag_to(zrowui_material.slider_norm_from_event(p, ev))
+            true
+        },
+        .PriceUp => {
+            st.sl_price_st.end_drag(ev.cancelled)
+            true
+        },
+        .PriceKey => {
+            let p = rng_price_props(st.sl_vertical, st.sl_custom, zrowui_material.MaterialTheme.light())
+            rng_handle_slider_key(p, mut st.sl_price_st, ev)
+        },
+        .BalDown => {
+            let p = rng_balance_props(st.sl_vertical)
+            st.sl_balance_st.start_drag(zrowui_material.slider_norm_from_event(p, ev), .None)
+            true
+        },
+        .BalMove => {
+            if !st.sl_balance_st.dragging { return false }
+            let p = rng_balance_props(st.sl_vertical)
+            let _ = st.sl_balance_st.drag_to(zrowui_material.slider_norm_from_event(p, ev))
+            true
+        },
+        .BalUp => {
+            st.sl_balance_st.end_drag(ev.cancelled)
+            true
+        },
+        .BalKey => rng_handle_slider_key(rng_balance_props(st.sl_vertical), mut st.sl_balance_st, ev),
+    }
+}
+
+fn rng_loading_props(th: zrowui_material.MaterialTheme, st: RangeDemosState, scale: f32, id: str, label: str) -> zrowui_material.LoadingIndicatorProps {
+    zrowui_material.LoadingIndicatorProps.new().with_test_id(id).with_label(label).with_duration_scale(scale)
+        .with_visible(st.loading_visible).with_delays(0.0f32, zrowui_material.LOADING_SHAPE_MS)
+}
+
+fn view_loading_demo(th: zrowui_material.MaterialTheme, st: RangeDemosState) -> zrowui_ui.View<RangeDemosMsg> {
+    let cs = th.colors
+    let scale = if th.reduced_motion { 0.0f32 } else { rng_speed_scale(st.loading_speed_id) }
+    let two = rng_loading_props(th, st, scale, "loading-palette", "Loading, two colors")
+        .with_palette([cs.primary, cs.tertiary])
+        .with_container_size(zrowui_material.D_M3_LOADING_INDICATOR_CONTAINER_SIZE, zrowui_material.D_M3_LOADING_INDICATOR_CONTAINER_SIZE)
+    let options: Vec<zrowui_ui.View<RangeDemosMsg>> = []
+    if !th.reduced_motion {
+        options.push(demo_choice<RangeDemosMsg>(th, "loading-speed", "Speed", rng_speed_items(), st.loading_speed_id, rng_speed_select_msg))
+    }
+    options.push(demo_toggle<RangeDemosMsg>(th, "loading-toggle", "Shown", st.loading_visible, .LoadingToggleVisible))
+    demo_frame<RangeDemosMsg>(
+        th,
+        "demo-loading",
+        [
+            zrowui_ui.box_view<RangeDemosMsg>(th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).justify_content(.Center).col_gap(40.0f32).row_gap(24.0f32)), [
+                rng_loading_cell(th, "Standard", zrowui_material.loading_indicator<RangeDemosMsg>(th, rng_loading_props(th, st, scale, "loading-standard", "Loading"), st.loading_std_st)),
+                rng_loading_cell(th, "Contained", zrowui_material.loading_indicator<RangeDemosMsg>(th, rng_loading_props(th, st, scale, "loading-contained", "Loading, contained").with_contained(true), st.loading_cont_st)),
+                rng_loading_cell(th, "Two colors", zrowui_material.loading_indicator<RangeDemosMsg>(th, two, st.loading_pal_st)),
+            ]).with_key("loading-row"),
+            demo_caption<RangeDemosMsg>(th, "loading-status", if th.reduced_motion { "Reduced motion is on, so it stands still." } else { "For waits of up to five seconds." }),
+        ],
+        move options,
+    )
+}
+
+fn rng_progress_line(th: zrowui_material.MaterialTheme, width: f32, key: str, title: str, move ring: zrowui_ui.View<RangeDemosMsg>, move bar: zrowui_ui.View<RangeDemosMsg>) -> zrowui_ui.View<RangeDemosMsg> {
+    zrowui_ui.box_view<RangeDemosMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(24.0f32).min_height(64.0f32)), [
+        zrowui_ui.box_view<RangeDemosMsg>(zrowui_ui.Style.new().size(52.0f32, 52.0f32).align_items(.Center).justify_content(.Center).flex_shrink(0.0f32), [move ring]).with_key("$key-ring"),
+        zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().width(width).gap(12.0f32), [
+            zrowui_material.m3_text<RangeDemosMsg>(th, title, .TitleSmall, th.colors.on_surface).merge_style(zrowui_ui.Style.new().tabular_nums()),
+            move bar,
+        ]).with_key("$key-bar"),
+    ]).with_key(key)
+}
+
+fn view_progress_demo(th: zrowui_material.MaterialTheme, st: RangeDemosState) -> zrowui_ui.View<RangeDemosMsg> {
+    let pct = std.f32.round(st.prog_upload_sl_st.value()).to_i64()
+    let frac = st.prog_upload_sl_st.value() / 100.0f32
+    let lin_wl = zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH
+    let circ_wl = zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_CIRCULAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH
+    let lin_amp = if st.prog_wavy { zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_AMPLITUDE } else { 0.0f32 }
+    let circ_amp = if st.prog_wavy { zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_CIRCULAR_ACTIVE_INDICATOR_WAVE_AMPLITUDE } else { 0.0f32 }
+    let width = 260.0f32
+    let up_circ = zrowui_material.ProgressIndicatorProps.new().with_test_id("upload-circular").with_label("Upload")
+        .with_circular(zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_CIRCULAR_WITH_WAVE_SIZE, 4.0f32).with_wave(circ_amp, circ_wl, circ_wl)
+    let up_lin = zrowui_material.ProgressIndicatorProps.new().with_test_id("upload-linear").with_label("Upload")
+        .with_linear_width(width)
+        .with_wave(lin_amp, if st.prog_known { lin_wl } else { zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_INDETERMINATE_ACTIVE_INDICATOR_WAVE_WAVELENGTH }, lin_wl)
+    if st.prog_known {
+        up_circ = up_circ.with_value(frac)
+        up_lin = up_lin.with_value(frac)
+    } else {
+        up_circ = up_circ.with_indeterminate(true)
+        up_lin = up_lin.with_indeterminate(true)
+    }
+    let sync_circ = zrowui_material.ProgressIndicatorProps.new().with_test_id("sync-circular").with_label("Sync").with_indeterminate(true).with_circular_mode(.Retreat)
+    sync_circ.visible = st.prog_syncing
+    let sync_lin = zrowui_material.ProgressIndicatorProps.new().with_test_id("sync-linear").with_label("Sync").with_indeterminate(true).with_linear_width(width)
+    sync_lin.visible = st.prog_syncing
+    let up_title = if st.prog_known { "Uploading, $pct%" } else { "Getting ready to upload" }
+    demo_frame<RangeDemosMsg>(
+        th,
+        "demo-progress",
+        [
+            zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().gap(24.0f32), [
+                rng_progress_line(th, width, "upload", up_title, zrowui_material.circular_progress_indicator<RangeDemosMsg>(th, up_circ, st.prog_upload_st), zrowui_material.linear_progress_indicator<RangeDemosMsg>(th, up_lin, st.prog_upload_st)),
+                rng_progress_line(th, width, "sync", if st.prog_syncing { "Syncing" } else { "Sync is paused" }, zrowui_material.circular_progress_indicator<RangeDemosMsg>(th, sync_circ, st.prog_sync_st), zrowui_material.linear_progress_indicator<RangeDemosMsg>(th, sync_lin, st.prog_sync_st)),
+            ]).with_key("progress-col"),
+        ],
+        [
+            demo_option<RangeDemosMsg>(th, "Upload", zrowui_ui.box_view<RangeDemosMsg>(zrowui_ui.Style.new().width(220.0f32).height(40.0f32).justify_content(.Center), [
+                zrowui_material.slider<RangeDemosMsg>(th, rng_upload_slider_props(!st.prog_known), st.prog_upload_sl_st, .ProgUploadDown, .ProgUploadMove, .ProgUploadUp, .ProgUploadKey),
+            ]).with_key("upload-slider")),
+            demo_toggle<RangeDemosMsg>(th, "toggle-total", "Size known", st.prog_known, .ProgToggleTotal),
+            demo_toggle<RangeDemosMsg>(th, "toggle-wave", "Wavy", st.prog_wavy, .ProgToggleWave),
+            demo_toggle<RangeDemosMsg>(th, "toggle-sync", "Syncing", st.prog_syncing, .ProgToggleSync),
+        ],
+    )
+}
+
+fn view_sliders_demo(th: zrowui_material.MaterialTheme, st: RangeDemosState) -> zrowui_ui.View<RangeDemosMsg> {
+    let v = st.sl_vertical
+    let custom = st.sl_custom
+    let vol = std.f32.round(st.sl_volume_st.value()).to_i64()
+    let bal = std.f32.round(st.sl_balance_st.value()).to_i64()
+    let bal_txt = if bal == 0i64 { "Middle" } else if bal < 0i64 { "Left ${0i64 - bal}" } else { "Right $bal" }
+    let sliders: Vec<zrowui_ui.View<RangeDemosMsg>> = [
+        rng_named(th, "Volume", "$vol%", v, zrowui_material.slider<RangeDemosMsg>(th, rng_volume_props(v, th), st.sl_volume_st, .VolDown, .VolMove, .VolUp, .VolKey)),
+        rng_named(th, "Balance", bal_txt, v, zrowui_material.slider<RangeDemosMsg>(th, rng_balance_props(v), st.sl_balance_st, .BalDown, .BalMove, .BalUp, .BalKey)),
+        rng_named(th, "Price", rng_format_prices(st.sl_price_st), v, zrowui_material.range_slider<RangeDemosMsg>(th, rng_price_props(v, custom, th), st.sl_price_st, .PriceDown, .PriceMove, .PriceUp, .PriceKey)),
+    ]
+    if !v {
+        let bass_p = zrowui_material.SliderProps.new("Bass", 0.0f32, 100.0f32).with_test_id("slider-bass").with_disabled(true)
+        sliders.push(rng_named(th, "Speed", "${st.sl_speed_st.format_label(st.sl_speed_st.value())}×", v, zrowui_material.slider<RangeDemosMsg>(th, rng_speed_slider_props(), st.sl_speed_st, .SpdDown, .SpdMove, .SpdUp, .SpdKey)))
+        sliders.push(rng_named(th, "Bass", "Not available", v, zrowui_material.slider<RangeDemosMsg>(th, bass_p, st.sl_bass_st, .Noop, .Noop, .Noop, .Noop)))
+    }
+    let body = if v {
+        zrowui_ui.box_view<RangeDemosMsg>(th.row_style(zrowui_ui.Style.new().justify_content(.Center).gap(24.0f32)), move sliders).with_key("sliders-vertical")
+    } else {
+        zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(480.0f32).gap(24.0f32), move sliders).with_key("sliders-horizontal")
+    }
+    demo_frame<RangeDemosMsg>(
+        th,
+        "demo-sliders",
+        [move body],
+        [
+            demo_choice<RangeDemosMsg>(th, "scale", "Direction", rng_orient_items(), if v { "vertical" } else { "horizontal" }, rng_orient_select_msg),
+            demo_toggle<RangeDemosMsg>(th, "custom-handles", "Small handles on price", custom, .CustomHandlesToggle),
+        ],
+    )
+}
+
+fn rng_loading_cell(th: zrowui_material.MaterialTheme, name: str, move v: zrowui_ui.View<RangeDemosMsg>) -> zrowui_ui.View<RangeDemosMsg> {
+    zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().align_items(.Center).justify_content(.End).gap(16.0f32).width(112.0f32).height(112.0f32), [
+        move v,
+        zrowui_material.m3_text<RangeDemosMsg>(th, name, .LabelLarge, th.colors.on_surface_variant),
+    ]).with_key("loading-$name")
+}
+
+fn rng_named(th: zrowui_material.MaterialTheme, name: str, value: str, vertical: bool, move control: zrowui_ui.View<RangeDemosMsg>) -> zrowui_ui.View<RangeDemosMsg> {
+    let cs = th.colors
+    if vertical {
+        return zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().align_items(.Center).gap(8.0f32).width(96.0f32), [
+            zrowui_ui.box_view<RangeDemosMsg>(zrowui_ui.Style.new().height(240.0f32), [move control]).with_key("slider-box-$name"),
+            zrowui_material.m3_text<RangeDemosMsg>(th, name, .TitleSmall, cs.on_surface),
+            zrowui_material.m3_text<RangeDemosMsg>(th, value, .BodyMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().tabular_nums()),
+        ]).with_key("slider-$name")
+    }
+    zrowui_ui.col<RangeDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(4.0f32), [
+        zrowui_ui.box_view<RangeDemosMsg>(th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).justify_content(.SpaceBetween).align_items(.Baseline).gap(16.0f32)), [
+            zrowui_material.m3_text<RangeDemosMsg>(th, name, .TitleSmall, cs.on_surface),
+            zrowui_material.m3_text<RangeDemosMsg>(th, value, .BodyMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().tabular_nums()),
+        ]).with_key("slider-words-$name"),
+        // The track begins under the name: the room of the handle around it goes out to the sides.
+        zrowui_ui.box_view<RangeDemosMsg>(zrowui_ui.Style.new().margin_xy(-14.0f32, 0.0f32), [move control]).with_key("slider-room-$name"),
+    ]).with_key("slider-$name")
+}
+
+/// Whether the loading indicators have somewhere to go.
+pub fn RangeDemosState.moves(st: RangeDemosState) -> bool {
+    let l = st.loading_std_st
+    l.pending_show || l.pending_hide || l.shown && st.loading_speed_id != "off"
+}
+
+pub fn RangeDemosState.advance(mut st: RangeDemosState, dt_ms: f32) -> bool {
+    st.loading_std_st.advance_ms(dt_ms)
+    st.loading_cont_st.advance_ms(dt_ms)
+    st.loading_pal_st.advance_ms(dt_ms)
+    true
+}
+
+pub fn view_demo_range(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: RangeDemosState,
+) -> zrowui_ui.View<RangeDemosMsg> {
+    match demo {
+        .LoadingIndicator => view_loading_demo(th, st),
+        .ProgressIndicators => view_progress_demo(th, st),
+        .Sliders => view_sliders_demo(th, st),
+        _ => zrowui_material.m3_text<RangeDemosMsg>(th, "Select a range or progress demo", .BodyMedium, th.colors.on_surface_variant),
+    }
+}

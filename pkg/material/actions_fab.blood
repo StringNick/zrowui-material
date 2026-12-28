@@ -1,0 +1,1442 @@
+namespace zrowui_material
+
+// Material 3 FAB, Extended FAB, SplitButton, ButtonGroup (connected shapes & neighbor width transfer),
+// and FABMenu (anchored `on_top` menu with EnterMotion stagger and initial-letter focus helper).
+// Ports FAB/SplitButton/ButtonGroup from `actions.tsx` and FABMenu from `groups.tsx`.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum FabVariant {
+    Primary,
+    Secondary,
+    Tertiary,
+    PrimaryContainer,
+    SecondaryContainer,
+    TertiaryContainer,
+    Surface,
+}
+
+/// Resolved container fill and icon/label ink for a `FabVariant`.
+@derive(Copy, Eq, Show)
+pub struct FabPalette {
+    pub fill: zrowui_core_tree.Color
+    pub ink: zrowui_core_tree.Color
+}
+
+pub fn fab_variant_colors(th: MaterialTheme, variant: FabVariant, disabled: bool) -> FabPalette {
+    let cs = th.colors
+    if disabled {
+        return FabPalette {
+            fill: alpha(cs.on_surface, D_M3_COMP_OUTLINED_CARD_DISABLED_OUTLINE_OPACITY),
+            ink: alpha(cs.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY),
+        }
+    }
+    let (fill, ink) = match variant {
+        .Primary => (cs.primary, cs.on_primary),
+        .Secondary => (cs.secondary, cs.on_secondary),
+        .Tertiary => (cs.tertiary, cs.on_tertiary),
+        .PrimaryContainer => (cs.primary_container, cs.on_primary_container),
+        .SecondaryContainer => (cs.secondary_container, cs.on_secondary_container),
+        .TertiaryContainer => (cs.tertiary_container, cs.on_tertiary_container),
+        .Surface => (cs.surface_container_high, cs.primary),
+    }
+    FabPalette { fill: fill, ink: ink }
+}
+
+/// Configuration properties for `fab` and `extended_fab`.
+@derive(Eq, Show)
+pub struct FabProps {
+    pub test_id: str
+    pub label: str
+    pub icon: IconId
+    pub variant: FabVariant
+    pub size: FabSize
+    pub extended: bool
+    pub custom_size: Option<f32>
+    pub max_image_size: Option<f32>
+    pub corner_radius: Option<f32>
+    pub collapsed_size: Option<f32>
+    pub lowered: bool
+    pub elevation: Option<f32>
+    pub bg_override: Option<zrowui_core_tree.Color>
+    pub icon_tint: Option<zrowui_core_tree.Color>
+    pub text_color: Option<zrowui_core_tree.Color>
+    pub ensure_min_touch_target: bool
+    pub tooltip: str
+    pub disabled: bool
+    pub visible: bool
+    pub animation_enabled: bool
+    pub use_ripple: bool
+}
+
+pub fn FabProps.new(icon: IconId, label: str) -> FabProps {
+    FabProps {
+        test_id: "",
+        label: label.clone(),
+        icon: icon,
+        variant: .PrimaryContainer,
+        size: .Default,
+        extended: false,
+        custom_size: .None,
+        max_image_size: .None,
+        corner_radius: .None,
+        collapsed_size: .None,
+        lowered: false,
+        elevation: .None,
+        bg_override: .None,
+        icon_tint: .None,
+        text_color: .None,
+        ensure_min_touch_target: true,
+        tooltip: "",
+        disabled: false,
+        visible: true,
+        animation_enabled: true,
+        use_ripple: true,
+    }
+}
+
+pub fn FabProps.extended(icon: IconId, label: str) -> FabProps {
+    FabProps.new(icon, label).with_extended(true)
+}
+
+pub fn FabProps.with_test_id(move p: FabProps, id: str) -> FabProps { p.test_id = id.clone(); p }
+pub fn FabProps.with_variant(move p: FabProps, v: FabVariant) -> FabProps { p.variant = v; p }
+pub fn FabProps.with_size(move p: FabProps, s: FabSize) -> FabProps { p.size = s; p }
+pub fn FabProps.with_extended(move p: FabProps, on: bool) -> FabProps { p.extended = on; p }
+pub fn FabProps.with_custom_size(move p: FabProps, sz: f32) -> FabProps { p.custom_size = .Some(std.f32.max(0.0f32, sz)); p }
+pub fn FabProps.with_max_image_size(move p: FabProps, sz: f32) -> FabProps { p.max_image_size = .Some(std.f32.max(0.0f32, sz)); p }
+pub fn FabProps.with_corner_radius(move p: FabProps, r: f32) -> FabProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn FabProps.with_collapsed_size(move p: FabProps, sz: f32) -> FabProps { p.collapsed_size = .Some(std.f32.max(0.0f32, sz)); p }
+pub fn FabProps.with_lowered(move p: FabProps, on: bool) -> FabProps { p.lowered = on; p }
+pub fn FabProps.with_elevation(move p: FabProps, e: f32) -> FabProps { p.elevation = .Some(std.f32.max(0.0f32, e)); p }
+pub fn FabProps.with_bg_override(move p: FabProps, c: zrowui_core_tree.Color) -> FabProps { p.bg_override = .Some(c); p }
+pub fn FabProps.with_icon_tint(move p: FabProps, c: zrowui_core_tree.Color) -> FabProps { p.icon_tint = .Some(c); p }
+pub fn FabProps.with_text_color(move p: FabProps, c: zrowui_core_tree.Color) -> FabProps { p.text_color = .Some(c); p }
+pub fn FabProps.with_ensure_min_touch_target(move p: FabProps, on: bool) -> FabProps { p.ensure_min_touch_target = on; p }
+pub fn FabProps.with_tooltip(move p: FabProps, tip: str) -> FabProps { p.tooltip = tip.clone(); p }
+pub fn FabProps.with_disabled(move p: FabProps, on: bool) -> FabProps { p.disabled = on; p }
+pub fn FabProps.with_visible(move p: FabProps, on: bool) -> FabProps { p.visible = on; p }
+pub fn FabProps.with_animation_enabled(move p: FabProps, on: bool) -> FabProps { p.animation_enabled = on; p }
+pub fn FabProps.with_ripple(move p: FabProps, on: bool) -> FabProps { p.use_ripple = on; p }
+
+/// State controller for standalone and extended FABs (`extend`, `shrink`, `show`, `hide`).
+@derive(Copy, Eq, Show)
+pub struct FabState {
+    pub extended: bool
+    pub visible: bool
+    pub ripple: RippleState
+}
+
+pub fn FabState.new(extended: bool) -> FabState {
+    FabState { extended: extended, visible: true, ripple: RippleState.new() }
+}
+
+pub fn FabState.extend(mut st: FabState) { st.extended = true }
+pub fn FabState.shrink(mut st: FabState) { st.extended = false }
+pub fn FabState.set_extended(mut st: FabState, extended: bool) { st.extended = extended }
+pub fn FabState.show(mut st: FabState) { st.visible = true }
+pub fn FabState.hide(mut st: FabState) { st.visible = false }
+pub fn FabState.set_visible(mut st: FabState, visible: bool) { st.visible = visible }
+pub fn FabState.is_extended(st: FabState) -> bool { st.extended }
+pub fn FabState.is_visible(st: FabState) -> bool { st.visible }
+pub fn FabState.press_down(mut st: FabState, x: f32, y: f32) { st.ripple.press_down(x, y) }
+pub fn FabState.press_up(mut st: FabState) { st.ripple.press_up() }
+
+fn extended_fab_metrics(size: FabSize) -> (f32, f32, f32, f32, TypeRole) {
+    match size {
+        .Medium => (
+            D_M3_COMP_EXTENDED_FAB_MEDIUM_CONTAINER_HEIGHT,
+            D_M3_COMP_EXTENDED_FAB_MEDIUM_ICON_SIZE,
+            D_M3_COMP_EXTENDED_FAB_MEDIUM_LEADING_SPACE,
+            D_M3_COMP_EXTENDED_FAB_MEDIUM_ICON_LABEL_SPACE,
+            .TitleLarge,
+        ),
+        .Large => (
+            D_M3_COMP_EXTENDED_FAB_LARGE_CONTAINER_HEIGHT,
+            D_M3_COMP_EXTENDED_FAB_LARGE_ICON_SIZE,
+            D_M3_COMP_EXTENDED_FAB_LARGE_LEADING_SPACE,
+            D_M3_COMP_EXTENDED_FAB_LARGE_ICON_LABEL_SPACE,
+            .HeadlineSmall,
+        ),
+        _ => (
+            D_M3_COMP_EXTENDED_FAB_SMALL_CONTAINER_HEIGHT,
+            D_M3_COMP_EXTENDED_FAB_SMALL_ICON_SIZE,
+            D_M3_COMP_EXTENDED_FAB_SMALL_LEADING_SPACE,
+            D_M3_COMP_EXTENDED_FAB_SMALL_ICON_LABEL_SPACE,
+            .TitleMedium,
+        ),
+    }
+}
+
+fn fab_elevation_level(lowered: bool, disabled: bool, elev_override: Option<f32>) -> u32 {
+    if disabled { return 0u32 }
+    if elev_override is .Some(ev) {
+        if ev <= 0.0f32 { return 0u32 }
+        if ev <= 1.0f32 { return 1u32 }
+        if ev <= 3.0f32 { return 2u32 }
+        if ev <= 6.0f32 { return 3u32 }
+        if ev <= 8.0f32 { return 4u32 }
+        return 5u32
+    }
+    if lowered { 1u32 } else { 3u32 }
+}
+
+fn fab_render<Msg>(
+    th: MaterialTheme,
+    props: FabProps,
+    state_opt: Option<FabState>,
+    expandable: bool,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    let extended = props.extended
+    let visible = props.visible
+    let ripple_opt: Option<RippleState> = .None
+    if state_opt is .Some(st) {
+        extended = st.extended
+        visible = st.visible
+        ripple_opt = .Some(st.ripple)
+    }
+    let show_label = expandable && extended && !props.label.is_empty()
+    let m = fab_metrics(props.size, props.custom_size, props.max_image_size, props.corner_radius, expandable)
+    let pal = fab_variant_colors(th, props.variant, props.disabled)
+    let fill = if props.disabled { pal.fill } else { props.bg_override ?? pal.fill }
+    let icon_ink = if props.disabled { pal.ink } else { props.icon_tint ?? pal.ink }
+    let text_ink = if props.disabled { pal.ink } else { props.text_color ?? pal.ink }
+    let (ext_h, ext_ic, ext_inset, ext_gap, ext_role) = extended_fab_metrics(props.size)
+    let collapsed = std.f32.max(ext_ic, props.collapsed_size ?? m.width)
+    let collapsed_pad = (collapsed - ext_ic) * 0.5f32
+    let target_h = if !expandable { m.width } else if show_label { ext_h } else { collapsed }
+    let target_pad = if show_label { ext_inset } else { collapsed_pad }
+    let face_ic = if expandable { ext_ic } else { m.icon_size }
+    let slop = if props.ensure_min_touch_target {
+        std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - target_h) * 0.5f32)
+    } else {
+        0.0f32
+    }
+    let base_elev = fab_elevation_level(props.lowered, props.disabled, props.elevation)
+    let hover_elev = if base_elev < 5u32 { base_elev + 1u32 } else { 5u32 }
+    let group_name = if !props.test_id.is_empty() { "m3-fab-${props.test_id}" } else { "m3-fab-${props.label}" }
+    let animate = props.animation_enabled && !th.reduced_motion
+    let size_trans = if show_label {
+        m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_MEDIUM4.to_u16()).only(zrowui_engine.MOTION_ALL)
+    } else {
+        m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_MEDIUM4.to_u16()).only(zrowui_engine.MOTION_ALL)
+    }
+    let label_trans = if show_label {
+        m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16())
+            .after(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16())
+            .only(zrowui_engine.MOTION_OPACITY | zrowui_engine.MOTION_SIZE)
+    } else {
+        m3_standard(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16())
+            .after(D_M3_SYS_MOTION_DURATION_SHORT1.to_u16())
+            .only(zrowui_engine.MOTION_OPACITY | zrowui_engine.MOTION_SIZE)
+    }
+
+    let face_st = zrowui_ui.Style.new()
+        .height(target_h)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .background_color(fill)
+        .border_radius(m.radius)
+        .flex_shrink(0.0f32)
+        .hit_slop(slop)
+        .opacity(if visible { 1.0f32 } else { 0.0f32 })
+        .scale(if visible { 1.0f32 } else { 0.4f32 })
+    if !expandable {
+        face_st = face_st.width(m.width)
+    } else if show_label {
+        face_st = face_st.padding_xy(target_pad, 0.0f32).gap(ext_gap)
+        face_st = th.row_style(move face_st)
+    } else {
+        face_st = face_st.width(collapsed).padding_xy(collapsed_pad, 0.0f32).gap(0.0f32)
+        face_st = th.row_style(move face_st)
+    }
+    if !visible {
+        face_st = face_st.pointer_events(.None)
+    } else if !props.disabled {
+        face_st = face_st.cursor(.Pointer)
+    }
+
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.use_ripple {
+        kids.push(ripple_overlay<Msg>(
+            group_name,
+            icon_ink,
+            m.radius,
+            props.disabled || !visible,
+            true,
+            ripple_opt,
+            default_sparkle_color(th.dark),
+        ))
+    }
+    kids.push(material_icon<Msg>(props.icon, face_ic, icon_ink))
+    if expandable {
+        let lbl_st = resolve_material_text_style(
+            th,
+            MaterialTextProps.new(props.label.clone(), ext_role)
+                .with_color(text_ink)
+                .with_no_wrap(true)
+                .with_ellipsis(true),
+        ).opacity(if show_label { 1.0f32 } else { 0.0f32 })
+        if !show_label {
+            lbl_st = lbl_st.max_width(0.0f32).clip(true)
+        } else {
+            lbl_st = lbl_st.flex_shrink(1.0f32)
+        }
+        let lbl_v = zrowui_ui.text<Msg>(props.label.clone(), lbl_st)
+            .with_key("${group_name}-label")
+        if animate {
+            lbl_v = lbl_v.with_transition(label_trans)
+        }
+        kids.push(move lbl_v)
+    }
+
+    let v = zrowui_ui.box_view<Msg>(face_st, move kids)
+        .group(group_name)
+        .with_role("button")
+        .with_ax_label(props.label)
+        .with_disabled(props.disabled || !visible)
+        .with_focusable(!props.disabled && visible)
+        .with_cue(if props.disabled { "dead" } else { "release" })
+
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if !props.disabled && visible {
+        v = v.on_click(move on_click)
+        v = v.when(.FocusVisible, m3_focus_ring(th))
+        if base_elev > 0u32 {
+            v = v.when(.Hovered, apply_elevation(zrowui_ui.Style.new(), hover_elev, th.dark))
+        }
+        if !props.tooltip.is_empty() {
+            v = v.tooltip(props.tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center))
+        }
+    }
+    if animate {
+        v = v.with_transition(size_trans)
+            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.4f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_MEDIUM1.to_u16())).to_scale(0.4f32))
+    }
+    if base_elev > 0u32 && visible {
+        v = with_elevation(move v, base_elev, th.dark)
+    }
+    v
+}
+
+/// Renders a Material 3 Floating Action Button (standalone, or extended if `props.extended` is true).
+pub fn fab<Msg>(
+    th: MaterialTheme,
+    props: FabProps,
+    state_opt: Option<FabState>,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    let expandable = props.extended || props.collapsed_size.is_some()
+    fab_render<Msg>(th, props, state_opt, expandable, move on_click)
+}
+
+/// Renders a Material 3 Extended FAB with smooth animated extend/collapse between label and collapsed icon circle.
+pub fn extended_fab<Msg>(
+    th: MaterialTheme,
+    props: FabProps,
+    state_opt: Option<FabState>,
+    move on_click: Msg,
+) -> zrowui_ui.View<Msg> {
+    fab_render<Msg>(th, props, state_opt, true, move on_click)
+}
+
+// --- SplitButton ---
+
+/// Configuration properties for `split_button`.
+@derive(Eq, Show)
+pub struct SplitButtonProps {
+    pub test_id: str
+    pub label: str
+    pub options_label: str
+    pub variant: ButtonVariant
+    pub size: ButtonSize
+    pub icon: Option<IconId>
+    pub options_icon: Option<IconId>
+    pub disabled: bool
+    pub options_disabled: bool
+    pub expanded: bool
+    pub spacing: Option<f32>
+    pub inner_corner_size: Option<f32>
+    pub corner_radius: Option<f32>
+    pub tooltip: str
+    pub bg_override: Option<zrowui_core_tree.Color>
+    pub fg_override: Option<zrowui_core_tree.Color>
+    pub stroke_color: Option<zrowui_core_tree.Color>
+    pub stroke_width: Option<f32>
+    pub use_ripple: bool
+}
+
+pub fn SplitButtonProps.new(test_id: str, label: str, options_label: str) -> SplitButtonProps {
+    SplitButtonProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        options_label: options_label.clone(),
+        variant: .Filled,
+        size: .Small,
+        icon: .None,
+        options_icon: .None,
+        disabled: false,
+        options_disabled: false,
+        expanded: false,
+        spacing: .None,
+        inner_corner_size: .None,
+        corner_radius: .None,
+        tooltip: "",
+        bg_override: .None,
+        fg_override: .None,
+        stroke_color: .None,
+        stroke_width: .None,
+        use_ripple: true,
+    }
+}
+
+pub fn SplitButtonProps.with_variant(move p: SplitButtonProps, v: ButtonVariant) -> SplitButtonProps { p.variant = v; p }
+pub fn SplitButtonProps.with_size(move p: SplitButtonProps, s: ButtonSize) -> SplitButtonProps { p.size = s; p }
+pub fn SplitButtonProps.with_icon(move p: SplitButtonProps, ic: IconId) -> SplitButtonProps { p.icon = .Some(ic); p }
+pub fn SplitButtonProps.with_options_icon(move p: SplitButtonProps, ic: IconId) -> SplitButtonProps { p.options_icon = .Some(ic); p }
+pub fn SplitButtonProps.with_disabled(move p: SplitButtonProps, on: bool) -> SplitButtonProps { p.disabled = on; p }
+pub fn SplitButtonProps.with_options_disabled(move p: SplitButtonProps, on: bool) -> SplitButtonProps { p.options_disabled = on; p }
+pub fn SplitButtonProps.with_expanded(move p: SplitButtonProps, on: bool) -> SplitButtonProps { p.expanded = on; p }
+pub fn SplitButtonProps.with_spacing(move p: SplitButtonProps, px: f32) -> SplitButtonProps { p.spacing = .Some(std.f32.max(0.0f32, px)); p }
+pub fn SplitButtonProps.with_inner_corner_size(move p: SplitButtonProps, r: f32) -> SplitButtonProps { p.inner_corner_size = .Some(std.f32.max(0.0f32, r)); p }
+pub fn SplitButtonProps.with_corner_radius(move p: SplitButtonProps, r: f32) -> SplitButtonProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn SplitButtonProps.with_tooltip(move p: SplitButtonProps, tip: str) -> SplitButtonProps { p.tooltip = tip.clone(); p }
+pub fn SplitButtonProps.with_ripple(move p: SplitButtonProps, on: bool) -> SplitButtonProps { p.use_ripple = on; p }
+
+/// State for `split_button` (expansion state and ripple tracking).
+@derive(Copy, Eq, Show)
+pub struct SplitButtonState {
+    pub expanded: bool
+    pub dirty: bool
+    pub leading_ripple: RippleState
+    pub trailing_ripple: RippleState
+}
+
+pub fn SplitButtonState.new() -> SplitButtonState {
+    SplitButtonState {
+        expanded: false,
+        dirty: false,
+        leading_ripple: RippleState.new(),
+        trailing_ripple: RippleState.new(),
+    }
+}
+
+pub fn SplitButtonState.toggle(mut st: SplitButtonState) { st.expanded = !st.expanded; st.dirty = true }
+pub fn SplitButtonState.set_expanded(mut st: SplitButtonState, expanded: bool) { st.expanded = expanded; st.dirty = true }
+pub fn SplitButtonState.is_expanded(st: SplitButtonState) -> bool { st.expanded }
+
+fn split_button_spaces(size: ButtonSize) -> (f32, f32, f32, f32, f32) {
+    match size {
+        .ExtraSmall => (
+            D_M3_COMP_SPLIT_BUTTON_XSMALL_LEADING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XSMALL_LEADING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XSMALL_TRAILING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XSMALL_TRAILING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XSMALL_TRAILING_BUTTON_ICON_SIZE,
+        ),
+        .Small => (
+            D_M3_COMP_SPLIT_BUTTON_SMALL_LEADING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_SMALL_LEADING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_SMALL_TRAILING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_SMALL_TRAILING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_SMALL_TRAILING_BUTTON_ICON_SIZE,
+        ),
+        .Medium => (
+            D_M3_COMP_SPLIT_BUTTON_MEDIUM_LEADING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_MEDIUM_LEADING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_MEDIUM_TRAILING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_MEDIUM_TRAILING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_MEDIUM_TRAILING_BUTTON_ICON_SIZE,
+        ),
+        .Large => (
+            D_M3_COMP_SPLIT_BUTTON_LARGE_LEADING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_LARGE_LEADING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_LARGE_TRAILING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_LARGE_TRAILING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_LARGE_TRAILING_BUTTON_ICON_SIZE,
+        ),
+        .ExtraLarge => (
+            D_M3_COMP_SPLIT_BUTTON_XLARGE_LEADING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XLARGE_LEADING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XLARGE_TRAILING_BUTTON_LEADING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XLARGE_TRAILING_BUTTON_TRAILING_SPACE,
+            D_M3_COMP_SPLIT_BUTTON_XLARGE_TRAILING_BUTTON_ICON_SIZE,
+        ),
+    }
+}
+
+/// Renders a Material 3 SplitButton: leading action + trailing chevron with animated 180deg rotation.
+pub fn split_button<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: SplitButtonProps,
+    st: SplitButtonState,
+    move on_leading: Msg,
+    move on_toggle_menu: Msg,
+) -> zrowui_ui.View<Msg> {
+    let expanded = if st.dirty { st.expanded } else { props.expanded || st.expanded }
+    let m = button_size_metrics(props.size, true, props.variant, props.icon.is_some(), false)
+    let (ls, le, ts, te, chev_sz) = split_button_spaces(props.size)
+    let outer_r = if props.corner_radius is .Some(cr) {
+        std.f32.min(m.height * 0.5f32, cr)
+    } else {
+        m.height * 0.5f32
+    }
+    let lead_inner = props.inner_corner_size ?? D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL
+    let trail_inner = props.inner_corner_size ?? (if expanded { m.height * 0.5f32 } else { D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL })
+    let inner_press = props.inner_corner_size ?? D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM
+    let stroke_w = props.stroke_width ?? m.stroke
+    let gap = props.spacing ?? D_M3_SPLIT_BUTTON_SPACING
+    let lead_dis = props.disabled
+    let trail_dis = props.disabled || props.options_disabled
+    let lead_pal = button_variant_colors(th, props.variant, false, false, true, lead_dis)
+    let trail_pal = button_variant_colors(th, props.variant, false, false, true, trail_dis)
+    let lead_fill = if lead_dis { lead_pal.fill } else { props.bg_override ?? lead_pal.fill }
+    let lead_ink = if lead_dis { lead_pal.ink } else { props.fg_override ?? lead_pal.ink }
+    let lead_border = if lead_dis { lead_pal.border } else { props.stroke_color ?? lead_pal.border }
+    let trail_fill = if trail_dis { trail_pal.fill } else { props.bg_override ?? trail_pal.fill }
+    let trail_ink = if trail_dis { trail_pal.ink } else { props.fg_override ?? trail_pal.ink }
+    let trail_border = if trail_dis { trail_pal.border } else { props.stroke_color ?? trail_pal.border }
+    let base_elev = button_elevation_level(props.variant, lead_dis, .None)
+
+    // Leading action face
+    let lead_group = "m3-split-lead-${props.test_id}"
+    let lead_st = zrowui_ui.Style.new()
+        .height(m.height)
+        .min_width(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .gap(m.gap)
+        .background_color(lead_fill)
+        .flex_shrink(1.0f32)
+        .hit_slop(std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - m.height) * 0.5f32))
+    lead_st = th.row_style(move lead_st)
+    lead_st = logical_padding_tblr(move lead_st, th.rtl, 0.0f32, std.f32.max(0.0f32, ls - stroke_w), 0.0f32, std.f32.max(0.0f32, le - stroke_w))
+    lead_st = logical_radii_style(move lead_st, th.rtl, outer_r, lead_inner, lead_inner, outer_r)
+    if stroke_w > 0.0f32 { lead_st = lead_st.border(stroke_w, lead_border) }
+    if base_elev == 0u32 { lead_st = lead_st.clip(true) }
+    if !lead_dis { lead_st = lead_st.cursor(.Pointer) }
+
+    let (l_tl, l_tr, l_br, l_bl) = if th.rtl {
+        (lead_inner, outer_r, outer_r, lead_inner)
+    } else {
+        (outer_r, lead_inner, lead_inner, outer_r)
+    }
+    let lead_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.use_ripple {
+        lead_kids.push(ripple_overlay_corners<Msg>(lead_group, lead_ink, l_tl, l_tr, l_br, l_bl, lead_dis, true, th.reduced_motion, .Some(st.leading_ripple), default_sparkle_color(th.dark)))
+    }
+    if props.icon is .Some(ic) {
+        lead_kids.push(material_icon<Msg>(ic, m.icon_size, lead_ink))
+    }
+    lead_kids.push(zrowui_ui.text<Msg>(
+        props.label.clone(),
+        resolve_material_text_style(th, MaterialTextProps.new(props.label.clone(), m.label_role).with_color(lead_ink).with_no_wrap(true).with_ellipsis(true)).flex_shrink(1.0f32),
+    ).with_key("${lead_group}-label"))
+
+    let lead_press_st = logical_radii_style(zrowui_ui.Style.new(), th.rtl, outer_r, inner_press, inner_press, outer_r)
+    let lead_v = zrowui_ui.box_view<Msg>(lead_st, move lead_kids)
+        .group(lead_group)
+        .with_id("${props.test_id}-lead")
+        .with_role("button")
+        .with_ax_label(props.label)
+        .with_disabled(lead_dis)
+        .with_focusable(!lead_dis)
+        .with_cue(if lead_dis { "dead" } else { "release" })
+    if !lead_dis {
+        lead_v = lead_v.on_click(move on_leading)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .when(.Pressed, lead_press_st)
+        if !th.reduced_motion { lead_v = lead_v.with_transition(button_corner_spring(true)) }
+        if !props.tooltip.is_empty() { lead_v = lead_v.tooltip(props.tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center)) }
+    }
+    if base_elev > 0u32 { lead_v = with_elevation(move lead_v, base_elev, th.dark) }
+
+    // Trailing chevron toggle face
+    let trail_group = "m3-split-trail-${props.test_id}"
+    let trail_w = chev_sz + ts + te
+    let trail_st = zrowui_ui.Style.new()
+        .size(trail_w, m.height)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .background_color(trail_fill)
+        .flex_shrink(0.0f32)
+        .hit_slop(std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - m.height) * 0.5f32))
+    trail_st = logical_radii_style(move trail_st, th.rtl, trail_inner, outer_r, outer_r, trail_inner)
+    if stroke_w > 0.0f32 { trail_st = trail_st.border(stroke_w, trail_border) }
+    if base_elev == 0u32 { trail_st = trail_st.clip(true) }
+    if !trail_dis { trail_st = trail_st.cursor(.Pointer) }
+
+    let chev_icon = props.options_icon ?? .ChevronDown
+    let chev_deg = if props.options_icon.is_none() && expanded { D_M3_SPLIT_BUTTON_CHEVRON_ROTATION_DEGREES } else { 0.0f32 }
+    let chev_dur = if expanded {
+        D_M3_SPLIT_BUTTON_CHEVRON_ROTATION_DURATION.to_u16()
+    } else {
+        D_M3_SPLIT_BUTTON_CHEVRON_REVERSE_ROTATION_DURATION.to_u16()
+    }
+    let chev_wrap_st = zrowui_ui.Style.new()
+        .size(chev_sz, chev_sz)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .rotate(chev_deg)
+    let chev_v = zrowui_ui.box_view<Msg>(chev_wrap_st, [material_icon<Msg>(chev_icon, chev_sz, trail_ink)])
+        .with_key("${trail_group}-chev")
+    if !th.reduced_motion {
+        // Overshoot curve matching Android BackInterpolator for split button chevron rotation.
+        chev_v = chev_v.with_transition(
+            zrowui_engine.Transition.bezier(chev_dur, 0.34f32, 1.56f32, 0.64f32, 1.0f32).only(zrowui_engine.MOTION_TRANSFORM),
+        )
+    }
+
+    let (t_tl, t_tr, t_br, t_bl) = if th.rtl {
+        (outer_r, trail_inner, trail_inner, outer_r)
+    } else {
+        (trail_inner, outer_r, outer_r, trail_inner)
+    }
+    let trail_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.use_ripple {
+        trail_kids.push(ripple_overlay_corners<Msg>(trail_group, trail_ink, t_tl, t_tr, t_br, t_bl, trail_dis, true, th.reduced_motion, .Some(st.trailing_ripple), default_sparkle_color(th.dark)))
+    }
+    trail_kids.push(move chev_v)
+
+    let trail_press_st = logical_radii_style(zrowui_ui.Style.new(), th.rtl, inner_press, outer_r, outer_r, inner_press)
+    let trail_v = zrowui_ui.box_view<Msg>(trail_st, move trail_kids)
+        .group(trail_group)
+        .with_id("${props.test_id}-options")
+        .with_role("menuButton")
+        .with_ax_label(props.options_label)
+        .with_state(.Expanded, expanded)
+        .with_disabled(trail_dis)
+        .with_focusable(!trail_dis)
+        .with_cue(if trail_dis { "dead" } else if expanded { "fold" } else { "unfold" })
+    if !trail_dis {
+        if !expanded {
+            trail_v = trail_v.on_key("ArrowDown", on_toggle_menu.clone())
+        }
+        trail_v = trail_v.on_click(move on_toggle_menu)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .when(.Pressed, trail_press_st)
+        if !th.reduced_motion { trail_v = trail_v.with_transition(button_corner_spring(true)) }
+    }
+    if base_elev > 0u32 && !trail_dis { trail_v = with_elevation(move trail_v, base_elev, th.dark) }
+
+    let wrap_st = zrowui_ui.Style.new()
+        .gap(gap)
+        .align_items(.Center)
+        .padding_tblr(D_M3_SPLIT_BUTTON_PADDINGTOP, 0.0f32, D_M3_SPLIT_BUTTON_PADDINGBOTTOM, 0.0f32)
+    wrap_st = th.row_style(move wrap_st)
+    zrowui_ui.box_view<Msg>(wrap_st, [move lead_v, move trail_v])
+        .with_id(props.test_id)
+        .with_role("group")
+}
+
+// --- ButtonGroup ---
+
+/// Fraction-of-resting-width changes per interaction state (mirrors TS `buttonSizeChange`).
+@derive(Copy, Eq, Show)
+pub struct ButtonGroupSizeChange {
+    pub disabled: Option<f32>
+    pub pressed: Option<f32>
+    pub focused: Option<f32>
+    pub hovered: Option<f32>
+    pub checked: Option<f32>
+}
+
+pub fn ButtonGroupSizeChange.none() -> ButtonGroupSizeChange {
+    ButtonGroupSizeChange { disabled: .None, pressed: .None, focused: .None, hovered: .None, checked: .None }
+}
+
+pub fn ButtonGroupSizeChange.default_standard() -> ButtonGroupSizeChange {
+    ButtonGroupSizeChange {
+        disabled: .None,
+        pressed: .Some(D_M3_BUTTON_GROUP_PRESSED_WIDTH_FRACTION),
+        focused: .None,
+        hovered: .None,
+        checked: .None,
+    }
+}
+
+pub fn ButtonGroupSizeChange.max_fraction(sc: ButtonGroupSizeChange) -> f32 {
+    let m = 0.0f32
+    if sc.disabled is .Some(v) { m = std.f32.max(m, v) }
+    if sc.pressed is .Some(v) { m = std.f32.max(m, v) }
+    if sc.focused is .Some(v) { m = std.f32.max(m, v) }
+    if sc.hovered is .Some(v) { m = std.f32.max(m, v) }
+    if sc.checked is .Some(v) { m = std.f32.max(m, v) }
+    m
+}
+
+/// An item rendered inside `button_group`.
+@derive(Eq, Show)
+pub struct ButtonGroupItem {
+    pub id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub trailing_icon: Option<IconId>
+    pub icon_only: bool
+    pub checkable: bool
+    pub checked: bool
+    pub disabled: bool
+    pub variant: ButtonVariant
+    pub size: ButtonSize
+    pub shape: ButtonShape
+    pub tooltip: str
+    pub optical_center: bool
+    pub resting_width: Option<f32>
+}
+
+pub fn ButtonGroupItem.new(id: str, label: str) -> ButtonGroupItem {
+    ButtonGroupItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .None,
+        trailing_icon: .None,
+        icon_only: false,
+        checkable: false,
+        checked: false,
+        disabled: false,
+        variant: .Tonal,
+        size: .Small,
+        shape: .Round,
+        tooltip: "",
+        optical_center: true,
+        resting_width: .None,
+    }
+}
+
+pub fn ButtonGroupItem.with_icon(move it: ButtonGroupItem, ic: IconId) -> ButtonGroupItem { it.icon = .Some(ic); it }
+pub fn ButtonGroupItem.with_icon_only(move it: ButtonGroupItem, ic: IconId) -> ButtonGroupItem { it.icon = .Some(ic); it.icon_only = true; it }
+pub fn ButtonGroupItem.with_variant(move it: ButtonGroupItem, v: ButtonVariant) -> ButtonGroupItem { it.variant = v; it }
+pub fn ButtonGroupItem.with_size(move it: ButtonGroupItem, s: ButtonSize) -> ButtonGroupItem { it.size = s; it }
+pub fn ButtonGroupItem.with_shape(move it: ButtonGroupItem, sh: ButtonShape) -> ButtonGroupItem { it.shape = sh; it }
+pub fn ButtonGroupItem.with_checkable(move it: ButtonGroupItem, on: bool) -> ButtonGroupItem { it.checkable = on; it }
+pub fn ButtonGroupItem.with_checked(move it: ButtonGroupItem, on: bool) -> ButtonGroupItem { it.checkable = true; it.checked = on; it }
+pub fn ButtonGroupItem.with_disabled(move it: ButtonGroupItem, on: bool) -> ButtonGroupItem { it.disabled = on; it }
+pub fn ButtonGroupItem.with_tooltip(move it: ButtonGroupItem, tip: str) -> ButtonGroupItem { it.tooltip = tip.clone(); it }
+pub fn ButtonGroupItem.with_resting_width(move it: ButtonGroupItem, w: f32) -> ButtonGroupItem { it.resting_width = .Some(std.f32.max(0.0f32, w)); it }
+
+/// Configuration properties for `button_group`.
+@derive(Eq, Show)
+pub struct ButtonGroupProps {
+    pub test_id: str
+    pub items: Vec<ButtonGroupItem>
+    pub vertical: bool
+    pub connected: bool
+    pub expressive: bool
+    pub wrap: bool
+    pub spacing: Option<f32>
+    pub inner_corner_size: Option<f32>
+    pub corner_radius: Option<f32>
+    pub size_change: Option<ButtonGroupSizeChange>
+    pub use_ripple: bool
+}
+
+pub fn ButtonGroupProps.new(test_id: str, move items: Vec<ButtonGroupItem>) -> ButtonGroupProps {
+    ButtonGroupProps {
+        test_id: test_id.clone(),
+        items: move items,
+        vertical: false,
+        connected: false,
+        expressive: true,
+        wrap: true,
+        spacing: .None,
+        inner_corner_size: .None,
+        corner_radius: .None,
+        size_change: .None,
+        use_ripple: true,
+    }
+}
+
+pub fn ButtonGroupProps.with_connected(move p: ButtonGroupProps, on: bool) -> ButtonGroupProps { p.connected = on; if on { p.wrap = false }; p }
+pub fn ButtonGroupProps.with_vertical(move p: ButtonGroupProps, on: bool) -> ButtonGroupProps { p.vertical = on; p }
+pub fn ButtonGroupProps.with_expressive(move p: ButtonGroupProps, on: bool) -> ButtonGroupProps { p.expressive = on; p }
+pub fn ButtonGroupProps.with_wrap(move p: ButtonGroupProps, on: bool) -> ButtonGroupProps { p.wrap = on; p }
+pub fn ButtonGroupProps.with_spacing(move p: ButtonGroupProps, px: f32) -> ButtonGroupProps { p.spacing = .Some(std.f32.max(0.0f32, px)); p }
+pub fn ButtonGroupProps.with_inner_corner_size(move p: ButtonGroupProps, r: f32) -> ButtonGroupProps { p.inner_corner_size = .Some(std.f32.max(0.0f32, r)); p }
+pub fn ButtonGroupProps.with_corner_radius(move p: ButtonGroupProps, r: f32) -> ButtonGroupProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn ButtonGroupProps.with_size_change(move p: ButtonGroupProps, sc: ButtonGroupSizeChange) -> ButtonGroupProps { p.size_change = .Some(sc); p }
+
+/// State for `button_group` tracking active states for neighbor width transfer and checked items.
+@derive(Eq, Show)
+pub struct ButtonGroupState {
+    pub dirty: bool
+    pub pressed_index: Option<u64>
+    pub focused_index: Option<u64>
+    pub hovered_index: Option<u64>
+    pub checked_ids: Vec<str>
+    pub measured_widths: Vec<f32>
+    pub measured_label_widths: Vec<f32>
+}
+
+pub fn ButtonGroupState.new() -> ButtonGroupState {
+    ButtonGroupState {
+        dirty: false,
+        pressed_index: .None,
+        focused_index: .None,
+        hovered_index: .None,
+        checked_ids: [],
+        measured_widths: [],
+        measured_label_widths: [],
+    }
+}
+
+pub fn ButtonGroupState.set_pressed(mut st: ButtonGroupState, idx: Option<u64>) { st.pressed_index = idx }
+pub fn ButtonGroupState.set_focused(mut st: ButtonGroupState, idx: Option<u64>) { st.focused_index = idx }
+pub fn ButtonGroupState.set_hovered(mut st: ButtonGroupState, idx: Option<u64>) { st.hovered_index = idx }
+
+pub fn ButtonGroupState.is_checked(st: ButtonGroupState, id: str) -> bool {
+    for i in 0u64..st.checked_ids.len() {
+        if st.checked_ids[i] == id { return true }
+    }
+    false
+}
+
+/// Seeds checked ids from `items` when `!st.dirty` so state mutations preserve initial prop selections.
+pub fn ButtonGroupState.seed_from_props(mut st: ButtonGroupState, items: Vec<ButtonGroupItem>) {
+    if st.dirty { return }
+    st.dirty = true
+    for i in 0u64..items.len() {
+        if items[i].checkable && items[i].checked && !st.is_checked(items[i].id) {
+            st.checked_ids.push(items[i].id.clone())
+        }
+    }
+}
+
+pub fn ButtonGroupState.set_checked(mut st: ButtonGroupState, id: str, on: bool) {
+    st.dirty = true
+    let found = st.checked_ids.len()
+    for i in 0u64..st.checked_ids.len() {
+        if st.checked_ids[i] == id { found = i }
+    }
+    if on && found == st.checked_ids.len() {
+        st.checked_ids.push(id.clone())
+    } else if !on && found < st.checked_ids.len() {
+        let _ = try st.checked_ids.remove(found)
+    }
+}
+
+pub fn ButtonGroupState.toggle_checked(mut st: ButtonGroupState, id: str) {
+    let next = !st.is_checked(id)
+    st.set_checked(id, next)
+}
+
+fn button_group_item_checked(item: ButtonGroupItem, st: ButtonGroupState) -> bool {
+    if !item.checkable { return false }
+    if st.dirty { st.is_checked(item.id) } else { item.checked || st.is_checked(item.id) }
+}
+
+fn item_resting_metrics(th: MaterialTheme, item: ButtonGroupItem, expressive: bool) -> (f32, f32, ButtonSizeMetrics) {
+    let has_start = item.icon.is_some()
+    let has_end = item.trailing_icon.is_some()
+    let m = button_size_metrics(item.size, expressive, item.variant, has_start, has_end)
+    let face = th.type_style(m.label_role)
+    let sc = if th.font_scale > 0.0f32 { th.font_scale } else { 1.0f32 }
+    let fs = std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.font_size, sc)))
+    let label_w = if item.icon_only { 0.0f32 } else { std.f32.ceil(estimate_label_width(item.label, fs)) }
+    let icon_space = if item.icon_only {
+        m.icon_size + 2.0f32 * m.stroke
+    } else {
+        let cnt = (if has_start { 1.0f32 } else { 0.0f32 }) + (if has_end { 1.0f32 } else { 0.0f32 })
+        cnt * (m.icon_size + m.gap)
+    }
+    let intrinsic = if item.icon_only {
+        std.f32.max(m.height, m.icon_size + 2.0f32 * m.stroke)
+    } else {
+        std.f32.max(m.height, label_w + icon_space + m.pad_start + m.pad_end)
+    }
+    let width = item.resting_width ?? intrinsic
+    let avail = std.f32.max(0.0f32, std.f32.floor(width - label_w - icon_space))
+    (width, avail, m)
+}
+
+/// Computes per-item width transfer deltas matching TS `MaterialButtonGroup`:
+/// expanding an active item borrows available padding from immediate horizontal neighbors.
+pub fn compute_button_group_deltas(
+    th: MaterialTheme,
+    props: ButtonGroupProps,
+    st: ButtonGroupState,
+) -> Vec<f32> {
+    let n = props.items.len()
+    let deltas: Vec<f32> = Vec.with_capacity(n)
+    for _i in 0u64..n { deltas.push(0.0f32) }
+    if props.vertical || n < 2u64 { return deltas }
+    let sc = props.size_change ?? (if props.connected { ButtonGroupSizeChange.none() } else { ButtonGroupSizeChange.default_standard() })
+    let max_frac = sc.max_fraction()
+    if max_frac <= 0.0f32 { return deltas }
+
+    let widths: Vec<f32> = Vec.with_capacity(n)
+    let avails: Vec<f32> = Vec.with_capacity(n)
+    let borrowed: Vec<f32> = Vec.with_capacity(n)
+    for i in 0u64..n {
+        let (w_est, a_est, _m) = item_resting_metrics(th, props.items[i], props.expressive)
+        let w = if i < st.measured_widths.len() && st.measured_widths[i] > 0.0f32 { st.measured_widths[i] } else { w_est }
+        let a = if i < st.measured_label_widths.len() && st.measured_label_widths[i] > 0.0f32 {
+            std.f32.max(0.0f32, std.f32.floor(w - st.measured_label_widths[i]))
+        } else {
+            a_est
+        }
+        widths.push(w)
+        avails.push(a)
+        borrowed.push(0.0f32)
+    }
+
+    // Cap per-edge transfer across the row by the tightest neighbor budget.
+    let edge = 1.0e9f32
+    for i in 0u64..n {
+        let prev_a = if i > 0u64 { avails[i - 1u64] } else { 0.0f32 }
+        let next_a = if i + 1u64 < n { avails[i + 1u64] } else { 0.0f32 }
+        let limit = std.f32.min(std.f32.floor(widths[i] * max_frac), prev_a + next_a)
+        let per_edge = if i == 0u64 || i + 1u64 == n { limit } else { std.f32.floor(limit * 0.5f32) }
+        edge = std.f32.min(edge, per_edge)
+    }
+    if edge <= 0.0f32 { return deltas }
+
+    for i in 0u64..n {
+        let item_checked = button_group_item_checked(props.items[i], st)
+        let frac = if props.items[i].disabled {
+            sc.disabled ?? 0.0f32
+        } else if st.pressed_index == .Some(i) && sc.pressed.is_some() {
+            sc.pressed ?? 0.0f32
+        } else if st.focused_index == .Some(i) && sc.focused.is_some() {
+            sc.focused ?? 0.0f32
+        } else if st.hovered_index == .Some(i) && sc.hovered.is_some() {
+            sc.hovered ?? 0.0f32
+        } else if item_checked {
+            sc.checked ?? 0.0f32
+        } else {
+            0.0f32
+        }
+        if frac <= 0.0f32 { continue }
+        let has_prev = i > 0u64
+        let has_next = i + 1u64 < n
+        let nb_cnt = (if has_prev { 1.0f32 } else { 0.0f32 }) + (if has_next { 1.0f32 } else { 0.0f32 })
+        if nb_cnt <= 0.0f32 { continue }
+        let gain = std.f32.min(std.f32.floor(widths[i] * frac), edge * nb_cnt)
+        let nb_idx = 0.0f32
+        if has_prev {
+            let p_i = i - 1u64
+            let share = std.f32.floor((gain + nb_idx) / nb_cnt)
+            let loss = std.f32.min(share, std.f32.max(0.0f32, avails[p_i] - borrowed[p_i]))
+            borrowed[p_i] = borrowed[p_i] + loss
+            deltas[p_i] = deltas[p_i] - loss
+            deltas[i] = deltas[i] + loss
+            nb_idx = nb_idx + 1.0f32
+        }
+        if has_next {
+            let n_i = i + 1u64
+            let share = std.f32.floor((gain + nb_idx) / nb_cnt)
+            let loss = std.f32.min(share, std.f32.max(0.0f32, avails[n_i] - borrowed[n_i]))
+            borrowed[n_i] = borrowed[n_i] + loss
+            deltas[n_i] = deltas[n_i] - loss
+            deltas[i] = deltas[i] + loss
+        }
+    }
+    deltas
+}
+
+fn button_group_render<Msg>(
+    th: MaterialTheme,
+    props: ButtonGroupProps,
+    st: ButtonGroupState,
+    on_press_at: fn(u64) -> Msg,
+    on_press_down_opt: Option<fn(u64) -> Msg>,
+    on_press_up_opt: Option<fn(u64) -> Msg>,
+) -> zrowui_ui.View<Msg> {
+    let n = props.items.len()
+    let gap = props.spacing ?? (if props.connected {
+        D_M3_COMP_BUTTON_GROUP_CONNECTED_SMALL_BETWEEN_SPACE
+    } else {
+        D_M3_COMP_BUTTON_GROUP_STANDARD_SMALL_BETWEEN_SPACE
+    })
+    let deltas = compute_button_group_deltas(th, props, st)
+    let kids: Vec<zrowui_ui.View<Msg>> = Vec.with_capacity(n)
+
+    for i in 0u64..n {
+        let is_first = i == 0u64
+        let is_last = i + 1u64 == n
+        let is_checked = button_group_item_checked(props.items[i], st)
+        let is_pressed = st.pressed_index == .Some(i)
+        let (base_w, _avail, m) = item_resting_metrics(th, props.items[i], props.expressive)
+        let pal = button_variant_colors(th, props.items[i].variant, props.items[i].checkable, is_checked, props.expressive, props.items[i].disabled)
+        let group_name = "m3-grp-${props.test_id}-${props.items[i].id}"
+        let outer_r = props.corner_radius ?? (m.height * 0.5f32)
+        let item_is_square = (props.items[i].shape == .Square) != is_checked
+        let non_conn_rest_r = if props.corner_radius is .Some(cr) {
+            cr
+        } else if item_is_square {
+            m.radius_square
+        } else {
+            m.height * 0.5f32
+        }
+        let non_conn_r = if props.expressive && props.corner_radius.is_none() && is_pressed {
+            m.radius_pressed
+        } else {
+            non_conn_rest_r
+        }
+        let inner_r = props.inner_corner_size ?? (if !props.connected {
+            non_conn_r
+        } else if props.expressive && props.items[i].checkable && is_pressed {
+            D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL
+        } else if props.expressive && is_checked {
+            m.height * 0.5f32
+        } else {
+            D_M3_SYS_SHAPE_CORNER_VALUE_SMALL
+        })
+        let start_r = if props.connected { if is_first { outer_r } else { inner_r } } else { non_conn_r }
+        let end_r = if props.connected { if is_last { outer_r } else { inner_r } } else { non_conn_r }
+        let delta = deltas[i]
+        let has_delta = std.f32.abs(delta) > 0.01f32
+        let target_w = std.f32.max(m.height * 0.5f32, base_w + delta)
+        let optical = if props.connected && !props.vertical && props.items[i].optical_center {
+            trunc_f32((start_r - end_r) * 0.11f32)
+        } else {
+            0.0f32
+        }
+        let pad_s = std.f32.max(0.0f32, m.pad_start - m.stroke + optical + delta * 0.5f32)
+        let pad_e = std.f32.max(0.0f32, m.pad_end - m.stroke - optical + delta * 0.5f32)
+
+        let item_st = zrowui_ui.Style.new()
+            .height(m.height)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .gap(m.gap)
+            .background_color(pal.fill)
+            .clip(true)
+            .hit_slop(std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - m.height) * 0.5f32))
+        if props.vertical {
+            item_st = logical_radii_style(move item_st, th.rtl, start_r, start_r, end_r, end_r)
+        } else {
+            item_st = logical_radii_style(move item_st, th.rtl, start_r, end_r, end_r, start_r)
+        }
+        if props.items[i].icon_only {
+            item_st = item_st.width(target_w)
+        } else {
+            item_st = th.row_style(move item_st)
+            item_st = logical_padding_tblr(move item_st, th.rtl, 0.0f32, pad_s, 0.0f32, pad_e)
+            if has_delta || st.measured_widths.len() > 0u64 {
+                item_st = item_st.width(target_w)
+            }
+        }
+        if m.stroke > 0.0f32 { item_st = item_st.border(m.stroke, pal.border) }
+        if !props.items[i].disabled { item_st = item_st.cursor(.Pointer) }
+
+        let (r_tl, r_tr, r_br, r_bl) = if props.vertical {
+            (start_r, start_r, end_r, end_r)
+        } else if th.rtl {
+            (end_r, start_r, start_r, end_r)
+        } else {
+            (start_r, end_r, end_r, start_r)
+        }
+        let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.use_ripple {
+            inner_kids.push(ripple_overlay_corners<Msg>(group_name, pal.ink, r_tl, r_tr, r_br, r_bl, props.items[i].disabled, true, th.reduced_motion, .None, default_sparkle_color(th.dark)))
+        }
+        if props.items[i].icon is .Some(ic) {
+            inner_kids.push(material_icon<Msg>(ic, m.icon_size, pal.ink))
+        }
+        if !props.items[i].icon_only {
+            inner_kids.push(zrowui_ui.text<Msg>(
+                props.items[i].label.clone(),
+                resolve_material_text_style(th, MaterialTextProps.new(props.items[i].label.clone(), m.label_role).with_color(pal.ink).with_no_wrap(true).with_ellipsis(true)).flex_shrink(1.0f32),
+            ).with_key("${group_name}-label"))
+        }
+        if !props.items[i].icon_only {
+            if props.items[i].trailing_icon is .Some(tc) {
+                inner_kids.push(material_icon<Msg>(tc, m.icon_size, pal.ink))
+            }
+        }
+
+        let role = if props.items[i].checkable { "toggleButton" } else { "button" }
+        let v = zrowui_ui.box_view<Msg>(item_st, move inner_kids)
+            .group(group_name)
+            .with_test_id("${props.test_id}-${props.items[i].id}")
+            .with_key("${props.test_id}-${props.items[i].id}")
+            .with_role(role)
+            .with_ax_label(props.items[i].label)
+            .with_disabled(props.items[i].disabled)
+            .with_focusable(!props.items[i].disabled)
+            .with_cue(if props.items[i].disabled { "dead" } else if props.items[i].checkable { "" } else { "release" })
+        if props.items[i].checkable {
+            v = v.with_state(.Checked, is_checked)
+        }
+        if !props.items[i].disabled {
+            v = v.on_click(on_press_at(i))
+                .when(.FocusVisible, m3_focus_ring(th))
+            if on_press_down_opt is .Some(down_fn) {
+                v = v.on_pointer_down(down_fn(i))
+            }
+            if on_press_up_opt is .Some(up_fn) {
+                v = v.on_pointer_up(up_fn(i))
+            }
+            if props.connected && props.expressive && props.items[i].checkable && props.inner_corner_size.is_none() {
+                let p_inner = D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL
+                let p_start = if is_first { outer_r } else { p_inner }
+                let p_end = if is_last { outer_r } else { p_inner }
+                let p_st = if props.vertical {
+                    logical_radii_style(zrowui_ui.Style.new(), th.rtl, p_start, p_start, p_end, p_end)
+                } else {
+                    logical_radii_style(zrowui_ui.Style.new(), th.rtl, p_start, p_end, p_end, p_start)
+                }
+                v = v.when(.Pressed, p_st)
+            } else if !props.connected && props.expressive && props.corner_radius.is_none() {
+                v = v.when(.Pressed, zrowui_ui.Style.new().border_radius(m.radius_pressed))
+            }
+            if !th.reduced_motion {
+                let k = if props.expressive { D_M3_SYS_MOTION_EXPRESSIVE_SPRING_FAST_SPATIAL_STIFFNESS } else { D_M3_SYS_MOTION_STANDARD_SPRING_FAST_SPATIAL_STIFFNESS }
+                let ratio = if props.expressive { D_M3_SYS_MOTION_EXPRESSIVE_SPRING_FAST_SPATIAL_DAMPING } else { D_M3_SYS_MOTION_STANDARD_SPRING_FAST_SPATIAL_DAMPING }
+                let tr = if has_delta {
+                    zrowui_engine.Transition.spring_physical(k, 2.0f32 * std.f32.sqrt(k) * ratio, 1.0f32).only(zrowui_engine.MOTION_ALL)
+                } else {
+                    button_corner_spring(props.expressive)
+                }
+                v = v.with_transition(tr)
+            }
+            if !props.items[i].tooltip.is_empty() {
+                v = v.tooltip(props.items[i].tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center))
+            }
+        }
+        kids.push(move v)
+    }
+
+    let root_st = zrowui_ui.Style.new().gap(gap).align_items(.Center)
+    if props.vertical {
+        root_st = root_st.flex_col()
+    } else {
+        root_st = th.row_style(move root_st)
+        if props.wrap && !props.connected {
+            root_st = root_st.flex_wrap(.Wrap)
+        }
+    }
+    let axis = if props.vertical { zrowui_ui.RovingAxis.Vertical } else { zrowui_ui.RovingAxis.Horizontal }
+    zrowui_ui.box_view<Msg>(root_st, move kids)
+        .with_test_id(props.test_id)
+        .with_key(props.test_id)
+        .with_role("group")
+        .roving(axis)
+}
+
+/// Renders a Material 3 standard or connected `ButtonGroup` with explicit pointer-down/up
+/// callbacks for interactive width transfer and pressed-corner feedback.
+pub fn button_group_with_press<Msg>(
+    th: MaterialTheme,
+    props: ButtonGroupProps,
+    st: ButtonGroupState,
+    on_press_at: fn(u64) -> Msg,
+    on_press_down_at: fn(u64) -> Msg,
+    on_press_up_at: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    button_group_render<Msg>(th, props, st, on_press_at, .Some(on_press_down_at), .Some(on_press_up_at))
+}
+
+/// Renders a Material 3 standard or connected `ButtonGroup` with corner morphing,
+/// optical centering, spring transitions, and neighbor width transfer.
+pub fn button_group<Msg>(
+    th: MaterialTheme,
+    props: ButtonGroupProps,
+    st: ButtonGroupState,
+    on_press_at: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    button_group_render<Msg>(th, props, st, on_press_at, .None, .None)
+}
+
+// --- FABMenu ---
+
+/// Action pill inside a Material 3 `fab_menu`.
+@derive(Eq, Show)
+pub struct FabMenuItem {
+    pub test_id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub disabled: bool
+}
+
+pub fn FabMenuItem.new(test_id: str, label: str) -> FabMenuItem {
+    FabMenuItem { test_id: test_id.clone(), label: label.clone(), icon: .None, disabled: false }
+}
+
+pub fn FabMenuItem.with_icon(move it: FabMenuItem, ic: IconId) -> FabMenuItem { it.icon = .Some(ic); it }
+pub fn FabMenuItem.with_disabled(move it: FabMenuItem, on: bool) -> FabMenuItem { it.disabled = on; it }
+
+/// Configuration properties for `fab_menu`.
+@derive(Eq, Show)
+pub struct FabMenuProps {
+    pub test_id: str
+    pub label: str
+    pub close_label: str
+    pub icon: IconId
+    pub variant: FabVariant
+    pub size: FabSize
+    pub expanded: bool
+    pub items: Vec<FabMenuItem>
+    pub use_ripple: bool
+}
+
+pub fn FabMenuProps.new(test_id: str, label: str, close_label: str, move items: Vec<FabMenuItem>) -> FabMenuProps {
+    FabMenuProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        close_label: close_label.clone(),
+        icon: .Plus,
+        variant: .Primary,
+        size: .Default,
+        expanded: false,
+        items: move items,
+        use_ripple: true,
+    }
+}
+
+pub fn FabMenuProps.with_icon(move p: FabMenuProps, ic: IconId) -> FabMenuProps { p.icon = ic; p }
+pub fn FabMenuProps.with_variant(move p: FabMenuProps, v: FabVariant) -> FabMenuProps { p.variant = v; p }
+pub fn FabMenuProps.with_size(move p: FabMenuProps, s: FabSize) -> FabMenuProps { p.size = s; p }
+pub fn FabMenuProps.with_expanded(move p: FabMenuProps, on: bool) -> FabMenuProps { p.expanded = on; p }
+
+/// State holder for `fab_menu`.
+@derive(Copy, Eq, Show)
+pub struct FabMenuState {
+    pub expanded: bool
+    pub dirty: bool
+    pub focused_index: Option<u64>
+    pub toggle_ripple: RippleState
+}
+
+pub fn FabMenuState.new() -> FabMenuState {
+    FabMenuState { expanded: false, dirty: false, focused_index: .None, toggle_ripple: RippleState.new() }
+}
+
+pub fn FabMenuState.open(mut st: FabMenuState) { st.expanded = true; st.dirty = true }
+pub fn FabMenuState.close(mut st: FabMenuState) { st.expanded = false; st.dirty = true; st.focused_index = .None }
+pub fn FabMenuState.toggle(mut st: FabMenuState) {
+    st.expanded = !st.expanded
+    st.dirty = true
+    if !st.expanded { st.focused_index = .None }
+}
+pub fn FabMenuState.set_expanded(mut st: FabMenuState, expanded: bool) {
+    st.expanded = expanded
+    st.dirty = true
+    if !expanded { st.focused_index = .None }
+}
+pub fn FabMenuState.is_expanded(st: FabMenuState) -> bool { st.expanded }
+
+fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+fn first_non_space_lower(s: str) -> Option<u8> {
+    let len = s.len()
+    for i in 0u64..len {
+        let b = s.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { continue }
+        return .Some(ascii_lower_byte(b))
+    }
+    .None
+}
+
+/// Type-ahead focus helper matching TS `FABMenu` initial-letter matching:
+/// skips disabled items, wraps after `current_index`, and compares trimmed first character case-insensitively.
+pub fn fab_menu_focus_initial(
+    items: Vec<FabMenuItem>,
+    current_index: Option<u64>,
+    initial: str,
+) -> Option<u64> {
+    let .Some(target) = first_non_space_lower(initial) else { return .None }
+    let n = items.len()
+    if n == 0u64 { return .None }
+    let start_after = if current_index is .Some(ci) { ci + 1u64 } else { 0u64 }
+    let i = start_after
+    while i < n {
+        if !items[i].disabled {
+            if first_non_space_lower(items[i].label) == .Some(target) {
+                return .Some(i)
+            }
+        }
+        i = i + 1u64
+    }
+    let j = 0u64
+    while j < n && j < start_after {
+        if !items[j].disabled {
+            if first_non_space_lower(items[j].label) == .Some(target) {
+                return .Some(j)
+            }
+        }
+        j = j + 1u64
+    }
+    .None
+}
+
+fn fab_menu_palette(th: MaterialTheme, variant: FabVariant) -> (FabVariant, FabVariant) {
+    match variant {
+        .Secondary => (.SecondaryContainer, .Secondary),
+        .Tertiary => (.TertiaryContainer, .Tertiary),
+        _ => (.PrimaryContainer, .Primary),
+    }
+}
+
+/// Renders a Material 3 `FABMenu` with an anchored `on_top` overlay, `EnterMotion` stagger,
+/// `on_dismiss` outside-press/Escape dismissal, primary/secondary/tertiary colors, and rotated close button.
+pub fn fab_menu<Msg>(
+    th: MaterialTheme,
+    props: FabMenuProps,
+    st: FabMenuState,
+    move on_toggle: Msg,
+    on_select_item: fn(u64) -> Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let has_items = !props.items.is_empty()
+    let open = has_items && (if st.dirty { st.expanded } else { props.expanded || st.expanded })
+    let (item_var, close_var) = fab_menu_palette(th, props.variant)
+    let item_pal = fab_variant_colors(th, item_var, false)
+    let close_pal = fab_variant_colors(th, close_var, false)
+    let fm = fab_face_metrics(props.size, false)
+    let gap = D_M3_BTN_INSET
+    let item_h = D_M3_COMP_EXTENDED_FAB_SMALL_CONTAINER_HEIGHT
+    let stagger_step = D_M3_SYS_MOTION_DURATION_SHORT1.to_u16()
+    let anchor_id = "${props.test_id}-anchor"
+
+    // Trigger / rotated close button sharing the exact anchored footprint.
+    let trigger_v = if open {
+        let close_group = "m3-fabmenu-close-${props.test_id}"
+        let close_r = fm.width * 0.5f32
+        let close_st = zrowui_ui.Style.new()
+            .size(fm.width, fm.width)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .background_color(close_pal.fill)
+            .border_radius(close_r)
+            .cursor(.Pointer)
+        let plus_st = zrowui_ui.Style.new()
+            .size(fm.icon_size, fm.icon_size)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .rotate(45.0f32)
+        let plus_v = zrowui_ui.box_view<Msg>(plus_st, [material_icon<Msg>(.Plus, fm.icon_size, close_pal.ink)])
+            .with_key("${close_group}-glyph")
+        let close_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.use_ripple {
+            close_kids.push(ripple_overlay_corners<Msg>(close_group, close_pal.ink, close_r, close_r, close_r, close_r, false, true, th.reduced_motion, .Some(st.toggle_ripple), default_sparkle_color(th.dark)))
+        }
+        close_kids.push(move plus_v)
+        let cv = zrowui_ui.box_view<Msg>(close_st, move close_kids)
+            .group(close_group)
+            .with_test_id("${props.test_id}-close")
+            .with_key("${props.test_id}-close")
+            .with_role("button")
+            .with_ax_label(props.close_label)
+            .with_state(.Expanded, true)
+            .with_focusable(true)
+            .with_cue("fold")
+            .on_click(move on_toggle)
+            .when(.FocusVisible, m3_focus_ring(th))
+        if !th.reduced_motion {
+            cv = cv.with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()).only(zrowui_engine.MOTION_LOOK))
+                .with_enter(zrowui_engine.EnterMotion.still().from_rotation(-45.0f32))
+        }
+        with_elevation(move cv, 3u32, th.dark)
+    } else {
+        let fp = FabProps.new(props.icon, props.label)
+            .with_test_id(props.test_id)
+            .with_variant(item_var)
+            .with_size(props.size)
+            .with_disabled(!has_items)
+            .with_ripple(props.use_ripple)
+        fab<Msg>(th, fp, .None, move on_toggle)
+    }
+
+    let wrap_kids: Vec<zrowui_ui.View<Msg>> = [move trigger_v]
+    if open {
+        let n = props.items.len()
+        let pill_kids: Vec<zrowui_ui.View<Msg>> = Vec.with_capacity(n)
+        for i in 0u64..n {
+            let pal = if props.items[i].disabled { fab_variant_colors(th, item_var, true) } else { item_pal }
+            let pill_group = "m3-fabmenu-item-${props.items[i].test_id}"
+            let pill_r = item_h * 0.5f32
+            let pill_st = zrowui_ui.Style.new()
+                .height(item_h)
+                .border_radius(pill_r)
+                .background_color(pal.fill)
+                .align_items(.Center)
+                .padding_xy(D_M3_BTN_PADDING_LEFT, 0.0f32)
+                .gap(D_M3_COMP_EXTENDED_FAB_SMALL_ICON_LABEL_SPACE)
+                .clip(true)
+            pill_st = th.row_style(move pill_st)
+            if !props.items[i].disabled { pill_st = pill_st.cursor(.Pointer) }
+            if st.focused_index == .Some(i) && !props.items[i].disabled {
+                pill_st = pill_st.outline(D_MTRL_FOCUS_RING_INNER_STROKE_WIDTH, D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, th.colors.secondary)
+            }
+
+            let inner: Vec<zrowui_ui.View<Msg>> = []
+            if props.use_ripple {
+                inner.push(ripple_overlay_corners<Msg>(pill_group, pal.ink, pill_r, pill_r, pill_r, pill_r, props.items[i].disabled, true, th.reduced_motion, .None, default_sparkle_color(th.dark)))
+            }
+            if props.items[i].icon is .Some(ic) {
+                inner.push(material_icon<Msg>(ic, D_M3_COMP_EXTENDED_FAB_SMALL_ICON_SIZE, pal.ink))
+            }
+            inner.push(zrowui_ui.text<Msg>(
+                props.items[i].label.clone(),
+                resolve_material_text_style(th, MaterialTextProps.new(props.items[i].label.clone(), .TitleMedium).with_color(pal.ink).with_no_wrap(true).with_ellipsis(true)).flex_shrink(1.0f32),
+            ).with_key("${pill_group}-label"))
+
+            let pv = zrowui_ui.box_view<Msg>(pill_st, move inner)
+                .group(pill_group)
+                .with_test_id(props.items[i].test_id)
+                .with_key(props.items[i].test_id)
+                .with_role("menuItem")
+                .with_ax_label(props.items[i].label)
+                .with_disabled(props.items[i].disabled)
+                .with_focusable(!props.items[i].disabled)
+                .with_cue(if props.items[i].disabled { "dead" } else { "pick" })
+            if !props.items[i].disabled {
+                pv = pv.on_click(on_select_item(i))
+                    .when(.FocusVisible, m3_focus_ring(th))
+            }
+            if !th.reduced_motion {
+                let rev = n - 1u64 - i
+                let enter_step = if rev > 5u64 { 5u64 } else { rev }
+                let exit_step = if i > 5u64 { 5u64 } else { i }
+                pv = pv.with_transition(
+                        m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16())
+                            .only(zrowui_engine.MOTION_OPACITY | zrowui_engine.MOTION_TRANSFORM),
+                    )
+                    .with_enter(
+                        zrowui_engine.EnterMotion.fade()
+                            .from_offset(0.0f32, gap)
+                            .from_scale_xy(0.5f32, 1.0f32)
+                            .nested()
+                            .after((enter_step.to_u16()) * stagger_step),
+                    )
+                    .with_exit(
+                        zrowui_engine.ExitMotion.fade(
+                            m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16())
+                                .after((exit_step.to_u16()) * stagger_step),
+                        ).to_scale_xy(0.5f32, 1.0f32),
+                    )
+            }
+            pill_kids.push(with_elevation(move pv, 2u32, th.dark))
+        }
+
+        let menu_align = if th.rtl { zrowui_ui.Align.Start } else { zrowui_ui.Align.End }
+        let menu_st = zrowui_ui.Style.new()
+            .flex_col()
+            .align_items(menu_align)
+            .gap(gap)
+            .padding(D_MTRL_FOCUS_RING_INNER_STROKE_WIDTH + D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH)
+            .max_height(480.0f32)
+        let menu_overlay = zrowui_ui.scroll_area<Msg>(menu_st, move pill_kids)
+            .with_test_id("${props.test_id}-items")
+            .with_key("${props.test_id}-menu")
+            .with_role("menu")
+            .with_ax_label(props.label)
+            .roving(.Vertical)
+            .anchored_to(anchor_id, zrowui_ui.AnchoredPlacement.above().align(if th.rtl { .Start } else { .End }).offset(gap))
+            .on_top()
+            .on_dismiss(move on_dismiss)
+        wrap_kids.push(move menu_overlay)
+    }
+
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(fm.width, fm.width).align_items(if th.rtl { .Start } else { .End }).justify_content(.End),
+        move wrap_kids,
+    ).with_id(anchor_id)
+        .with_key("${props.test_id}-host")
+}

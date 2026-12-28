@@ -1,0 +1,17 @@
+zrowui-material
+Copyright 2026 Nikita Orlov
+
+Licensed under the Apache License, Version 2.0, see LICENSE.
+
+This product has data and behaviour taken from these projects, rewritten in Blood and changed on the way:
+
+- Material Components for Android, Copyright The Android Open Source Project, Apache License 2.0
+  https://github.com/material-components/material-components-android
+  Colours, sizes, shapes and motion: pkg/material/tokens.blood
+- AndroidX graphics-shapes 1.0.1 and dynamicanimation 1.1.0, Copyright The Android Open Source Project, Apache License 2.0
+  https://github.com/androidx/androidx
+  The shapes and the spring of the loading indicator: pkg/material/loading_shapes.blood
+
+The Roboto font in fonts/ is under the SIL Open Font License 1.1, see fonts/OFL.txt.
+
+This is not a product of Google.

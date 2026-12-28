@@ -1,0 +1,1356 @@
+namespace zrowui_material
+
+// Material 3 Content components: Card (Filled/Elevated/Outlined, checkable, dragged, ripple, scoped surface),
+// Divider (horizontal/vertical with RTL insets), Badge & BadgedBox (dot/count/label, max overflow, cut/round,
+// font-scale + largeFontVerticalOffsetAdjustment), and List / ListItem (1/2/3-line, segmented, dividers, swipe reveal).
+
+// ---------------------------------------------------------------------------
+// Card
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CardVariant {
+    Filled,
+    Elevated,
+    Outlined,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CardIconGravity {
+    TopStart,
+    TopEnd,
+    BottomStart,
+    BottomEnd,
+}
+
+@derive(Eq, Show)
+pub struct CardProps {
+    pub test_id: str
+    pub variant: CardVariant
+    pub label: str
+    pub checkable: bool
+    pub checked: bool
+    pub dragged: bool
+    pub disabled: bool
+    pub corner_radius: Option<f32>
+    pub padding: f32
+    pub padding_top: Option<f32>
+    pub padding_right: Option<f32>
+    pub padding_bottom: Option<f32>
+    pub padding_left: Option<f32>
+    pub stroke_width: Option<f32>
+    pub stroke_color: Option<zrowui_core_tree.Color>
+    pub bg_color: Option<zrowui_core_tree.Color>
+    pub fg_color: Option<zrowui_core_tree.Color>
+    pub ripple_color: Option<zrowui_core_tree.Color>
+    pub card_elevation: Option<f32>
+    pub progress: f32
+    pub show_checked_icon: bool
+    pub checked_icon_size: Option<f32>
+    pub checked_icon_margin: f32
+    pub checked_icon_tint: Option<zrowui_core_tree.Color>
+    pub checked_icon_gravity: CardIconGravity
+}
+
+pub fn CardProps.new(test_id: str, variant: CardVariant) -> CardProps {
+    CardProps {
+        test_id: test_id.clone(),
+        variant: variant,
+        label: "",
+        checkable: false,
+        checked: false,
+        dragged: false,
+        disabled: false,
+        corner_radius: .None,
+        padding: D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE,
+        padding_top: .None,
+        padding_right: .None,
+        padding_bottom: .None,
+        padding_left: .None,
+        stroke_width: .None,
+        stroke_color: .None,
+        bg_color: .None,
+        fg_color: .None,
+        ripple_color: .None,
+        card_elevation: .None,
+        progress: 1.0f32,
+        show_checked_icon: true,
+        checked_icon_size: .None,
+        checked_icon_margin: D_MTRL_CARD_CHECKED_ICON_MARGIN,
+        checked_icon_tint: .None,
+        checked_icon_gravity: .TopEnd,
+    }
+}
+
+pub fn CardProps.with_label(move p: CardProps, label: str) -> CardProps {
+    p.label = label.clone()
+    p
+}
+
+pub fn CardProps.with_checkable(move p: CardProps, on: bool) -> CardProps {
+    p.checkable = on
+    p
+}
+
+pub fn CardProps.with_checked(move p: CardProps, on: bool) -> CardProps {
+    p.checked = on
+    p
+}
+
+pub fn CardProps.with_dragged(move p: CardProps, on: bool) -> CardProps {
+    p.dragged = on
+    p
+}
+
+pub fn CardProps.with_disabled(move p: CardProps, on: bool) -> CardProps {
+    p.disabled = on
+    p
+}
+
+pub fn CardProps.with_corner_radius(move p: CardProps, r: f32) -> CardProps {
+    p.corner_radius = .Some(std.f32.max(0.0f32, r))
+    p
+}
+
+pub fn CardProps.with_padding(move p: CardProps, pad: f32) -> CardProps {
+    p.padding = std.f32.max(0.0f32, pad)
+    p
+}
+
+pub fn CardProps.with_padding_tblr(move p: CardProps, t: f32, r: f32, b: f32, l: f32) -> CardProps {
+    p.padding_top = .Some(std.f32.max(0.0f32, t))
+    p.padding_right = .Some(std.f32.max(0.0f32, r))
+    p.padding_bottom = .Some(std.f32.max(0.0f32, b))
+    p.padding_left = .Some(std.f32.max(0.0f32, l))
+    p
+}
+
+pub fn CardProps.with_stroke(move p: CardProps, width: f32, color: zrowui_core_tree.Color) -> CardProps {
+    p.stroke_width = .Some(std.f32.max(0.0f32, width))
+    p.stroke_color = .Some(color)
+    p
+}
+
+pub fn CardProps.with_background(move p: CardProps, color: zrowui_core_tree.Color) -> CardProps {
+    p.bg_color = .Some(color)
+    p
+}
+
+pub fn CardProps.with_show_checked_icon(move p: CardProps, show: bool) -> CardProps {
+    p.show_checked_icon = show
+    p
+}
+
+pub fn CardProps.with_checked_icon_gravity(move p: CardProps, g: CardIconGravity) -> CardProps {
+    p.checked_icon_gravity = g
+    p
+}
+
+pub fn CardProps.with_progress(move p: CardProps, prog: f32) -> CardProps {
+    p.progress = std.f32.clamp(prog, 0.0f32, 1.0f32)
+    p
+}
+
+/// Interactive state for a Material 3 `Card`.
+@derive(Copy, Eq, Show)
+pub struct CardState {
+    pub checkable: bool
+    pub checked: bool
+    pub dragged: bool
+}
+
+pub fn CardState.new(checkable: bool) -> CardState {
+    CardState { checkable: checkable, checked: false, dragged: false }
+}
+
+pub fn CardState.is_checked(s: CardState) -> bool {
+    s.checkable && s.checked
+}
+
+pub fn CardState.set_checked(mut s: CardState, on: bool) {
+    if s.checkable { s.checked = on }
+}
+
+pub fn CardState.toggle(mut s: CardState) -> bool {
+    if !s.checkable { return false }
+    s.checked = !s.checked
+    s.checked
+}
+
+pub fn CardState.set_dragged(mut s: CardState, on: bool) {
+    s.dragged = on
+}
+
+/// Resolves the default surface fill color for a `CardVariant`.
+pub fn card_surface_color(th: MaterialTheme, variant: CardVariant) -> zrowui_core_tree.Color {
+    match variant {
+        .Outlined => th.colors.surface,
+        .Elevated => th.colors.surface_container_low,
+        .Filled => th.colors.surface_container_highest,
+    }
+}
+
+/// Returns a `MaterialTheme` scoped to the card's surface color (Blood equivalent of `SurfaceColorProvider`).
+pub fn card_surface_theme(th: MaterialTheme, variant: CardVariant) -> MaterialTheme {
+    th.with_surface(card_surface_color(th, variant))
+}
+
+fn card_base_elevation(variant: CardVariant) -> f32 {
+    match variant {
+        .Elevated => D_M3_COMP_ELEVATED_CARD_CONTAINER_ELEVATION,
+        .Outlined => D_M3_COMP_OUTLINED_CARD_CONTAINER_ELEVATION,
+        .Filled => D_M3_COMP_FILLED_CARD_CONTAINER_ELEVATION,
+    }
+}
+
+fn card_icon_size_token(variant: CardVariant) -> f32 {
+    match variant {
+        .Elevated => D_M3_COMP_ELEVATED_CARD_ICON_SIZE,
+        .Outlined => D_M3_COMP_OUTLINED_CARD_ICON_SIZE,
+        .Filled => D_M3_COMP_FILLED_CARD_ICON_SIZE,
+    }
+}
+
+fn card_checked_circle_vector() -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, 24.0f32, 24.0f32])
+    let white = 0xFFFFFFFFu32
+    // Circle outer contour (ic_mtrl_checked_circle.xml)
+    zrowui_core_anim.vector_builder_layer(mut vb, .Fill, white, 0.0f32, .Butt, .Miter, 4.0f32, .EvenOdd)
+    zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 2.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 6.48f32, 2.0f32, 2.0f32, 6.48f32, 2.0f32, 12.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 2.0f32, 17.52f32, 6.48f32, 22.0f32, 12.0f32, 22.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 17.52f32, 22.0f32, 22.0f32, 17.52f32, 22.0f32, 12.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 22.0f32, 6.48f32, 17.52f32, 2.0f32, 12.0f32, 2.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Checkmark cutout
+    zrowui_core_anim.vector_builder_move_to(mut vb, 10.0f32, 17.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 5.0f32, 12.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 6.41f32, 10.59f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 10.0f32, 14.17f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 17.59f32, 6.58f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 19.0f32, 8.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn card_elevation_level(raw_dp: f32) -> u32 {
+    if raw_dp <= 0.1f32 {
+        0u32
+    } else if raw_dp <= 1.5f32 {
+        1u32
+    } else if raw_dp <= 3.0f32 {
+        2u32
+    } else if raw_dp <= 5.5f32 {
+        3u32
+    } else if raw_dp <= 7.0f32 {
+        4u32
+    } else {
+        5u32
+    }
+}
+
+/// Renders a Material 3 Card (`Filled`, `Elevated`, or `Outlined`) with optional checkable state,
+/// dragged tint, corner checked badge, ripple state layer, elevation shadows, and focus ring.
+pub fn material_card<Msg>(
+    th: MaterialTheme,
+    props: CardProps,
+    st_opt: Option<CardState>,
+    move children: Vec<zrowui_ui.View<Msg>>,
+    move on_click: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let checkable = if st_opt is .Some(st) { st.checkable || props.checkable } else { props.checkable }
+    let checked = checkable && (if st_opt is .Some(st) { st.checked } else { props.checked })
+    let dragged = if st_opt is .Some(st) { st.dragged || props.dragged } else { props.dragged }
+    let interactive = !props.disabled && (checkable || on_click.is_some())
+    let base_corner = props.corner_radius ?? D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM
+    let radius = base_corner * std.f32.clamp(props.progress, 0.0f32, 1.0f32)
+    let stroke_w = props.stroke_width ?? (if props.variant == .Outlined { D_M3_COMP_OUTLINED_CARD_OUTLINE_WIDTH } else { 0.0f32 })
+    let default_tint = if props.disabled {
+        alpha(th.colors.outline, D_M3_COMP_OUTLINED_CARD_DISABLED_OUTLINE_OPACITY)
+    } else {
+        th.colors.secondary
+    }
+    let stroke_c = props.stroke_color ?? (if props.disabled || checked { default_tint } else { th.colors.outline_variant })
+    let bg = props.bg_color ?? card_surface_color(th, props.variant)
+    let base_elev = props.card_elevation ?? card_base_elevation(props.variant)
+    let drag_lift = if props.disabled || !dragged {
+        0.0f32
+    } else if props.variant == .Elevated {
+        D_M3_CARD_ELEVATED_DRAGGED_Z
+    } else {
+        D_M3_CARD_DRAGGED_Z
+    }
+    let hover_lift = if props.disabled {
+        0.0f32
+    } else if props.variant == .Elevated {
+        D_M3_CARD_ELEVATED_HOVERED_Z
+    } else {
+        D_M3_CARD_HOVERED_Z
+    }
+    let elev_dp = base_elev + drag_lift
+    let elev_lvl = card_elevation_level(elev_dp)
+    let ripple_ink = props.ripple_color ?? (if checked { th.colors.secondary } else { th.colors.on_surface_variant })
+    let pad_t = props.padding_top ?? props.padding
+    let pad_r = props.padding_right ?? props.padding
+    let pad_b = props.padding_bottom ?? props.padding
+    let pad_l = props.padding_left ?? props.padding
+    let body_st = zrowui_ui.Style.new()
+        .flex_col()
+        .min_width(0.0f32)
+        .gap(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+        .padding_tblr(pad_t, pad_r, pad_b, pad_l)
+    let body = zrowui_ui.col<Msg>(body_st, move children)
+    let inner: Vec<zrowui_ui.View<Msg>> = [move body]
+
+    // Foreground checked / dragged / custom overlay
+    if props.fg_color.is_some() || checked || dragged {
+        let fg_col = if props.fg_color is .Some(fc) {
+            fc
+        } else if checked {
+            alpha(th.colors.secondary, D_M3_COMP_FILLED_CARD_DRAGGED_STATE_LAYER_OPACITY)
+        } else {
+            alpha(th.colors.on_surface, D_M3_COMP_FILLED_CARD_HOVER_STATE_LAYER_OPACITY)
+        }
+        let fg_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .border_radius(radius)
+            .background_color(fg_col)
+            .pointer_events(.None)
+        inner.push(zrowui_ui.box_view<Msg>(fg_st, []))
+    }
+
+    // Ripple & state layer overlay when interactive
+    let group_id = if !props.test_id.is_empty() { "m3-card-${props.test_id}" } else { "m3-card" }
+    let inner_radius = std.f32.max(0.0f32, radius - stroke_w)
+    if interactive || on_click.is_some() || checkable {
+        inner.push(ripple_overlay<Msg>(group_id, ripple_ink, inner_radius, props.disabled, true, .None, default_sparkle_color(th.dark)))
+    }
+
+    // Checked corner icon badge
+    if checkable && props.show_checked_icon && checked {
+        let ic_sz = props.checked_icon_size ?? card_icon_size_token(props.variant)
+        let ic_tint = props.checked_icon_tint ?? default_tint
+        // Android measures inset from the outer edge; absolute children sit inside border width.
+        let m = std.f32.max(0.0f32, props.checked_icon_margin - stroke_w)
+        let ic_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .size(ic_sz, ic_sz)
+            .pointer_events(.None)
+        let is_top = props.checked_icon_gravity == .TopStart || props.checked_icon_gravity == .TopEnd
+        let is_end = props.checked_icon_gravity == .TopEnd || props.checked_icon_gravity == .BottomEnd
+        ic_st = if is_top { ic_st.top(m) } else { ic_st.bottom(m) }
+        if is_end {
+            ic_st = if th.rtl { ic_st.left(m) } else { ic_st.right(m) }
+        } else {
+            ic_st = if th.rtl { ic_st.right(m) } else { ic_st.left(m) }
+        }
+        let vec = card_checked_circle_vector()
+        let badge = zrowui_ui.box_view<Msg>(ic_st, [])
+            .with_vector("m3-card-checked-circle", move vec, .Some(ic_tint))
+        if !th.reduced_motion {
+            badge = badge.with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.8f32).lasting(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16()))
+        }
+        inner.push(move badge)
+    }
+
+    let root_st = zrowui_ui.Style.new()
+        .flex_col()
+        .align_self(.Stretch)
+        .min_width(0.0f32)
+        .background_color(bg)
+        .color(th.colors.on_surface)
+        .border_radius(radius)
+        .clip(elev_lvl == 0u32)
+    if stroke_w > 0.0f32 {
+        root_st = root_st.border(stroke_w, stroke_c)
+    }
+    if interactive {
+        root_st = root_st.cursor(.Pointer)
+    }
+    let view = zrowui_ui.box_view<Msg>(root_st, move inner)
+    view = with_elevation<Msg>(move view, elev_lvl, th.dark)
+    if !props.test_id.is_empty() {
+        view = view.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if !props.label.is_empty() {
+        view = view.with_ax_label(props.label)
+    }
+    if !th.reduced_motion {
+        view = view.with_transition(m3_look_transition(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+    }
+    if checkable || on_click.is_some() {
+        let role_name = if checkable { "checkbox" } else { "button" }
+        view = view
+            .group(group_id)
+            .with_role(role_name)
+            .with_focusable(!props.disabled)
+            .with_disabled(props.disabled)
+            .with_state(.Checked, checked)
+            .with_state(.Dragging, dragged)
+            .with_cue("click")
+            .when(.FocusVisible, m3_focus_ring(th))
+        if !props.disabled && hover_lift > 0.0f32 && props.variant == .Outlined {
+            view = view.when(.Hovered, zrowui_ui.Style.new().border_color(th.colors.on_surface))
+        }
+        match on_click {
+            .Some(msg) => {
+                if !props.disabled {
+                    view = view.on_click(move msg)
+                }
+            },
+            .None => {},
+        }
+    } else {
+        view = view.with_role("region")
+    }
+    view
+}
+
+// ---------------------------------------------------------------------------
+// Divider
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DividerOrientation {
+    Horizontal,
+    Vertical,
+}
+
+@derive(Eq, Show)
+pub struct DividerProps {
+    pub thickness: f32
+    pub color: Option<zrowui_core_tree.Color>
+    pub inset_start: f32
+    pub inset_end: f32
+    pub orientation: DividerOrientation
+    pub heavy: bool
+    pub test_id: str
+}
+
+pub fn DividerProps.horizontal() -> DividerProps {
+    DividerProps {
+        thickness: D_M3_COMP_DIVIDER_THICKNESS,
+        color: .None,
+        inset_start: 0.0f32,
+        inset_end: 0.0f32,
+        orientation: .Horizontal,
+        heavy: false,
+        test_id: "",
+    }
+}
+
+pub fn DividerProps.vertical() -> DividerProps {
+    DividerProps {
+        thickness: D_M3_COMP_DIVIDER_THICKNESS,
+        color: .None,
+        inset_start: 0.0f32,
+        inset_end: 0.0f32,
+        orientation: .Vertical,
+        heavy: false,
+        test_id: "",
+    }
+}
+
+pub fn DividerProps.inset(orientation: DividerOrientation) -> DividerProps {
+    DividerProps {
+        thickness: D_M3_COMP_DIVIDER_THICKNESS,
+        color: .None,
+        inset_start: D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE,
+        inset_end: D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE,
+        orientation: orientation,
+        heavy: false,
+        test_id: "",
+    }
+}
+
+pub fn DividerProps.with_test_id(move p: DividerProps, id: str) -> DividerProps {
+    p.test_id = id.clone()
+    p
+}
+
+pub fn DividerProps.with_thickness(move p: DividerProps, t: f32) -> DividerProps {
+    p.thickness = std.f32.max(0.5f32, t)
+    p
+}
+
+pub fn DividerProps.with_color(move p: DividerProps, c: zrowui_core_tree.Color) -> DividerProps {
+    p.color = .Some(c)
+    p
+}
+
+pub fn DividerProps.with_insets(move p: DividerProps, start: f32, end: f32) -> DividerProps {
+    p.inset_start = std.f32.max(0.0f32, start)
+    p.inset_end = std.f32.max(0.0f32, end)
+    p
+}
+
+pub fn DividerProps.with_heavy(move p: DividerProps, heavy: bool) -> DividerProps {
+    p.heavy = heavy
+    if heavy && p.thickness == D_M3_COMP_DIVIDER_THICKNESS {
+        p.thickness = D_M3_DIVIDER_HEAVY_THICKNESS
+    }
+    p
+}
+
+/// Renders a Material 3 horizontal or vertical divider honoring RTL logical insets.
+pub fn material_divider<Msg>(th: MaterialTheme, props: DividerProps) -> zrowui_ui.View<Msg> {
+    let col = props.color ?? th.colors.outline_variant
+    let thk = if props.heavy && props.thickness <= D_M3_COMP_DIVIDER_THICKNESS {
+        D_M3_DIVIDER_HEAVY_THICKNESS
+    } else {
+        std.f32.max(0.5f32, props.thickness)
+    }
+    let st = zrowui_ui.Style.new()
+        .background_color(col)
+        .align_self(.Stretch)
+        .flex_shrink(0.0f32)
+    match props.orientation {
+        .Vertical => {
+            st = st.width(thk)
+            if props.inset_start > 0.0f32 { st = st.margin_top(props.inset_start) }
+            if props.inset_end > 0.0f32 { st = st.margin_bottom(props.inset_end) }
+        },
+        .Horizontal => {
+            st = st.height(thk)
+            let left_m = if th.rtl { props.inset_end } else { props.inset_start }
+            let right_m = if th.rtl { props.inset_start } else { props.inset_end }
+            if left_m > 0.0f32 { st = st.margin_left(left_m) }
+            if right_m > 0.0f32 { st = st.margin_right(right_m) }
+        },
+    }
+    let v = zrowui_ui.box_view<Msg>(st, []).with_role("separator")
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    v
+}
+
+// ---------------------------------------------------------------------------
+// Badge & BadgedBox
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum BadgeShape {
+    Round,
+    Cut,
+}
+
+@derive(Eq, Show)
+pub struct BadgeProps {
+    pub test_id: str
+    pub visible: bool
+    pub count: Option<u32>
+    pub max_number: i32
+    pub max_character_count: i32
+    pub label: Option<str>
+    pub bg_color: Option<zrowui_core_tree.Color>
+    pub text_color: Option<zrowui_core_tree.Color>
+    pub offset_x: Option<f32>
+    pub offset_y: Option<f32>
+    pub text_offset_x: f32
+    pub text_offset_y: f32
+    pub font_scale: Option<f32>
+    pub alpha_value: u8
+    pub role: TypeRole
+    pub shape: BadgeShape
+    pub large_font_vertical_offset_adjustment: f32
+    pub horizontal_padding: f32
+    pub vertical_padding: f32
+    pub gravity_start: bool
+    pub gravity_bottom: bool
+    pub fixed_end: bool
+    pub content_description: str
+}
+
+pub fn BadgeProps.dot() -> BadgeProps {
+    BadgeProps {
+        test_id: "",
+        visible: true,
+        count: .None,
+        max_number: D_M3_BADGE_MAX_NUMBER.to_i32(),
+        max_character_count: -2i32,
+        label: .None,
+        bg_color: .None,
+        text_color: .None,
+        offset_x: .None,
+        offset_y: .None,
+        text_offset_x: 0.0f32,
+        text_offset_y: 0.0f32,
+        font_scale: .None,
+        alpha_value: 255u8,
+        role: .LabelSmall,
+        shape: .Round,
+        large_font_vertical_offset_adjustment: 0.0f32,
+        horizontal_padding: D_MTRL_BADGE_LONG_TEXT_HORIZONTAL_PADDING,
+        vertical_padding: D_M3_BADGE_WITH_TEXT_VERTICAL_PADDING,
+        gravity_start: false,
+        gravity_bottom: false,
+        fixed_end: true,
+        content_description: "",
+    }
+}
+
+pub fn BadgeProps.count(n: u32) -> BadgeProps {
+    let p = BadgeProps.dot()
+    p.count = .Some(n)
+    p
+}
+
+pub fn BadgeProps.label(text: str) -> BadgeProps {
+    let p = BadgeProps.dot()
+    p.label = .Some(text.clone())
+    p
+}
+
+pub fn BadgeProps.with_test_id(move p: BadgeProps, id: str) -> BadgeProps {
+    p.test_id = id.clone()
+    p
+}
+
+pub fn BadgeProps.with_visible(move p: BadgeProps, v: bool) -> BadgeProps {
+    p.visible = v
+    p
+}
+
+pub fn BadgeProps.with_max_number(move p: BadgeProps, max_n: i32) -> BadgeProps {
+    p.max_number = max_n
+    p
+}
+
+pub fn BadgeProps.with_shape(move p: BadgeProps, shape: BadgeShape) -> BadgeProps {
+    p.shape = shape
+    p
+}
+
+pub fn BadgeProps.with_colors(move p: BadgeProps, bg: zrowui_core_tree.Color, fg: zrowui_core_tree.Color) -> BadgeProps {
+    p.bg_color = .Some(bg)
+    p.text_color = .Some(fg)
+    p
+}
+
+pub fn BadgeProps.with_offsets(move p: BadgeProps, x: f32, y: f32) -> BadgeProps {
+    p.offset_x = .Some(x)
+    p.offset_y = .Some(y)
+    p
+}
+
+pub fn BadgeProps.with_font_scale(move p: BadgeProps, scale: f32) -> BadgeProps {
+    p.font_scale = .Some(scale)
+    p
+}
+
+pub fn BadgeProps.with_large_font_adjustment(move p: BadgeProps, adj: f32) -> BadgeProps {
+    p.large_font_vertical_offset_adjustment = adj
+    p
+}
+
+/// Imperative badge state mirroring Android `BadgeDrawable` / `BadgeRef`.
+@derive(Eq, Show)
+pub struct BadgeState {
+    pub visible: bool
+    pub count: Option<u32>
+    pub label: Option<str>
+    pub max_number: i32
+    pub alpha_value: u8
+}
+
+pub fn BadgeState.new() -> BadgeState {
+    BadgeState {
+        visible: true,
+        count: .None,
+        label: .None,
+        max_number: D_M3_BADGE_MAX_NUMBER.to_i32(),
+        alpha_value: 255u8,
+    }
+}
+
+pub fn BadgeState.set_count(mut s: BadgeState, n: u32) {
+    s.count = .Some(n)
+    s.label = .None
+}
+
+pub fn BadgeState.clear_count(mut s: BadgeState) {
+    s.count = .None
+}
+
+pub fn BadgeState.get_number(s: BadgeState) -> u32 {
+    s.count ?? 0u32
+}
+
+pub fn BadgeState.has_number(s: BadgeState) -> bool {
+    s.label.is_none() && s.count.is_some()
+}
+
+pub fn BadgeState.set_label(mut s: BadgeState, text: str) {
+    s.label = .Some(text.clone())
+}
+
+pub fn BadgeState.clear_label(mut s: BadgeState) {
+    s.label = .None
+}
+
+pub fn BadgeState.has_text(s: BadgeState) -> bool {
+    s.label.is_some()
+}
+
+pub fn BadgeState.set_visible(mut s: BadgeState, visible: bool) {
+    s.visible = visible
+}
+
+pub fn BadgeState.set_alpha(mut s: BadgeState, a: u8) {
+    s.alpha_value = a
+}
+
+pub fn BadgeState.apply_to(s: BadgeState, move base: BadgeProps) -> BadgeProps {
+    base.visible = s.visible
+    base.count = s.count
+    base.label = s.label.clone()
+    base.max_number = s.max_number
+    base.alpha_value = s.alpha_value
+    base
+}
+
+fn format_grouped_u32(n: u32) -> str {
+    let raw = "${n}"
+    let len = raw.len()
+    if len <= 3u64 { return raw }
+    let out: Vec<u8> = Vec.with_capacity(len + len / 3u64)
+    for i in 0u64..len {
+        let rem = len - i
+        if i > 0u64 && rem % 3u64 == 0u64 {
+            out.push(44u8)
+        }
+        out.push(raw.byte(i))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn badge_max_number_cap(max_number: i32, max_char_count: i32) -> i32 {
+    if max_char_count > 0i32 {
+        let exp = if max_char_count > 1i32 { (max_char_count - 1i32).to_u32() } else { 0u32 }
+        let p = pow10_u32(if exp > 8u32 { 8u32 } else { exp })
+        if p > 0u32 { (p - 1u32).to_i32() } else { 0i32 }
+    } else {
+        max_number
+    }
+}
+
+fn truncate_badge_label(label: str, limit: i32) -> str {
+    if limit <= 0i32 { return label.clone() }
+    let max_chars = limit.to_u64()
+    let len = label.len()
+    let chars = 0u64
+    let cut_idx = 0u64
+    let i = 0u64
+    while i < len {
+        let b = label.byte(i)
+        if (b & 0xC0u8) != 0x80u8 {
+            chars += 1u64
+            if chars == max_chars {
+                cut_idx = i
+            } else if chars > max_chars {
+                let out: Vec<u8> = Vec.with_capacity(cut_idx + 3u64)
+                for j in 0u64..cut_idx { out.push(label.byte(j)) }
+                // UTF-8 ellipsis U+2026 (keeps limit - 1 code points before ellipsis)
+                out.push(0xE2u8)
+                out.push(0x80u8)
+                out.push(0xA6u8)
+                return std.text.from_utf8_lossy(out.view_of())
+            }
+        }
+        i += 1u64
+    }
+    label.clone()
+}
+
+fn pow10_u32(exp: u32) -> u32 {
+    let acc = 1u32
+    for _i in 0u32..exp {
+        acc = acc * 10u32
+    }
+    acc
+}
+
+/// Formats badge text with `999+` max-count overflow and label character truncation.
+/// Returns `.None` for numberless dot badges.
+pub fn format_badge_text(
+    count: Option<u32>,
+    max_number: i32,
+    max_char_count: i32,
+    label: Option<str>,
+) -> Option<str> {
+    if label is .Some(lbl) {
+        return .Some(truncate_badge_label(lbl, max_char_count))
+    }
+    let .Some(n) = count else { return .None }
+    let cap = badge_max_number_cap(max_number, max_char_count)
+    if cap >= 0i32 && n > cap.to_u32() {
+        return .Some("${cap}+")
+    }
+    .Some(format_grouped_u32(n))
+}
+
+fn badge_description(props: BadgeProps, text_opt: Option<str>) -> str {
+    if !props.content_description.is_empty() {
+        return props.content_description.clone()
+    }
+    if props.label is .Some(lbl) {
+        return lbl.clone()
+    }
+    let .Some(n) = props.count else { return "New notification" }
+    let cap = badge_max_number_cap(props.max_number, props.max_character_count)
+    if cap >= 0i32 && n > cap.to_u32() {
+        return "More than ${cap} new notifications"
+    }
+    if n == 1u32 {
+        return "1 new notification"
+    }
+    let shown = text_opt ?? "${n}"
+    "${shown} new notifications"
+}
+
+fn badge_cut_vector(w: f32, h: f32) -> Vec<u8> {
+    let sw = std.f32.max(1.0f32, w)
+    let sh = std.f32.max(1.0f32, h)
+    let cut = std.f32.min(sw, sh) * 0.28f32
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, sw, sh])
+    zrowui_core_anim.vector_builder_fill(mut vb, 0xFFFFFFFFu32)
+    zrowui_core_anim.vector_builder_move_to(mut vb, cut, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, sw - cut, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, sw, cut)
+    zrowui_core_anim.vector_builder_line_to(mut vb, sw, sh - cut)
+    zrowui_core_anim.vector_builder_line_to(mut vb, sw - cut, sh)
+    zrowui_core_anim.vector_builder_line_to(mut vb, cut, sh)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, sh - cut)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, cut)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn badge_height_and_font(th: MaterialTheme, props: BadgeProps, is_dot: bool) -> (f32, f32, f32, f32) {
+    let raw_scale = props.font_scale ?? th.font_scale
+    let sc = if raw_scale > 0.0f32 { raw_scale } else { 1.0f32 }
+    let face = th.type_style(props.role)
+    let fs = std.f32.max(1.0f32, scaled_font_size(face.font_size, sc))
+    let metrics = font_metrics_for(props.role, face.font_size)
+    let ascent = metrics.ascent * fs / face.font_size
+    let h = if is_dot {
+        D_M3_BADGE_SIZE
+    } else {
+        std.f32.max(D_M3_BADGE_WITH_TEXT_SIZE, std.f32.floor(ascent) + 2.0f32 * props.vertical_padding)
+    }
+    (h, fs, sc, face.letter_spacing * fs / face.font_size)
+}
+
+/// Renders an inline Material 3 Badge (dot, numeric counter with `999+` overflow, or short text pill).
+pub fn material_badge<Msg>(th: MaterialTheme, props: BadgeProps) -> zrowui_ui.View<Msg> {
+    if !props.visible {
+        return zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().hidden(true), [])
+    }
+    let text_opt = format_badge_text(props.count, props.max_number, props.max_character_count, props.label.clone())
+    let is_dot = text_opt.is_none()
+    let fill = props.bg_color ?? th.colors.error
+    let fg = props.text_color ?? th.colors.on_error
+    let desc = badge_description(props, text_opt.clone())
+    let (h, fs, sc, ls) = badge_height_and_font(th, props, is_dot)
+    let face = th.type_style(props.role)
+    let st = zrowui_ui.Style.new()
+        .align_items(.Center)
+        .justify_content(.Center)
+        .flex_shrink(0.0f32)
+        .height(h)
+        .min_width(h)
+    if props.alpha_value == 0u8 {
+        st = st.opacity(0.0f32)
+    }
+    if !is_dot {
+        st = st.padding_xy(props.horizontal_padding, 0.0f32)
+    }
+    if props.shape == .Round {
+        st = st.background_color(fill).border_radius(h * 0.5f32)
+    }
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.shape == .Cut {
+        let approx_w = if is_dot {
+            h
+        } else {
+            let txt = text_opt.clone() ?? ""
+            let tw = txt.len().to_f32() * fs * 0.62f32 + props.horizontal_padding * 2.0f32
+            std.f32.max(h, tw)
+        }
+        let vec = badge_cut_vector(approx_w, h)
+        kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).pointer_events(.None),
+                [],
+            ).with_vector("m3-badge-cut-${approx_w.to_i32()}x${h.to_i32()}", move vec, .Some(fill)),
+        )
+    }
+    if text_opt is .Some(label_text) {
+        let lh = std.f32.min(h, std.f32.round(face.line_height * sc))
+        let txt_st = zrowui_ui.Style.new()
+            .font_size(fs)
+            .font_weight(face.font_weight)
+            .line_height(lh)
+            .letter_spacing(ls)
+            .color(fg)
+            .no_wrap()
+            .opacity(props.alpha_value.to_f32() / 255.0f32)
+        kids.push(zrowui_ui.text<Msg>(label_text, txt_st))
+    }
+    let v = zrowui_ui.box_view<Msg>(st, move kids)
+        .with_role("status")
+        .with_ax_label(desc)
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    v
+}
+
+/// Anchors a Material 3 Badge at the top-end (or configured) corner of `anchor_view` without
+/// changing `anchor_view`'s layout bounds. Automatically mirrors under `th.rtl` and applies
+/// Android `largeFontVerticalOffsetAdjustment` between 1.3x and 2.0x font scale.
+pub fn badged_box<Msg>(
+    th: MaterialTheme,
+    props: BadgeProps,
+    move anchor_view: zrowui_ui.View<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let kids: Vec<zrowui_ui.View<Msg>> = [move anchor_view]
+    if props.visible {
+        let text_opt = format_badge_text(props.count, props.max_number, props.max_character_count, props.label.clone())
+        let is_dot = text_opt.is_none()
+        let (h, _fs, sc, _ls) = badge_height_and_font(th, props, is_dot)
+        let base_off = if is_dot { D_M3_BADGE_OFFSET } else { D_M3_BADGE_WITH_TEXT_OFFSET }
+        let extra_x = if is_dot { 0.0f32 } else { props.text_offset_x }
+        let extra_y = if is_dot { 0.0f32 } else { props.text_offset_y }
+        let x = (props.offset_x ?? base_off) + extra_x
+        let progress = if is_dot { 0.0f32 } else { std.f32.clamp((sc - 1.3f32) / 0.7f32, 0.0f32, 1.0f32) }
+        let font_adj = std.f32.round(-props.large_font_vertical_offset_adjustment * progress)
+        let y = (props.offset_y ?? base_off) + font_adj + extra_y - h
+        let badge_view = material_badge<Msg>(th, props.clone())
+        let wrap_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .pointer_events(.None)
+        wrap_st = if props.gravity_bottom { wrap_st.bottom(y) } else { wrap_st.top(y) }
+        let effective_left = if th.rtl { !props.gravity_start } else { props.gravity_start }
+        if props.fixed_end {
+            // Pin inner edge relative to anchor corner so wide badges grow outward instead of covering the icon.
+            if effective_left {
+                wrap_st = wrap_st.right_pct(100.0f32).margin_right(-x)
+            } else {
+                wrap_st = wrap_st.left_pct(100.0f32).margin_left(-x)
+            }
+        } else if effective_left {
+            wrap_st = wrap_st.left(x - h)
+        } else {
+            wrap_st = wrap_st.right(x - h)
+        }
+        kids.push(zrowui_ui.box_view<Msg>(wrap_st, [move badge_view]))
+    }
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().align_self(.Center).flex_shrink(0.0f32).overflow(.Visible),
+        move kids,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// List & ListItem
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ListItemPosition {
+    Plain,
+    Single,
+    First,
+    Middle,
+    Last,
+}
+
+@derive(Eq, Show)
+pub struct ListItemProps {
+    pub test_id: str
+    pub headline: str
+    pub supporting_text: str
+    pub overline_text: str
+    pub trailing_text: str
+    pub leading_icon: Option<IconId>
+    pub trailing_icon: Option<IconId>
+    pub selected: bool
+    pub pinned: bool
+    pub disabled: bool
+    pub swipe_offset_x: f32
+    pub swipe_action_label: str
+    pub swipe_action_icon: Option<IconId>
+    pub segmented_position: ListItemPosition
+}
+
+pub fn ListItemProps.new(test_id: str, headline: str) -> ListItemProps {
+    ListItemProps {
+        test_id: test_id.clone(),
+        headline: headline.clone(),
+        supporting_text: "",
+        overline_text: "",
+        trailing_text: "",
+        leading_icon: .None,
+        trailing_icon: .None,
+        selected: false,
+        pinned: false,
+        disabled: false,
+        swipe_offset_x: 0.0f32,
+        swipe_action_label: "",
+        swipe_action_icon: .None,
+        segmented_position: .Plain,
+    }
+}
+
+pub fn ListItemProps.with_supporting(move p: ListItemProps, s: str) -> ListItemProps {
+    p.supporting_text = s.clone()
+    p
+}
+
+pub fn ListItemProps.with_overline(move p: ListItemProps, s: str) -> ListItemProps {
+    p.overline_text = s.clone()
+    p
+}
+
+pub fn ListItemProps.with_trailing_text(move p: ListItemProps, s: str) -> ListItemProps {
+    p.trailing_text = s.clone()
+    p
+}
+
+pub fn ListItemProps.with_icons(move p: ListItemProps, leading: Option<IconId>, trailing: Option<IconId>) -> ListItemProps {
+    p.leading_icon = leading
+    p.trailing_icon = trailing
+    p
+}
+
+pub fn ListItemProps.with_selected(move p: ListItemProps, on: bool) -> ListItemProps {
+    p.selected = on
+    p
+}
+
+pub fn ListItemProps.with_pinned(move p: ListItemProps, on: bool) -> ListItemProps {
+    p.pinned = on
+    p
+}
+
+pub fn ListItemProps.with_disabled(move p: ListItemProps, on: bool) -> ListItemProps {
+    p.disabled = on
+    p
+}
+
+pub fn ListItemProps.with_swipe(move p: ListItemProps, offset_x: f32, label: str, icon: Option<IconId>) -> ListItemProps {
+    p.swipe_offset_x = offset_x
+    p.swipe_action_label = label.clone()
+    p.swipe_action_icon = icon
+    p
+}
+
+pub fn ListItemProps.with_segmented(move p: ListItemProps, pos: ListItemPosition) -> ListItemProps {
+    p.segmented_position = pos
+    p
+}
+
+@derive(Eq, Show)
+pub struct ListProps {
+    pub test_id: str
+    pub label: str
+    pub orientation: DividerOrientation
+    pub show_dividers: bool
+    pub last_item_decorated: bool
+    pub divider_inset_start: f32
+    pub divider_inset_end: f32
+    pub gap: f32
+    pub segmented: bool
+}
+
+pub fn ListProps.new(test_id: str) -> ListProps {
+    ListProps {
+        test_id: test_id.clone(),
+        label: "",
+        orientation: .Vertical,
+        show_dividers: false,
+        last_item_decorated: true,
+        divider_inset_start: 0.0f32,
+        divider_inset_end: 0.0f32,
+        gap: 0.0f32,
+        segmented: false,
+    }
+}
+
+pub fn ListProps.with_orientation(move p: ListProps, o: DividerOrientation) -> ListProps {
+    p.orientation = o
+    p
+}
+
+pub fn ListProps.with_dividers(move p: ListProps, show: bool, last_item_decorated: bool) -> ListProps {
+    p.show_dividers = show
+    p.last_item_decorated = last_item_decorated
+    p
+}
+
+pub fn ListProps.with_divider_insets(move p: ListProps, start: f32, end: f32) -> ListProps {
+    p.divider_inset_start = std.f32.max(0.0f32, start)
+    p.divider_inset_end = std.f32.max(0.0f32, end)
+    p
+}
+
+pub fn ListProps.with_gap(move p: ListProps, gap: f32) -> ListProps {
+    p.gap = std.f32.max(0.0f32, gap)
+    p
+}
+
+pub fn ListProps.with_segmented(move p: ListProps, on: bool) -> ListProps {
+    p.segmented = on
+    p
+}
+
+fn list_item_radii(pos: ListItemPosition, selected: bool) -> (f32, f32) {
+    if selected {
+        return (D_M3_SYS_SHAPE_CORNER_VALUE_LARGE, D_M3_SYS_SHAPE_CORNER_VALUE_LARGE)
+    }
+    let lg = D_M3_SYS_SHAPE_CORNER_VALUE_LARGE
+    let sm = D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL
+    match pos {
+        .Plain => (0.0f32, 0.0f32),
+        .Single => (lg, lg),
+        .First => (lg, sm),
+        .Middle => (sm, sm),
+        .Last => (sm, lg),
+    }
+}
+
+/// Renders a Material 3 1/2/3-line ListItem with optional icons, trailing supporting text,
+/// pinned badge, segmented corners, state layer ripple, and swipe-to-pin/unpin reveal panel.
+pub fn list_item<Msg>(
+    th: MaterialTheme,
+    props: ListItemProps,
+    move on_click: Option<Msg>,
+    move on_swipe_action: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let line_count = 1u32
+        + (if !props.overline_text.is_empty() { 1u32 } else { 0u32 })
+        + (if !props.supporting_text.is_empty() { 1u32 } else { 0u32 })
+    let min_h = if line_count >= 3u32 { 88.0f32 } else if line_count == 2u32 { 72.0f32 } else { 56.0f32 }
+    let label_col = if props.disabled {
+        alpha(th.colors.on_surface, D_M3_COMP_LIST_LIST_ITEM_DISABLED_LABEL_TEXT_OPACITY)
+    } else if props.selected {
+        th.colors.on_secondary_container
+    } else {
+        th.colors.on_surface
+    }
+    let detail_col = if props.selected || props.disabled { label_col } else { th.colors.on_surface_variant }
+    let icon_col = if props.disabled && props.selected {
+        alpha(th.colors.on_secondary_container, D_M3_COMP_LIST_LIST_ITEM_SELECTED_DISABLED_LEADING_ICON_OPACITY)
+    } else {
+        detail_col
+    }
+    let bg = if props.selected {
+        th.colors.secondary_container
+    } else if props.segmented_position != .Plain || std.f32.abs(props.swipe_offset_x) > 0.5f32 {
+        th.colors.surface
+    } else {
+        zrowui_ui.transparent()
+    }
+    let (top_r, bot_r) = list_item_radii(props.segmented_position, props.selected)
+    let group_id = if !props.test_id.is_empty() { "m3-li-${props.test_id}" } else { "m3-li" }
+
+    let row_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.leading_icon is .Some(lic) {
+        row_kids.push(material_icon<Msg>(lic, D_M3_COMP_FILLED_CARD_ICON_SIZE, icon_col))
+    }
+    let text_kids: Vec<zrowui_ui.View<Msg>> = []
+    if !props.overline_text.is_empty() {
+        text_kids.push(m3_text<Msg>(th, props.overline_text, .LabelSmall, detail_col))
+    }
+    text_kids.push(m3_text<Msg>(th, props.headline, .BodyLarge, label_col))
+    if !props.supporting_text.is_empty() {
+        text_kids.push(m3_text<Msg>(th, props.supporting_text, .BodyMedium, detail_col))
+    }
+    row_kids.push(
+        zrowui_ui.col<Msg>(
+            zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32),
+            move text_kids,
+        ),
+    )
+    if props.pinned {
+        row_kids.push(material_icon<Msg>(.Pin, 18.0f32, th.colors.primary))
+    }
+    if !props.trailing_text.is_empty() {
+        row_kids.push(
+            material_text_view<Msg>(
+                th,
+                MaterialTextProps.new(props.trailing_text, .LabelSmall)
+                    .with_color(detail_col)
+                    .with_max_lines(1u32)
+                    .with_no_wrap(true),
+            ),
+        )
+    }
+    if props.trailing_icon is .Some(tic) {
+        row_kids.push(material_icon<Msg>(tic, D_M3_COMP_FILLED_CARD_ICON_SIZE, icon_col))
+    }
+
+    let interactive = !props.disabled && on_click.is_some()
+    if interactive {
+        row_kids.push(ripple_overlay<Msg>(group_id, th.colors.on_surface, top_r, props.disabled, true, .None, default_sparkle_color(th.dark)))
+    }
+
+    let pad_t = if line_count >= 3u32 { D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE } else { D_M3_COMP_LIST_LIST_ITEM_TOP_SPACE }
+    let pad_l = if th.rtl { D_M3_COMP_LIST_LIST_ITEM_TRAILING_SPACE } else { D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE }
+    let pad_r = if th.rtl { D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE } else { D_M3_COMP_LIST_LIST_ITEM_TRAILING_SPACE }
+    let row_st = zrowui_ui.Style.new()
+        .align_items(if line_count >= 3u32 { .Start } else { .Center })
+        .align_self(.Stretch)
+        .gap(D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE)
+        .min_height(min_h)
+        .padding_tblr(pad_t, pad_r, D_M3_COMP_LIST_LIST_ITEM_BOTTOM_SPACE, pad_l)
+        .background_color(bg)
+        .border_radius_each(top_r, top_r, bot_r, bot_r)
+        .clip(true)
+    row_st = th.row_style(row_st)
+    if interactive {
+        row_st = row_st.cursor(.Pointer)
+    }
+    let row_view = zrowui_ui.box_view<Msg>(row_st, move row_kids)
+        .with_role("listitem")
+        .with_ax_label(props.headline)
+        .with_state(.Selected, props.selected)
+        .with_state(.Pinned, props.pinned)
+        .with_disabled(props.disabled)
+    if !props.test_id.is_empty() {
+        row_view = row_view.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if interactive {
+        row_view = row_view
+            .group(group_id)
+            .with_focusable(true)
+            .with_cue("click")
+            .when(.FocusVisible, m3_focus_ring(th))
+        match on_click {
+            .Some(msg) => { row_view = row_view.on_click(move msg) },
+            .None => {},
+        }
+    }
+
+    // Swipe-to-pin/unpin reveal wrapper
+    let offset = props.swipe_offset_x
+    if std.f32.abs(offset) <= 0.5f32 && props.swipe_action_label.is_empty() {
+        return row_view
+    }
+    let sign = if th.rtl { -1.0f32 } else { 1.0f32 }
+    let tx = std.f32.clamp(offset, -220.0f32, 220.0f32) * sign
+    let reveal_w = std.f32.max(D_MTRL_MIN_TOUCH_TARGET_SIZE, std.f32.abs(offset))
+    let from_start = offset > 0.0f32
+    let reveal_kids: Vec<zrowui_ui.View<Msg>> = []
+    let act_label = if !props.swipe_action_label.is_empty() {
+        props.swipe_action_label.clone()
+    } else if props.pinned {
+        "Unpin"
+    } else {
+        "Pin"
+    }
+    if props.swipe_action_icon is .Some(sic) {
+        reveal_kids.push(material_icon<Msg>(sic, 18.0f32, th.colors.on_primary_container))
+    } else {
+        reveal_kids.push(material_icon<Msg>(.Pin, 18.0f32, th.colors.on_primary_container))
+    }
+    reveal_kids.push(m3_text<Msg>(th, act_label, .LabelLarge, th.colors.on_primary_container))
+    let reveal_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .top(0.0f32)
+        .bottom(0.0f32)
+        .width(reveal_w)
+        .flex_row()
+        .gap(6.0f32)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_LARGE)
+        .background_color(th.colors.primary_container)
+        .cursor(.Pointer)
+    let on_left = if th.rtl { !from_start } else { from_start }
+    reveal_st = if on_left { reveal_st.left(0.0f32) } else { reveal_st.right(0.0f32) }
+    let reveal_btn = zrowui_ui.box_view<Msg>(reveal_st, move reveal_kids)
+        .with_role("button")
+        .with_ax_label(act_label)
+        .with_focusable(!props.disabled)
+        .with_cue("click")
+        .when(.FocusVisible, m3_focus_ring(th))
+    if !props.test_id.is_empty() {
+        reveal_btn = reveal_btn.with_test_id("${props.test_id}-swipe-action")
+    }
+    match on_swipe_action {
+        .Some(msg) => {
+            if !props.disabled { reveal_btn = reveal_btn.on_click(move msg) }
+        },
+        .None => {},
+    }
+    let shifted_st = zrowui_ui.Style.new().align_self(.Stretch).translate(tx, 0.0f32)
+    let fg_wrap = zrowui_ui.box_view<Msg>(shifted_st, [move row_view])
+    if !th.reduced_motion {
+        fg_wrap = fg_wrap.with_transition(m3_look_transition(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+    }
+    let wrap_kids: Vec<zrowui_ui.View<Msg>> = []
+    if std.f32.abs(offset) > 0.5f32 {
+        wrap_kids.push(move reveal_btn)
+    }
+    wrap_kids.push(move fg_wrap)
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().align_self(.Stretch).overflow(.Hidden).clip(true),
+        move wrap_kids,
+    )
+}
+
+/// Renders a Material 3 List container honoring orientation, gap, segmented rounding,
+/// and dividers (including `last_item_decorated`).
+pub fn material_list<Msg>(
+    th: MaterialTheme,
+    props: ListProps,
+    move items: Vec<zrowui_ui.View<Msg>>,
+) -> zrowui_ui.View<Msg> {
+    let n = items.len()
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..n {
+        let item_opt: Option<zrowui_ui.View<Msg>> = try items.remove(0u64)
+        let .Some(item) = move item_opt else { break }
+        kids.push(move item)
+        let is_last = i + 1u64 >= n
+        if props.show_dividers && (props.last_item_decorated || !is_last) {
+            let div_props = DividerProps {
+                thickness: D_M3_COMP_DIVIDER_THICKNESS,
+                color: .None,
+                inset_start: props.divider_inset_start,
+                inset_end: props.divider_inset_end,
+                orientation: if props.orientation == .Vertical { .Horizontal } else { .Vertical },
+                heavy: false,
+                test_id: if !props.test_id.is_empty() { "${props.test_id}-divider-${i}" } else { "" },
+            }
+            kids.push(material_divider<Msg>(th, div_props))
+        }
+    }
+    let gap_val = if props.segmented && !props.show_dividers && props.gap <= 0.0f32 {
+        2.0f32
+    } else {
+        props.gap
+    }
+    let bg = if props.segmented { th.colors.surface_container } else { th.colors.surface }
+    let rad = if props.segmented { D_M3_SYS_SHAPE_CORNER_VALUE_LARGE } else { 0.0f32 }
+    let st = zrowui_ui.Style.new()
+        .align_self(.Stretch)
+        .background_color(bg)
+        .border_radius(rad)
+        .gap(gap_val)
+    match props.orientation {
+        .Horizontal => { st = th.row_style(st) },
+        .Vertical => { st = st.flex_col() },
+    }
+    let v = zrowui_ui.box_view<Msg>(st, move kids).with_role("list")
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if !props.label.is_empty() {
+        v = v.with_ax_label(props.label)
+    }
+    v
+}

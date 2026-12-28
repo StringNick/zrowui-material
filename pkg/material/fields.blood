@@ -1,0 +1,991 @@
+namespace zrowui_material
+
+// Material 3 Text Fields: Outlined & Filled TextField with floating label cutout matching
+// `th.surface_color`, filled bottom active indicator morphing 1px -> 2px, start/end icons,
+// replacement error icon, password toggle, clear text, prefix/suffix, counter, multiline,
+// and anchored `on_top` exposed dropdown menu with word-prefix filtering and keyboard highlight.
+
+const FLD_INSET: f32 = D_MTRL_TEXTINPUT_OUTLINE_BOX_EXPANDED_PADDING
+const FLD_CUTOUT: f32 = D_MTRL_TEXTINPUT_BOX_LABEL_CUTOUT_PADDING
+const FLD_RADIUS: f32 = D_MTRL_TEXTINPUT_BOX_CORNER_RADIUS_MEDIUM
+const FLD_TARGET: f32 = D_MTRL_MIN_TOUCH_TARGET_SIZE
+const FLD_LINE_H: f32 = 24.0f32
+const FLD_SMALL_LINE_H: f32 = 16.0f32
+const FLD_HEIGHT: f32 = FLD_LINE_H + FLD_INSET * 2.0f32
+
+fn fld_ascii_lower(s: str) -> str {
+    let out: Vec<u8> = Vec.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        out.push(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn fld_trim_ascii(s: str) -> str {
+    let n = s.len()
+    let start = 0u64
+    while start < n {
+        let b = s.byte(start)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            start += 1u64
+        } else {
+            break
+        }
+    }
+    let end = n
+    while end > start {
+        let b = s.byte(end - 1u64)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    let out: Vec<u8> = Vec.with_capacity(end - start)
+    for i in start..end {
+        out.push(s.byte(i))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn fld_contains_ci(haystack: str, needle: str) -> bool {
+    let q = fld_ascii_lower(needle)
+    if q.is_empty() { return true }
+    let h = fld_ascii_lower(haystack)
+    if q.len() > h.len() { return false }
+    let limit = h.len() - q.len() + 1u64
+    for i in 0u64..limit {
+        let matched = true
+        for j in 0u64..q.len() {
+            if h.byte(i + j) != q.byte(j) {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}
+
+/// Word-prefix filter matching TS `item.toLocaleLowerCase().split(" ").some(w => w.startsWith(prefix))`.
+fn fld_word_prefix_match(text: str, query: str) -> bool {
+    let q = fld_ascii_lower(query)
+    if q.is_empty() { return true }
+    let h = fld_ascii_lower(text)
+    let hn = h.len()
+    let qn = q.len()
+    let at_word_start = true
+    let i = 0u64
+    while i < hn {
+        let b = h.byte(i)
+        if b == 32u8 {
+            at_word_start = true
+            i += 1u64
+            continue
+        }
+        if at_word_start && i + qn <= hn {
+            let ok = true
+            for j in 0u64..qn {
+                if h.byte(i + j) != q.byte(j) {
+                    ok = false
+                    break
+                }
+            }
+            if ok { return true }
+        }
+        at_word_start = false
+        i += 1u64
+    }
+    false
+}
+
+fn fld_char_count(s: str) -> u32 {
+    let count = 0u32
+    for i in 0u64..s.len() {
+        // Count UTF-8 leading bytes (skip continuation bytes 10xxxxxx).
+        if (s.byte(i) & 0xC0u8) != 0x80u8 {
+            count += 1u32
+        }
+    }
+    count
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TextFieldVariant {
+    Outlined,
+    Filled,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum EndIconMode {
+    None,
+    ClearText,
+    PasswordToggle,
+    DropdownMenu,
+    Custom,
+}
+
+@derive(Eq, Show)
+pub struct TextFieldProps {
+    pub id: str
+    pub label: str
+    pub placeholder: str
+    pub value: str
+    pub variant: TextFieldVariant
+    pub multiline: bool
+    pub min_lines: u32
+    pub max_lines: u32
+    pub max_height: f32
+    pub prefix: str
+    pub suffix: str
+    pub supporting_text: str
+    pub error_text: str
+    pub counter_enabled: bool
+    pub counter_disabled: bool
+    pub counter_max_length: u32
+    pub start_icon: Option<IconId>
+    pub end_icon_mode: EndIconMode
+    pub custom_end_icon: Option<IconId>
+    pub read_only: bool
+    pub disabled: bool
+    pub secure: bool
+    pub dropdown_items: Vec<str>
+    pub autofocus: bool
+}
+
+pub fn TextFieldProps.new(id: str, label: str, value: str) -> TextFieldProps {
+    TextFieldProps {
+        id: id.clone(),
+        label: label.clone(),
+        placeholder: "",
+        value: value.clone(),
+        variant: .Outlined,
+        multiline: false,
+        min_lines: 1u32,
+        max_lines: 0u32,
+        max_height: 0.0f32,
+        prefix: "",
+        suffix: "",
+        supporting_text: "",
+        error_text: "",
+        counter_enabled: false,
+        counter_disabled: false,
+        counter_max_length: 0u32,
+        start_icon: .None,
+        end_icon_mode: .None,
+        custom_end_icon: .None,
+        read_only: false,
+        disabled: false,
+        secure: false,
+        dropdown_items: [],
+        autofocus: false,
+    }
+}
+
+pub fn TextFieldProps.with_placeholder(move p: TextFieldProps, text: str) -> TextFieldProps {
+    p.placeholder = text.clone()
+    p
+}
+
+pub fn TextFieldProps.with_variant(move p: TextFieldProps, v: TextFieldVariant) -> TextFieldProps {
+    p.variant = v
+    p
+}
+
+pub fn TextFieldProps.with_multiline(move p: TextFieldProps, min_lines: u32, max_lines: u32, max_height: f32) -> TextFieldProps {
+    p.multiline = true
+    p.min_lines = if min_lines == 0u32 { 1u32 } else { min_lines }
+    p.max_lines = max_lines
+    p.max_height = std.f32.max(0.0f32, max_height)
+    p
+}
+
+pub fn TextFieldProps.with_prefix(move p: TextFieldProps, text: str) -> TextFieldProps {
+    p.prefix = text.clone()
+    p
+}
+
+pub fn TextFieldProps.with_suffix(move p: TextFieldProps, text: str) -> TextFieldProps {
+    p.suffix = text.clone()
+    p
+}
+
+pub fn TextFieldProps.with_supporting_text(move p: TextFieldProps, text: str) -> TextFieldProps {
+    p.supporting_text = text.clone()
+    p
+}
+
+pub fn TextFieldProps.with_error_text(move p: TextFieldProps, text: str) -> TextFieldProps {
+    p.error_text = text.clone()
+    p
+}
+
+pub fn TextFieldProps.with_counter(move p: TextFieldProps, enabled: bool, max_len: u32) -> TextFieldProps {
+    p.counter_enabled = enabled
+    p.counter_disabled = !enabled
+    p.counter_max_length = max_len
+    p
+}
+
+pub fn TextFieldProps.with_start_icon(move p: TextFieldProps, icon: IconId) -> TextFieldProps {
+    p.start_icon = .Some(icon)
+    p
+}
+
+pub fn TextFieldProps.with_end_icon_mode(move p: TextFieldProps, mode: EndIconMode) -> TextFieldProps {
+    p.end_icon_mode = mode
+    p
+}
+
+pub fn TextFieldProps.with_custom_end_icon(move p: TextFieldProps, icon: IconId) -> TextFieldProps {
+    p.custom_end_icon = .Some(icon)
+    p.end_icon_mode = .Custom
+    p
+}
+
+pub fn TextFieldProps.with_read_only(move p: TextFieldProps, ro: bool) -> TextFieldProps {
+    p.read_only = ro
+    p
+}
+
+pub fn TextFieldProps.with_disabled(move p: TextFieldProps, d: bool) -> TextFieldProps {
+    p.disabled = d
+    p
+}
+
+pub fn TextFieldProps.with_secure(move p: TextFieldProps, sec: bool) -> TextFieldProps {
+    p.secure = sec
+    p
+}
+
+pub fn TextFieldProps.with_dropdown_items(move p: TextFieldProps, move items: Vec<str>) -> TextFieldProps {
+    p.dropdown_items = move items
+    p.end_icon_mode = .DropdownMenu
+    p
+}
+
+pub fn TextFieldProps.with_autofocus(move p: TextFieldProps, on: bool) -> TextFieldProps {
+    p.autofocus = on
+    p
+}
+
+@derive(Eq, Show)
+pub struct TextFieldState {
+    pub focused: bool
+    pub password_visible: bool
+    pub dropdown_open: bool
+    pub filtered_indices: Vec<u64>
+    pub highlighted_idx: Option<u64>
+    pub hint_override: Option<str>
+    pub error_override: Option<str>
+    pub error_enabled: bool
+    pub counter_enabled: bool
+    pub counter_disabled: bool
+    pub counter_max_length: u32
+}
+
+pub fn TextFieldState.new() -> TextFieldState {
+    TextFieldState {
+        focused: false,
+        password_visible: false,
+        dropdown_open: false,
+        filtered_indices: [],
+        highlighted_idx: .None,
+        hint_override: .None,
+        error_override: .None,
+        error_enabled: true,
+        counter_enabled: false,
+        counter_disabled: false,
+        counter_max_length: 0u32,
+    }
+}
+
+pub fn TextFieldState.set_hint(mut st: TextFieldState, hint: Option<str>) {
+    st.hint_override = hint.clone()
+}
+
+pub fn TextFieldState.set_error(mut st: TextFieldState, error: Option<str>) {
+    if error is .Some(msg) {
+        if !msg.is_empty() {
+            st.error_override = .Some(msg.clone())
+            st.error_enabled = true
+        } else {
+            st.error_override = .None
+        }
+    } else {
+        st.error_override = .None
+    }
+}
+
+pub fn TextFieldState.set_counter_max_length(mut st: TextFieldState, max_len: u32) {
+    st.counter_max_length = max_len
+}
+
+pub fn TextFieldState.set_counter_enabled(mut st: TextFieldState, enabled: bool) {
+    st.counter_enabled = enabled
+    st.counter_disabled = !enabled
+}
+
+/// Filters `items` using case-insensitive word-prefix matching. Empty query shows every choice.
+pub fn TextFieldState.filter_dropdown_items(mut st: TextFieldState, items: Vec<str>, query: str) {
+    st.filtered_indices.clear()
+    for i in 0u64..items.len() {
+        if fld_word_prefix_match(items[i], query) {
+            st.filtered_indices.push(i)
+        }
+    }
+    if st.filtered_indices.is_empty() {
+        st.highlighted_idx = .None
+    } else if st.highlighted_idx is .Some(h) {
+        if h >= st.filtered_indices.len() {
+            st.highlighted_idx = .Some(0u64)
+        }
+    }
+}
+
+pub fn TextFieldState.show_dropdown(mut st: TextFieldState, items: Vec<str>, query: str) {
+    st.filter_dropdown_items(items, query)
+    st.dropdown_open = !st.filtered_indices.is_empty()
+}
+
+pub fn TextFieldState.dismiss_dropdown(mut st: TextFieldState) {
+    st.dropdown_open = false
+    st.highlighted_idx = .None
+}
+
+pub fn TextFieldState.is_popup_showing(st: TextFieldState) -> bool {
+    st.dropdown_open && !st.filtered_indices.is_empty()
+}
+
+pub fn TextFieldState.move_highlight(mut st: TextFieldState, delta: i32) -> bool {
+    let n = st.filtered_indices.len()
+    if n == 0u64 { return false }
+    let next: u64 = match st.highlighted_idx {
+        .Some(cur) => {
+            if delta >= 0i32 {
+                (cur + 1u64) % n
+            } else if cur == 0u64 {
+                n - 1u64
+            } else {
+                cur - 1u64
+            }
+        },
+        .None => if delta >= 0i32 { 0u64 } else { n - 1u64 },
+    }
+    st.highlighted_idx = .Some(next)
+    true
+}
+
+pub fn TextFieldState.highlighted_item_index(st: TextFieldState) -> Option<u64> {
+    if st.highlighted_idx is .Some(h) {
+        if h < st.filtered_indices.len() {
+            return .Some(st.filtered_indices[h])
+        }
+    }
+    .None
+}
+
+pub fn TextFieldState.toggle_password(mut st: TextFieldState) -> bool {
+    st.password_visible = !st.password_visible
+    st.password_visible
+}
+
+fn effective_error_of(props: TextFieldProps, st: TextFieldState) -> str {
+    if !st.error_enabled {
+        return ""
+    }
+    if st.error_override is .Some(msg) {
+        msg.clone()
+    } else {
+        props.error_text.clone()
+    }
+}
+
+/// Handles imperative end-icon activation matching `TextInputLayoutRef.performEndIconClick()`.
+/// Returns `false` when disabled, invisible, or replaced by the error icon (never clicks error icon).
+pub fn TextFieldState.perform_end_icon_click(mut st: TextFieldState, props: TextFieldProps) -> bool {
+    if props.disabled { return false }
+    let is_dropdown = props.end_icon_mode == .DropdownMenu
+    let err = effective_error_of(props, st)
+    if !err.is_empty() && !is_dropdown {
+        return false
+    }
+    match props.end_icon_mode {
+        .None => false,
+        .PasswordToggle => {
+            let _ = st.toggle_password()
+            true
+        },
+        .ClearText => {
+            if props.read_only || !st.focused {
+                return false
+            }
+            !props.value.is_empty() || !props.suffix.is_empty()
+        },
+        .DropdownMenu => {
+            if props.dropdown_items.is_empty() {
+                return false
+            }
+            if st.is_popup_showing() {
+                st.dismiss_dropdown()
+            } else {
+                st.show_dropdown(props.dropdown_items, "")
+            }
+            true
+        },
+        .Custom => props.custom_end_icon.is_some(),
+    }
+}
+
+/// Renders a Material 3 TextField (Outlined cutout or Filled 1px->2px bottom indicator)
+/// with icons, error replacement, counter, multiline support, optional key listener, and anchored dropdown popup.
+pub fn text_field_with_keys<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: TextFieldProps,
+    st: TextFieldState,
+    move on_change: Msg,
+    move on_submit: Msg,
+    move on_focus: Msg,
+    move on_blur: Msg,
+    move on_end_icon: Msg,
+    on_select_item: Option<fn(u64) -> Msg>,
+    on_dismiss_dropdown: Option<Msg>,
+    on_key_down: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let tid = props.id.clone()
+    let anchor_id = "$tid-box"
+    let outlined = props.variant == .Outlined
+    let disabled = props.disabled
+    let active = st.focused && !disabled
+    let eff_label = match st.hint_override {
+        .Some(h) => h.clone(),
+        .None => props.label.clone(),
+    }
+    let has_label = !eff_label.is_empty()
+    let eff_error = effective_error_of(props, st)
+    let has_error = !eff_error.is_empty()
+
+    let counter_on = if st.counter_disabled {
+        false
+    } else if st.counter_enabled {
+        true
+    } else if props.counter_disabled {
+        false
+    } else {
+        props.counter_enabled || props.counter_max_length > 0u32 || st.counter_max_length > 0u32
+    }
+    let counter_max = if st.counter_max_length > 0u32 { st.counter_max_length } else { props.counter_max_length }
+    let char_count = fld_char_count(props.value)
+    let overflow = counter_max > 0u32 && char_count > counter_max
+    let invalid = !disabled && (has_error || overflow)
+
+    let floating = active || !props.value.is_empty()
+    let show_placeholder = if !has_label {
+        !props.placeholder.is_empty()
+    } else if floating && props.value.is_empty() {
+        !props.placeholder.is_empty()
+    } else {
+        false
+    }
+    let eff_placeholder = if show_placeholder { props.placeholder.clone() } else { "" }
+
+    let is_dropdown = props.end_icon_mode == .DropdownMenu
+    let is_password = props.end_icon_mode == .PasswordToggle
+    let show_error_icon = has_error && !is_dropdown
+    let show_clear_icon = props.end_icon_mode == .ClearText && !disabled && !props.read_only && st.focused && (!props.value.is_empty() || !props.suffix.is_empty())
+    let has_start = props.start_icon.is_some()
+    let has_end = show_error_icon || is_password || show_clear_icon || is_dropdown || (props.end_icon_mode == .Custom && props.custom_end_icon.is_some())
+    let popup_open = is_dropdown && !disabled && st.is_popup_showing()
+
+    let dis_op = D_M3_COMP_OUTLINED_TEXT_FIELD_DISABLED_INPUT_TEXT_OPACITY
+    let op = if disabled { dis_op } else { 1.0f32 }
+    let secondary_c = if disabled { th.colors.on_surface } else { th.colors.on_surface_variant }
+    let accent_c = if invalid {
+        th.colors.error
+    } else if active {
+        th.colors.primary
+    } else {
+        secondary_c
+    }
+    let stroke_c = if invalid {
+        th.colors.error
+    } else if active {
+        th.colors.primary
+    } else if disabled {
+        alpha(th.colors.on_surface, dis_op)
+    } else if outlined {
+        th.colors.outline
+    } else {
+        th.colors.on_surface_variant
+    }
+    let stroke_w = if active {
+        D_MTRL_TEXTINPUT_BOX_STROKE_WIDTH_FOCUSED
+    } else {
+        D_MTRL_TEXTINPUT_BOX_STROKE_WIDTH_DEFAULT
+    }
+    let box_bg = if outlined {
+        zrowui_ui.transparent()
+    } else if disabled {
+        alpha(th.colors.on_surface, 0.04f32)
+    } else {
+        th.colors.surface_container_highest
+    }
+
+    let start_pad = if has_start { FLD_TARGET + D_MTRL_TEXTINPUT_START_ICON_MARGIN_END } else { FLD_INSET }
+    let end_pad = if has_end { FLD_TARGET + D_MTRL_TEXTINPUT_END_ICON_MARGIN_START } else { FLD_INSET }
+    let label_margin = if outlined && has_label { FLD_SMALL_LINE_H * 0.5f32 } else { 0.0f32 }
+    let min_lines = if props.min_lines == 0u32 { 1u32 } else { props.min_lines }
+    let min_editor_h = if props.multiline { min_lines.to_f32() * FLD_LINE_H } else { FLD_HEIGHT }
+    let max_editor_h = if props.max_height > 0.0f32 {
+        props.max_height
+    } else if props.max_lines > 0u32 {
+        props.max_lines.to_f32() * FLD_LINE_H + FLD_INSET * 2.0f32
+    } else {
+        180.0f32
+    }
+    let pad_top_filled = if !outlined && has_label { 24.0f32 } else { 0.0f32 }
+    let pad_bottom_filled = if !outlined && has_label { 8.0f32 } else { 0.0f32 }
+    let ed_pad_top = if props.multiline {
+        if !outlined && has_label { pad_top_filled } else { FLD_INSET }
+    } else {
+        pad_top_filled
+    }
+    let ed_pad_bottom = if props.multiline { FLD_INSET } else { pad_bottom_filled }
+    let icon_top = std.f32.max(0.0f32, (FLD_HEIGHT - FLD_TARGET) * 0.5f32)
+
+    let field_t = m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16())
+
+    // Box frame (background + outlined stroke, or filled top-rounded container).
+    let frame_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .background_color(box_bg)
+        .pointer_events(.None)
+    if outlined {
+        frame_st = frame_st.border_radius(FLD_RADIUS).border(stroke_w, stroke_c)
+    } else {
+        frame_st = frame_st.border_radius_each(FLD_RADIUS, FLD_RADIUS, 0.0f32, 0.0f32)
+    }
+    let frame_v = zrowui_ui.box_view<Msg>(frame_st, []).with_key("$tid-frame")
+    if !th.reduced_motion {
+        frame_v = frame_v.with_transition(field_t)
+    }
+    let box_kids: Vec<zrowui_ui.View<Msg>> = [move frame_v]
+
+    if !outlined {
+        // Filled bottom active indicator morphing 1px -> 2px.
+        let ind_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(0.0f32)
+            .right(0.0f32)
+            .bottom(0.0f32)
+            .height(stroke_w)
+            .background_color(stroke_c)
+            .opacity(op)
+            .pointer_events(.None)
+        let ind_v = zrowui_ui.box_view<Msg>(ind_st, []).with_key("$tid-indicator")
+        if !th.reduced_motion {
+            ind_v = ind_v.with_transition(field_t)
+        }
+        box_kids.push(move ind_v)
+    }
+
+    // Start icon.
+    if props.start_icon is .Some(ic) {
+        let start_ic_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(icon_top)
+            .size(FLD_TARGET, FLD_TARGET)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(op)
+            .pointer_events(.None)
+        start_ic_st = if th.rtl { start_ic_st.right(0.0f32) } else { start_ic_st.left(0.0f32) }
+        box_kids.push(
+            zrowui_ui.box_view<Msg>(
+                start_ic_st,
+                [material_icon<Msg>(ic, 24.0f32, secondary_c)],
+            ).with_key("$tid-start-icon"),
+        )
+    }
+
+    // Inner row containing optional prefix, editor, and optional suffix.
+    let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+    if floating && !props.prefix.is_empty() {
+        let prefix_st = zrowui_ui.Style.new()
+            .padding_top(ed_pad_top)
+            .padding_bottom(ed_pad_bottom)
+            .opacity(op)
+            .flex_shrink(0.0f32)
+        prefix_st = if th.rtl { prefix_st.margin_left(2.0f32) } else { prefix_st.margin_right(2.0f32) }
+        inner_kids.push(
+            m3_text<Msg>(th, props.prefix, .TitleMedium, secondary_c)
+                .merge_style(prefix_st)
+                .with_key("$tid-prefix"),
+        )
+    }
+    let editor_st = type_role_style(th, .BodyLarge)
+        .flex_grow(1.0f32)
+        .min_width(0.0f32)
+        .background_color(zrowui_ui.transparent())
+        .border_width(0.0f32)
+        .color(th.colors.on_surface)
+        .opacity(op)
+        .padding_top(ed_pad_top)
+        .padding_bottom(ed_pad_bottom)
+        .text_align(logical_text_align(th, true, false))
+    if !props.multiline {
+        editor_st = editor_st.height(FLD_HEIGHT)
+    } else {
+        editor_st = editor_st.min_height(min_editor_h)
+    }
+    let is_masked = (props.secure || is_password) && !st.password_visible
+    let editor = zrowui_ui.text_field<Msg>(tid, props.value, eff_placeholder, editor_st)
+        .caret_color(if invalid { th.colors.error } else { th.colors.primary })
+        .selection_color(th.colors.primary_container)
+        .placeholder_color(alpha(th.colors.on_surface_variant, if disabled { dis_op } else { 0.72f32 }))
+        .read_only(props.read_only)
+        .with_secure(is_masked)
+        .with_disabled(disabled)
+        .with_focusable(!disabled)
+        .with_role(if is_dropdown { "comboBox" } else { "textField" })
+        .with_ax_label(if has_label { eff_label.clone() } else { props.placeholder.clone() })
+        .with_state(.Invalid, invalid)
+        .with_state(.Expanded, popup_open)
+        .on_change(move on_change)
+        .on_focus(move on_focus)
+        .on_blur(move on_blur)
+    if !disabled {
+        if on_key_down is .Some(kd) {
+            editor = editor.on_key_down(kd.clone())
+        }
+        if popup_open {
+            if on_dismiss_dropdown is .Some(dm) {
+                editor = editor.on_key("Escape", dm.clone())
+            }
+        }
+    }
+    if props.multiline {
+        editor = editor.multiline(max_editor_h, .AddsLine)
+        let _ = on_submit
+    } else {
+        editor = editor.on_submit(move on_submit)
+    }
+    if props.autofocus {
+        editor = editor.autofocus()
+    }
+    inner_kids.push(move editor)
+
+    if floating && !props.suffix.is_empty() {
+        let suffix_st = logical_margin_start(
+            zrowui_ui.Style.new()
+                .padding_top(ed_pad_top)
+                .padding_bottom(ed_pad_bottom)
+                .opacity(op)
+                .flex_shrink(0.0f32),
+            th.rtl,
+            2.0f32,
+        )
+        inner_kids.push(
+            m3_text<Msg>(th, props.suffix, .TitleMedium, secondary_c)
+                .merge_style(suffix_st)
+                .with_key("$tid-suffix"),
+        )
+    }
+
+    let inner_row = zrowui_ui.box_view<Msg>(
+        th.row_style(
+            logical_padding_tblr(
+                zrowui_ui.Style.new()
+                    .flex_grow(1.0f32)
+                    .min_width(0.0f32)
+                    .align_items(if props.multiline { .Start } else { .Center }),
+                th.rtl,
+                0.0f32,
+                start_pad,
+                0.0f32,
+                end_pad,
+            ),
+        ),
+        move inner_kids,
+    ).with_key("$tid-inner")
+    box_kids.push(move inner_row)
+
+    // End icon slot (error replacement icon is non-interactive via perform_end_icon_click).
+    if has_end {
+        let (end_ic, end_tint, end_label, end_clickable) = if show_error_icon {
+            (IconId.AlertCircle, th.colors.error, eff_error.clone(), false)
+        } else if is_password {
+            let ic: IconId = if st.password_visible { .EyeOff } else { .Eye }
+            let lbl = if st.password_visible { "Hide password" } else { "Show password" }
+            (ic, secondary_c, lbl, true)
+        } else if show_clear_icon {
+            (IconId.Close, secondary_c, "Clear text", true)
+        } else if is_dropdown {
+            let ic: IconId = if popup_open { .ChevronUp } else { .ChevronDown }
+            let t = if invalid { th.colors.error } else { secondary_c }
+            (ic, t, "Show dropdown menu", true)
+        } else {
+            let ic = props.custom_end_icon ?? .Close
+            (ic, secondary_c, "Action", true)
+        }
+        let end_group = "m3-fld-end-$tid"
+        let end_btn_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(icon_top)
+            .size(FLD_TARGET, FLD_TARGET)
+            .border_radius(FLD_TARGET * 0.5f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(op)
+            .cursor(if end_clickable && !disabled { .Pointer } else { .Default })
+        end_btn_st = if th.rtl { end_btn_st.left(0.0f32) } else { end_btn_st.right(0.0f32) }
+        let end_kids: Vec<zrowui_ui.View<Msg>> = []
+        if end_clickable && !disabled {
+            end_kids.push(m3_state_layer<Msg>(end_group, th.colors.on_surface, FLD_TARGET * 0.5f32, disabled, true))
+        }
+        end_kids.push(material_icon<Msg>(end_ic, 24.0f32, end_tint))
+        let end_v = zrowui_ui.box_view<Msg>(end_btn_st, move end_kids)
+            .with_key("$tid-end-icon")
+            .with_test_id("$tid-end-icon")
+            .group(end_group)
+            .with_ax_label(end_label)
+        if end_clickable && !disabled {
+            end_v = end_v
+                .with_role("button")
+                .with_focusable(true)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .on_click(on_end_icon.clone())
+        } else {
+            end_v = end_v.merge_style(zrowui_ui.Style.new().pointer_events(.None))
+        }
+        box_kids.push(move end_v)
+    }
+
+    // Floating label (cutout matches `th.surface_color` for Outlined variant).
+    if has_label {
+        let lbl_top = if !floating {
+            (FLD_HEIGHT - FLD_LINE_H) * 0.5f32
+        } else if outlined {
+            -FLD_SMALL_LINE_H * 0.5f32
+        } else {
+            8.0f32
+        }
+        let lbl_start = if floating && outlined {
+            FLD_INSET - FLD_CUTOUT
+        } else {
+            start_pad - FLD_CUTOUT
+        }
+        let lbl_end = end_pad - FLD_CUTOUT
+        let lbl_bg = if floating && outlined { th.surface_color } else { zrowui_ui.transparent() }
+        let lbl_role: TypeRole = if floating { .BodySmall } else { .BodyLarge }
+        let lbl_st = resolve_material_text_style(
+            th,
+            MaterialTextProps.new(eff_label, lbl_role)
+                .with_color(accent_c)
+                .with_max_lines(1u32)
+                .with_no_wrap(true)
+                .with_ellipsis(true),
+        ).opacity(op).flex_shrink(1.0f32).min_width(0.0f32)
+        let lbl_outer_st = th.row_style(
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .top(lbl_top)
+                .justify_content(.Start)
+                .pointer_events(.None),
+        )
+        lbl_outer_st = if th.rtl {
+            lbl_outer_st.right(lbl_start).left(lbl_end)
+        } else {
+            lbl_outer_st.left(lbl_start).right(lbl_end)
+        }
+        let lbl_chip_st = zrowui_ui.Style.new()
+            .padding_xy(FLD_CUTOUT, 0.0f32)
+            .background_color(lbl_bg)
+            .flex_shrink(1.0f32)
+            .min_width(0.0f32)
+            .pointer_events(.None)
+        let lbl_wrap = zrowui_ui.box_view<Msg>(
+            lbl_outer_st,
+            [
+                zrowui_ui.box_view<Msg>(
+                    lbl_chip_st,
+                    [zrowui_ui.text<Msg>(eff_label, lbl_st).with_key("$tid-hint")],
+                ).with_key("$tid-hint-chip"),
+            ],
+        ).with_key("$tid-hint-wrap")
+        if !th.reduced_motion {
+            lbl_wrap = lbl_wrap.with_transition(field_t)
+        }
+        box_kids.push(move lbl_wrap)
+    }
+
+    let box_st = zrowui_ui.Style.new()
+        .min_height(if props.multiline { min_editor_h + ed_pad_top + ed_pad_bottom } else { FLD_HEIGHT })
+        .flex_row()
+        .align_items(if props.multiline { .Stretch } else { .Center })
+    let box_v = zrowui_ui.box_view<Msg>(box_st, move box_kids)
+        .with_key(anchor_id)
+        .with_test_id(anchor_id)
+        .with_id(anchor_id)
+    if is_dropdown && props.read_only && !disabled {
+        box_v = box_v
+            .merge_style(zrowui_ui.Style.new().cursor(.Pointer))
+            .on_click(on_end_icon.clone())
+    }
+    let root_kids: Vec<zrowui_ui.View<Msg>> = [move box_v]
+
+    // Anchored exposed dropdown popup rendered on top with outside-click / Escape dismiss.
+    if popup_open {
+        let item_views: Vec<zrowui_ui.View<Msg>> = []
+        for idx in 0u64..st.filtered_indices.len() {
+            let item_pos = st.filtered_indices[idx]
+            if item_pos >= props.dropdown_items.len() { continue }
+            let item_text = props.dropdown_items[item_pos].clone()
+            let is_sel = props.value == item_text
+            let is_hi = match st.highlighted_idx {
+                .Some(h) => h == idx,
+                .None => false,
+            }
+            let row_bg = if is_sel {
+                th.colors.secondary_container
+            } else if is_hi {
+                th.colors.surface_container_highest
+            } else {
+                zrowui_ui.transparent()
+            }
+            let row_fg = if is_sel {
+                th.colors.on_secondary_container
+            } else {
+                th.colors.on_surface
+            }
+            let item_st = zrowui_ui.Style.new()
+                .min_height(FLD_TARGET)
+                .justify_content(.Center)
+                .padding_xy(FLD_INSET, 0.0f32)
+                .background_color(row_bg)
+                .cursor(.Pointer)
+            let item_v = zrowui_ui.box_view<Msg>(
+                item_st,
+                [
+                    m3_text<Msg>(th, item_text, .BodyLarge, row_fg)
+                        .merge_style(zrowui_ui.Style.new().no_wrap().ellipsis()),
+                ],
+            ).with_key("$tid-dd-item-$item_pos")
+                .with_test_id("$tid-item-$item_pos")
+                .with_role("option")
+                .with_ax_label(item_text)
+                .with_state(.Selected, is_sel)
+                .keep_in_view(is_hi)
+                .when(.Hovered, zrowui_ui.Style.new().background_color(th.colors.surface_container_highest))
+            if on_select_item is .Some(pick_fn) {
+                item_v = item_v.on_click(pick_fn(item_pos))
+            }
+            item_views.push(move item_v)
+        }
+        let popup_st = zrowui_ui.Style.new()
+            .max_height(260.0f32)
+            .background_color(th.colors.surface_container)
+            .border_radius(FLD_RADIUS)
+            .padding_xy(0.0f32, D_MTRL_EXPOSED_DROPDOWN_MENU_POPUP_VERTICAL_PADDING)
+        let popup = zrowui_ui.scroll_area<Msg>(popup_st, move item_views)
+            .with_key("$tid-dropdown")
+            .with_test_id("$tid-dropdown")
+            .with_role("list")
+            .with_ax_label(eff_label)
+            .on_top()
+            .anchored_to(
+                anchor_id,
+                zrowui_ui.AnchoredPlacement.below()
+                    .offset(D_MTRL_EXPOSED_DROPDOWN_MENU_POPUP_VERTICAL_OFFSET)
+                    .match_width(),
+            )
+        if !th.reduced_motion {
+            popup = popup
+                .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, -4.0f32))
+        }
+        popup = with_elevation<Msg>(move popup, 2u32, th.dark)
+        if on_dismiss_dropdown is .Some(dm) {
+            popup = popup.on_dismiss(dm.clone())
+        }
+        root_kids.push(move popup)
+    } else {
+        let _ = on_dismiss_dropdown
+    }
+
+    // Supporting text / error caption + counter row.
+    let caption_text = if has_error { eff_error } else { props.supporting_text.clone() }
+    let counter_text = if counter_on {
+        if counter_max > 0u32 { "$char_count/$counter_max" } else { "$char_count" }
+    } else {
+        ""
+    }
+    if !caption_text.is_empty() || !counter_text.is_empty() {
+        let foot_kids: Vec<zrowui_ui.View<Msg>> = []
+        let cap_c = if has_error { th.colors.error } else { secondary_c }
+        let cap_v = m3_text<Msg>(th, caption_text, .BodySmall, cap_c)
+            .merge_style(zrowui_ui.Style.new().flex_grow(1.0f32).min_width(0.0f32).opacity(op))
+            .with_key("$tid-caption")
+            .with_test_id("$tid-caption")
+        if !th.reduced_motion {
+            cap_v = cap_v
+                .with_transition(field_t)
+                .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, -D_DESIGN_TEXTINPUT_CAPTION_TRANSLATE_Y))
+        }
+        foot_kids.push(move cap_v)
+        if !counter_text.is_empty() {
+            let cnt_c = if overflow { th.colors.error } else { secondary_c }
+            foot_kids.push(
+                m3_text<Msg>(th, counter_text, .BodySmall, cnt_c)
+                    .merge_style(zrowui_ui.Style.new().flex_shrink(0.0f32).tabular_nums().opacity(op))
+                    .with_key("$tid-counter")
+                    .with_test_id("$tid-counter"),
+            )
+        }
+        root_kids.push(
+            zrowui_ui.box_view<Msg>(
+                th.row_style(
+                    zrowui_ui.Style.new()
+                        .margin_tblr(FLD_CUTOUT, FLD_INSET, 0.0f32, FLD_INSET)
+                        .col_gap(D_MTRL_TEXTINPUT_COUNTER_MARGIN_START),
+                ),
+                move foot_kids,
+            ).with_key("$tid-footer"),
+        )
+    }
+
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().padding_top(label_margin),
+        move root_kids,
+    ).with_key("fld-$tid")
+}
+
+/// Backward-compatible Material 3 TextField wrapper without a separate `on_key_down` message.
+pub fn text_field<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: TextFieldProps,
+    st: TextFieldState,
+    move on_change: Msg,
+    move on_submit: Msg,
+    move on_focus: Msg,
+    move on_blur: Msg,
+    move on_end_icon: Msg,
+    on_select_item: Option<fn(u64) -> Msg>,
+    on_dismiss_dropdown: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    text_field_with_keys<Msg>(
+        th,
+        props,
+        st,
+        move on_change,
+        move on_submit,
+        move on_focus,
+        move on_blur,
+        move on_end_icon,
+        on_select_item,
+        on_dismiss_dropdown,
+        .None,
+    )
+}

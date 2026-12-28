@@ -1,0 +1,622 @@
+namespace zrowui_material
+
+// Material 3 OverflowLinearLayout & MaterialToolbar: auto-collapses trailing actions into an
+// anchored `on_top` overflow menu based on available extent / max_visible; supports Standard vs
+// Vibrant color schemes, Floating pill vs Docked bar layouts, and horizontal/vertical orientations.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ToolbarVariant {
+    Standard,
+    Vibrant,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ToolbarDock {
+    Floating,
+    Docked,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ToolbarOrientation {
+    Horizontal,
+    Vertical,
+}
+
+@derive(Eq, Show)
+pub struct ToolbarButtonItem {
+    pub id: str
+    pub label: str
+    pub icon: IconId
+    pub active: bool
+    pub disabled: bool
+    pub priority: ActionShowMode
+    pub content_description: str
+    pub overflow_text: str
+}
+
+pub fn ToolbarButtonItem.new(id: str, label: str, icon: IconId) -> ToolbarButtonItem {
+    ToolbarButtonItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: icon,
+        active: false,
+        disabled: false,
+        priority: .IfRoom,
+        content_description: "",
+        overflow_text: "",
+    }
+}
+
+pub fn ToolbarButtonItem.with_active(move it: ToolbarButtonItem, active: bool) -> ToolbarButtonItem {
+    it.active = active
+    it
+}
+
+pub fn ToolbarButtonItem.with_disabled(move it: ToolbarButtonItem, disabled: bool) -> ToolbarButtonItem {
+    it.disabled = disabled
+    it
+}
+
+pub fn ToolbarButtonItem.with_priority(move it: ToolbarButtonItem, p: ActionShowMode) -> ToolbarButtonItem {
+    it.priority = p
+    it
+}
+
+pub fn ToolbarButtonItem.with_overflow_text(move it: ToolbarButtonItem, txt: str) -> ToolbarButtonItem {
+    it.overflow_text = txt.clone()
+    it
+}
+
+@derive(Eq, Show)
+pub struct ToolbarProps {
+    pub test_id: str
+    pub label: str
+    pub variant: ToolbarVariant
+    pub dock: ToolbarDock
+    pub orientation: ToolbarOrientation
+    pub items: Vec<ToolbarButtonItem>
+    pub max_visible: u64
+    pub available_extent: f32
+    pub overflow_label: str
+    pub overflow_icon: IconId
+    pub floating_elevation: u32
+}
+
+pub fn ToolbarProps.new(
+    test_id: str,
+    label: str,
+    variant: ToolbarVariant,
+    dock: ToolbarDock,
+    move items: Vec<ToolbarButtonItem>,
+) -> ToolbarProps {
+    ToolbarProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        variant: variant,
+        dock: dock,
+        orientation: .Horizontal,
+        items: move items,
+        max_visible: 5u64,
+        available_extent: 0.0f32,
+        overflow_label: "More options",
+        overflow_icon: .DotsVertical,
+        floating_elevation: 3u32,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct ToolbarState {
+    pub overflow_open: bool
+    pub visible_count: u64
+}
+
+pub fn ToolbarState.new(visible_count: u64) -> ToolbarState {
+    ToolbarState { overflow_open: false, visible_count: visible_count }
+}
+
+pub fn ToolbarState.toggle_overflow(mut st: ToolbarState) {
+    st.overflow_open = !st.overflow_open
+}
+
+pub fn ToolbarState.close_overflow(mut st: ToolbarState) {
+    st.overflow_open = false
+}
+
+pub fn ToolbarState.open_overflow(mut st: ToolbarState) {
+    st.overflow_open = true
+}
+
+struct OverflowPartition {
+    inline: Vec<ToolbarButtonItem>
+    overflow: Vec<ToolbarButtonItem>
+}
+
+/// Partitions actions preserving `Always` items and cascading trailing `IfRoom` items once room runs out.
+fn ovf_partition(items: [ToolbarButtonItem], max_visible: u64, available_extent: f32) -> OverflowPartition {
+    let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+    let capacity_slots = if available_extent > 0.0f32 {
+        let computed = std.f32.floor(available_extent / touch).to_u64()
+        if computed == 0u64 { 1u64 } else { computed }
+    } else {
+        items.len()
+    }
+    let limit = if max_visible > 0u64 && max_visible < capacity_slots {
+        max_visible
+    } else if max_visible == 0u64 {
+        0u64
+    } else {
+        capacity_slots
+    }
+    let pinned_count = 0u64
+    let candidate_count = 0u64
+    let forced_overflow = false
+    for i in 0u64..items.len() {
+        match items[i].priority {
+            .Never => { forced_overflow = true },
+            .Always => {
+                pinned_count += 1u64
+                candidate_count += 1u64
+            },
+            .IfRoom => { candidate_count += 1u64 },
+        }
+    }
+    let needs_menu = forced_overflow || candidate_count > limit
+    let inline_budget = if needs_menu && limit > 0u64 { limit - 1u64 } else { limit }
+    let optional_budget = if inline_budget > pinned_count { inline_budget - pinned_count } else { 0u64 }
+    let optional_used = 0u64
+    let overflowed_optional = false
+    let inline: Vec<ToolbarButtonItem> = []
+    let overflow: Vec<ToolbarButtonItem> = []
+    for i in 0u64..items.len() {
+        let it = items[i]
+        match it.priority {
+            .Always => { inline.push(it.clone()) },
+            .Never => { overflow.push(it.clone()) },
+            .IfRoom => {
+                if !overflowed_optional && optional_used < optional_budget {
+                    inline.push(it.clone())
+                    optional_used += 1u64
+                } else {
+                    overflowed_optional = true
+                    overflow.push(it.clone())
+                }
+            },
+        }
+    }
+    OverflowPartition { inline: move inline, overflow: move overflow }
+}
+
+fn ovf_icon_button<Msg>(
+    th: MaterialTheme,
+    test_id: str,
+    item: ToolbarButtonItem,
+    icon_ink: zrowui_core_tree.Color,
+    active_bg: zrowui_core_tree.Color,
+    active_ink: zrowui_core_tree.Color,
+    disabled_opacity: f32,
+    move on_press: Msg,
+) -> zrowui_ui.View<Msg> {
+    let disabled = item.disabled
+    let active = item.active
+    let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+    let circle = D_M3_TOOLBAR_BUTTON_CIRCLE_SIZE
+    let group_name = "m3-ovf-btn-$test_id"
+    let eff_ink = if active && !disabled { active_ink } else { icon_ink }
+    let pill_st = zrowui_ui.Style.new()
+        .size(circle, circle)
+        .border_radius(circle * 0.5f32)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .clip(true)
+    if active && !disabled {
+        pill_st = pill_st.background_color(active_bg)
+    }
+    let btn_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(touch, touch)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(if disabled { disabled_opacity } else { 1.0f32 })
+            .cursor(if disabled { .NotAllowed } else { .Pointer })
+            .flex_shrink(0.0f32),
+        [
+            zrowui_ui.box_view<Msg>(
+                pill_st,
+                [
+                    m3_state_layer<Msg>(group_name, eff_ink, circle * 0.5f32, disabled, true),
+                    material_icon<Msg>(item.icon, 24.0f32, eff_ink),
+                ],
+            )
+                .with_key("$test_id-circle")
+                .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16())),
+        ],
+    )
+        .with_key(test_id)
+        .with_test_id(test_id)
+        .with_role(if active { "toggleButton" } else { "button" })
+        .with_ax_label(if !item.content_description.is_empty() { item.content_description.clone() } else { item.label.clone() })
+        .with_state(.Selected, active)
+        .with_disabled(disabled)
+        .with_focusable(!disabled)
+        .group(group_name)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue("press")
+    if !disabled {
+        btn_v = btn_v.on_click(move on_press)
+    }
+    btn_v
+}
+
+fn ovf_layout_internal<Msg: std.Clone>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    orientation: ToolbarOrientation,
+    items: [ToolbarButtonItem],
+    max_visible: u64,
+    available_extent: f32,
+    overflow_open: bool,
+    overflow_label: str,
+    overflow_icon: IconId,
+    icon_ink: zrowui_core_tree.Color,
+    active_bg: zrowui_core_tree.Color,
+    active_ink: zrowui_core_tree.Color,
+    disabled_opacity: f32,
+    dock: ToolbarDock,
+    on_item: (str) -> Msg,
+    move on_toggle_overflow: Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let vertical = orientation == .Vertical
+    let part = ovf_partition(items, max_visible, available_extent)
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..part.inline.len() {
+        let it = part.inline[i]
+        kids.push(ovf_icon_button<Msg>(
+            th,
+            "$test_id-${it.id}",
+            it,
+            icon_ink,
+            active_bg,
+            active_ink,
+            disabled_opacity,
+            on_item(it.id.clone()),
+        ))
+    }
+    let anchor_id = "$test_id-overflow"
+    if !part.overflow.is_empty() {
+        let ov_group = "m3-ovf-trig-$test_id"
+        let circle = D_M3_TOOLBAR_BUTTON_CIRCLE_SIZE
+        let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+        let trigger = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .size(touch, touch)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .cursor(.Pointer)
+                .flex_shrink(0.0f32),
+            [
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new()
+                        .size(circle, circle)
+                        .border_radius(circle * 0.5f32)
+                        .align_items(.Center)
+                        .justify_content(.Center)
+                        .clip(true),
+                    [
+                        m3_state_layer<Msg>(ov_group, icon_ink, circle * 0.5f32, false, true),
+                        material_icon<Msg>(overflow_icon, 24.0f32, icon_ink),
+                    ],
+                ).with_key("$anchor_id-circle"),
+            ],
+        )
+            .with_key(anchor_id)
+            .with_test_id(anchor_id)
+            .with_role("menuButton")
+            .with_ax_label(overflow_label)
+            .with_state(.Expanded, overflow_open)
+            .with_focusable(true)
+            .group(ov_group)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("press")
+            .on_click(move on_toggle_overflow)
+        kids.push(move trigger)
+        if overflow_open {
+            let menu_kids: Vec<zrowui_ui.View<Msg>> = []
+            for j in 0u64..part.overflow.len() {
+                let mit = part.overflow[j]
+                let disabled = mit.disabled
+                let m_group = "m3-ovf-mi-$test_id-${mit.id}"
+                let m_tid = "$test_id-menu-${mit.id}"
+                let m_txt = if !mit.overflow_text.is_empty() { mit.overflow_text.clone() } else { mit.label.clone() }
+                let m_ink = if disabled {
+                    th.colors.on_surface
+                } else if mit.active {
+                    th.colors.on_secondary_container
+                } else {
+                    th.colors.on_surface
+                }
+                let mi_inner: Vec<zrowui_ui.View<Msg>> = [
+                    m3_state_layer<Msg>(m_group, m_ink, 0.0f32, disabled, true),
+                    material_icon<Msg>(mit.icon, 20.0f32, m_ink),
+                    zrowui_ui.text<Msg>(
+                        m_txt,
+                        type_role_style(th, .BodyLarge).color(m_ink).no_wrap().flex_grow(1.0f32),
+                    ),
+                ]
+                if mit.active {
+                    mi_inner.push(material_icon<Msg>(.Check, 18.0f32, th.colors.primary))
+                }
+                let mi_st = th.row_style(
+                    zrowui_ui.Style.new()
+                        .min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                        .min_width(180.0f32)
+                        .padding_xy(16.0f32, 0.0f32)
+                        .gap(12.0f32)
+                        .align_items(.Center)
+                        .background_color(if mit.active { th.colors.secondary_container } else { th.colors.surface_container })
+                        .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+                        .cursor(if disabled { .NotAllowed } else { .Pointer }),
+                )
+                let mi_v = zrowui_ui.box_view<Msg>(mi_st, move mi_inner)
+                    .with_key(m_tid)
+                    .with_test_id(m_tid)
+                    .with_role("menuItem")
+                    .with_ax_label(m_txt)
+                    .with_state(.Selected, mit.active)
+                    .with_disabled(disabled)
+                    .with_focusable(!disabled)
+                    .group(m_group)
+                    .when(.FocusVisible, m3_focus_ring(th))
+                    .with_cue("press")
+                if !disabled {
+                    mi_v = mi_v.on_click(on_item(mit.id.clone()))
+                }
+                menu_kids.push(move mi_v)
+            }
+            let placement = if vertical {
+                if th.rtl {
+                    zrowui_ui.AnchoredPlacement.left().align(.Start).offset(6.0f32)
+                } else {
+                    zrowui_ui.AnchoredPlacement.right().align(.Start).offset(6.0f32)
+                }
+            } else {
+                let h_align = if th.rtl { zrowui_ui.AnchorAlign.Start } else { zrowui_ui.AnchorAlign.End }
+                if dock == .Docked {
+                    zrowui_ui.AnchoredPlacement.above().align(h_align).offset(4.0f32)
+                } else {
+                    zrowui_ui.AnchoredPlacement.below().align(h_align).offset(4.0f32)
+                }
+            }
+            let menu_box = with_elevation<Msg>(
+                zrowui_ui.col<Msg>(
+                    zrowui_ui.Style.new()
+                        .background_color(th.colors.surface_container)
+                        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+                        .padding_xy(0.0f32, D_MTRL_EXPOSED_DROPDOWN_MENU_POPUP_VERTICAL_PADDING)
+                        .clip(true),
+                    move menu_kids,
+                )
+                    .with_key("$test_id-menu")
+                    .with_test_id("$test_id-menu")
+                    .with_role("menu")
+                    .with_ax_label(overflow_label)
+                    .roving(.Vertical)
+                    .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+                    .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.95f32))
+                    .with_exit(zrowui_engine.ExitMotion.fade(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16())).to_scale(0.95f32)),
+                2u32,
+                th.dark,
+            )
+                .anchored_to(anchor_id, placement)
+                .on_top()
+                .on_dismiss(move on_dismiss)
+                .with_focus_trap(true)
+            kids.push(move menu_box)
+        }
+    }
+    let wrap_st = zrowui_ui.Style.new()
+        .align_items(.Center)
+        .justify_content(.Center)
+        .flex_shrink(1.0f32)
+    wrap_st = if vertical {
+        wrap_st.flex_col().min_width(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+    } else {
+        th.row_style(wrap_st.min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE))
+    }
+    zrowui_ui.box_view<Msg>(wrap_st, move kids)
+        .with_key(test_id)
+        .with_test_id(test_id)
+        .with_role("group")
+        .with_ax_label(label)
+        .roving(if vertical { .Vertical } else { .Horizontal })
+}
+
+/// Auto-collapsing action layout with an explicit `test_id` so multiple layouts keep distinct anchor IDs.
+pub fn overflow_linear_layout_id<Msg: std.Clone>(
+    test_id: str,
+    th: MaterialTheme,
+    items: [ToolbarButtonItem],
+    max_visible: u64,
+    overflow_open: bool,
+    on_item: (str) -> Msg,
+    move on_toggle_overflow: Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    ovf_layout_internal<Msg>(
+        th,
+        test_id,
+        "Toolbar actions",
+        .Horizontal,
+        items,
+        max_visible,
+        0.0f32,
+        overflow_open,
+        "More options",
+        .DotsVertical,
+        th.colors.on_surface_variant,
+        th.colors.secondary_container,
+        th.colors.on_secondary_container,
+        D_M3_COMP_TOOLBAR_STANDARD_DISABLED_ICON_OPACITY,
+        .Floating,
+        on_item,
+        move on_toggle_overflow,
+        move on_dismiss,
+    )
+}
+
+/// Auto-collapsing action layout placing trailing overflow items into an anchored `on_top` menu.
+pub fn overflow_linear_layout<Msg: std.Clone>(
+    th: MaterialTheme,
+    items: [ToolbarButtonItem],
+    max_visible: u64,
+    overflow_open: bool,
+    on_item: (str) -> Msg,
+    move on_toggle_overflow: Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    overflow_linear_layout_id<Msg>(
+        "m3-overflow",
+        th,
+        items,
+        max_visible,
+        overflow_open,
+        on_item,
+        move on_toggle_overflow,
+        move on_dismiss,
+    )
+}
+
+/// Material 3 Expressive Toolbar supporting `Standard` vs `Vibrant` color schemes, `Floating` pill vs
+/// `Docked` bar containers, horizontal/vertical orientations, and auto-collapsing overflow menu.
+pub fn material_toolbar<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: ToolbarProps,
+    st: ToolbarState,
+    on_item: (str) -> Msg,
+    move on_toggle_overflow: Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let vibrant = props.variant == .Vibrant
+    let floating = props.dock == .Floating
+    let vertical = props.orientation == .Vertical
+    let bg = if vibrant {
+        th.colors.primary_container
+    } else {
+        th.colors.surface_container
+    }
+    let icon_ink = if vibrant {
+        th.colors.on_primary_container
+    } else {
+        th.colors.on_surface_variant
+    }
+    let active_bg = if vibrant {
+        th.colors.primary
+    } else {
+        th.colors.secondary_container
+    }
+    let active_ink = if vibrant {
+        th.colors.on_primary
+    } else {
+        th.colors.on_secondary_container
+    }
+    let dis_op = if vibrant {
+        D_M3_COMP_TOOLBAR_VIBRANT_DISABLED_ICON_OPACITY
+    } else {
+        D_M3_COMP_TOOLBAR_STANDARD_DISABLED_ICON_OPACITY
+    }
+    let eff_max = if st.visible_count > 0u64 && st.visible_count < props.max_visible {
+        st.visible_count
+    } else {
+        props.max_visible
+    }
+    let pad_extent = if floating {
+        D_M3_COMP_TOOLBAR_FLOATING_CONTAINER_LEADING_SPACE + D_M3_COMP_TOOLBAR_FLOATING_CONTAINER_TRAILING_SPACE
+    } else if vertical {
+        32.0f32
+    } else {
+        D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_LEADING_SPACE + D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_TRAILING_SPACE
+    }
+    let inner_extent = if props.available_extent > 0.0f32 {
+        std.f32.max(1.0f32, props.available_extent - pad_extent)
+    } else {
+        0.0f32
+    }
+    let layout = ovf_layout_internal<Msg>(
+        th,
+        "${props.test_id}-items",
+        props.label,
+        props.orientation,
+        props.items.view_of(),
+        eff_max,
+        inner_extent,
+        st.overflow_open,
+        props.overflow_label,
+        props.overflow_icon,
+        icon_ink,
+        active_bg,
+        active_ink,
+        dis_op,
+        props.dock,
+        on_item,
+        move on_toggle_overflow,
+        move on_dismiss,
+    )
+    let box_st = zrowui_ui.Style.new()
+        .background_color(bg)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .flex_shrink(0.0f32)
+    if floating {
+        let dim = if vertical {
+            D_M3_COMP_TOOLBAR_FLOATING_VERTICAL_CONTAINER_WIDTH
+        } else {
+            D_M3_COMP_TOOLBAR_FLOATING_HORIZONTAL_CONTAINER_HEIGHT
+        }
+        box_st = box_st.border_radius(dim * 0.5f32)
+        if vertical {
+            box_st = box_st
+                .width(dim)
+                .padding_xy(0.0f32, D_M3_COMP_TOOLBAR_FLOATING_CONTAINER_LEADING_SPACE)
+        } else {
+            box_st = box_st
+                .height(dim)
+                .padding_xy(D_M3_COMP_TOOLBAR_FLOATING_CONTAINER_LEADING_SPACE, 0.0f32)
+        }
+    } else if vertical {
+        box_st = box_st
+            .width(D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_HEIGHT)
+            .padding_xy(0.0f32, 16.0f32)
+        if th.rtl {
+            box_st = box_st.border_left(D_M3_COMP_DIVIDER_THICKNESS, th.colors.outline_variant)
+        } else {
+            box_st = box_st.border_right(D_M3_COMP_DIVIDER_THICKNESS, th.colors.outline_variant)
+        }
+    } else {
+        let pad_l = if th.rtl {
+            D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_TRAILING_SPACE
+        } else {
+            D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_LEADING_SPACE
+        }
+        let pad_r = if th.rtl {
+            D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_LEADING_SPACE
+        } else {
+            D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_TRAILING_SPACE
+        }
+        box_st = box_st
+            .height(D_M3_COMP_TOOLBAR_DOCKED_CONTAINER_HEIGHT)
+            .padding_tblr(0.0f32, pad_r, 0.0f32, pad_l)
+            .border_top(D_M3_COMP_DIVIDER_THICKNESS, th.colors.outline_variant)
+    }
+    let tb_v = zrowui_ui.box_view<Msg>(box_st, [move layout])
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role("toolbar")
+        .with_ax_label(props.label)
+        .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+    if floating {
+        with_elevation<Msg>(move tb_v, props.floating_elevation, th.dark)
+    } else {
+        tb_v
+    }
+}

@@ -1,0 +1,194 @@
+namespace zrowui_material_gallery_views
+
+// The first page: a few components at work, and every component small, on the way to its own page.
+
+pub struct OverviewState {
+    pub light_st: zrowui_material.SwitchState
+    pub bright_st: zrowui_material.SliderState
+    pub scene_st: zrowui_material.ChipGroupState
+    pub playing: bool
+    pub liked: bool
+}
+
+pub fn OverviewState.init() -> OverviewState {
+    let bright = zrowui_material.SliderState.single(60.0f32, 0.0f32, 100.0f32, 0.0f32)
+    bright.set_decimals(0u32, true)
+    OverviewState {
+        light_st: zrowui_material.SwitchState.new(true),
+        bright_st: bright,
+        scene_st: zrowui_material.ChipGroupState.from_selected(["dinner"], true, true),
+        playing: true,
+        liked: true,
+    }
+}
+
+pub enum OverviewMsg {
+    Noop,
+    Open(u64),
+    Light,
+    LightDown,
+    LightMove,
+    LightUp,
+    BrightDown,
+    BrightMove,
+    BrightUp,
+    BrightKey,
+    Scene(u64),
+    Play,
+    Like,
+}
+
+fn ovw_scene(i: u64) -> OverviewMsg { .Scene(i) }
+
+fn ovw_scenes() -> Vec<zrowui_material.ChipProps> {
+    [zrowui_material.ChipProps.new("read", "Read", .Filter), zrowui_material.ChipProps.new("dinner", "Dinner", .Filter), zrowui_material.ChipProps.new("film", "Film", .Filter)]
+}
+
+fn ovw_bright_props(on: bool) -> zrowui_material.SliderProps {
+    let p = zrowui_material.SliderProps.new("Brightness", 0.0f32, 100.0f32).with_test_id("hero-brightness").with_disabled(!on)
+    p.label_decimals = 0u32
+    p
+}
+
+pub fn update_overview(mut st: OverviewState, move msg: OverviewMsg, move ev: zrowui_ui.UiEvent) -> bool {
+    match msg {
+        .Noop | .Open(_) => false,
+        .Light => { let _ = st.light_st.toggle(); true },
+        .LightDown => { st.light_st.drag_start(ev.local_x, ev.local_y, 0.0f32, false); true },
+        .LightMove => { st.light_st.drag_move(ev.local_x, ev.local_y, 16.0f32, false) },
+        .LightUp => { let _ = st.light_st.drag_end(32.0f32, ev.cancelled, false); true },
+        .BrightDown => { st.bright_st.start_drag(zrowui_material.slider_norm_from_event(ovw_bright_props(true), ev), .None); true },
+        .BrightMove => {
+            if !st.bright_st.dragging { return false }
+            st.bright_st.drag_to(zrowui_material.slider_norm_from_event(ovw_bright_props(true), ev))
+        },
+        .BrightUp => { st.bright_st.end_drag(ev.cancelled); true },
+        .BrightKey => rng_handle_slider_key(ovw_bright_props(true), mut st.bright_st, ev),
+        .Scene(i) => {
+            let ids: [str; 3] = ["read", "dinner", "film"]
+            let levels: [f32; 3] = [85.0f32, 60.0f32, 20.0f32]
+            if i < 3u64 {
+                let _ = st.scene_st.toggle(ids[i])
+                st.bright_st.set_value(levels[i])
+            }
+            true
+        },
+        .Play => { st.playing = !st.playing; true },
+        .Like => { st.liked = !st.liked; true },
+    }
+}
+
+fn ovw_card(th: zrowui_material.MaterialTheme, key: str, move kids: Vec<zrowui_ui.View<OverviewMsg>>) -> zrowui_ui.View<OverviewMsg> {
+    zrowui_ui.col<OverviewMsg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).padding(20.0f32).gap(12.0f32).border_radius(20.0f32).background_color(th.colors.surface),
+        move kids,
+    ).with_key(key).with_test_id(key)
+}
+
+fn ovw_hero(th: zrowui_material.MaterialTheme, st: OverviewState) -> zrowui_ui.View<OverviewMsg> {
+    let cs = th.colors
+    let on = st.light_st.checked
+    let light = ovw_card(th, "hero-light", [
+        zrowui_material.material_switch<OverviewMsg>(th, zrowui_material.SwitchProps.new("hero-switch", "Living room", on), st.light_st, .Light, .LightDown, .LightMove, .LightUp),
+        zrowui_ui.box_view<OverviewMsg>(zrowui_ui.Style.new().margin_xy(-14.0f32, 0.0f32), [
+            zrowui_material.slider<OverviewMsg>(th, ovw_bright_props(on), st.bright_st, .BrightDown, .BrightMove, .BrightUp, .BrightKey),
+        ]).with_key("hero-bright"),
+        zrowui_material.chip_group<OverviewMsg>(
+            th, zrowui_material.ChipGroupProps.new("hero-scene", "Light for", ovw_scenes()).with_multi_select(false).with_selection_required(true).with_disabled(!on),
+            st.scene_st, ovw_scene, .None,
+        ),
+    ])
+    let song = ovw_card(th, "hero-song", [
+        zrowui_ui.box_view<OverviewMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(8.0f32)), [
+            zrowui_ui.col<OverviewMsg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).gap(2.0f32), [
+                zrowui_material.m3_text<OverviewMsg>(th, "Evening walk", .TitleMedium, cs.on_surface),
+                zrowui_material.m3_text<OverviewMsg>(th, "Ana Silva", .BodyMedium, cs.on_surface_variant),
+            ]).with_key("song-words"),
+            zrowui_material.icon_button<OverviewMsg>(th, zrowui_material.IconButtonProps.new(.Heart, if st.liked { "Unlike" } else { "Like" }).with_test_id("hero-like").with_checked(st.liked), .Like),
+            zrowui_material.icon_button<OverviewMsg>(
+                th,
+                zrowui_material.IconButtonProps.new(if st.playing { .Pause } else { .Play }, if st.playing { "Pause" } else { "Play" }).with_test_id("hero-play").with_variant(.Filled),
+                .Play,
+            ),
+        ]).with_key("song-row"),
+        zrowui_ui.box_view<OverviewMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).justify_content(.SpaceBetween).gap(12.0f32)), [
+            zrowui_ui.box_view<OverviewMsg>(zrowui_ui.Style.new().flex_shrink(1.0f32).min_width(0.0f32).clip(true), [zrowui_material.linear_progress_indicator<OverviewMsg>(
+            th,
+            zrowui_material.ProgressIndicatorProps.new().with_test_id("hero-progress").with_label("Song").with_value(0.42f32).with_linear_width(232.0f32)
+                .with_wave(
+                    if st.playing { zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_AMPLITUDE } else { 0.0f32 },
+                    zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH,
+                    zrowui_material.D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH,
+                ),
+            zrowui_material.ProgressState.determinate(0.42f32),
+            )]).with_key("song-line"),
+            zrowui_material.m3_text<OverviewMsg>(th, "1:24", .LabelMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().tabular_nums()),
+        ]).with_key("song-time"),
+    ])
+    let words = zrowui_ui.col<OverviewMsg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).gap(16.0f32), [
+        zrowui_ui.text<OverviewMsg>("Material 3 components", demo_type(th, .DisplayMedium).color(cs.on_primary_container))
+            .with_key("overview-title").with_test_id("overview-title").with_role("heading").with_ax_label("Material 3 components")
+            .below(720.0f32, zrowui_material.type_role_style(th, .HeadlineLarge)),
+        zrowui_ui.text<OverviewMsg>(
+            "$DEMO_COUNT of them, written in Blood and drawn by zrowui. Press, drag and type: everything here works.",
+            demo_type(th, .BodyLarge).color(cs.on_primary_container),
+        ).with_key("overview-desc").merge_style(zrowui_ui.Style.new().max_width(420.0f32).align_self(if th.rtl { .End } else { .Start })),
+    ]).with_key("hero-words")
+    zrowui_ui.box_view<OverviewMsg>(
+        th.row_style(
+            zrowui_ui.Style.new().width_pct(100.0f32).padding(32.0f32).col_gap(40.0f32).row_gap(28.0f32).align_items(.Center)
+                .border_radius(28.0f32).background_color(cs.primary_container),
+        ),
+        [
+            move words,
+            zrowui_ui.col<OverviewMsg>(zrowui_ui.Style.new().width(360.0f32).flex_shrink(0.0f32).gap(12.0f32), [move light, move song]).with_key("hero-live")
+                .below(720.0f32, zrowui_ui.Style.new().width_pct(100.0f32)),
+        ],
+    ).with_key("overview-hero").with_test_id("overview-hero")
+    .below(720.0f32, zrowui_ui.Style.new().flex_col().align_items(.Stretch).padding(20.0f32).padding_top(28.0f32))
+}
+
+fn ovw_tile(th: zrowui_material.MaterialTheme, demo: DemoId) -> zrowui_ui.View<OverviewMsg> {
+    let cs = th.colors
+    let idx = demo_index_of(demo)
+    let grp = "tile-$idx"
+    zrowui_ui.col<OverviewMsg>(
+        zrowui_ui.Style.new().gap(10.0f32).cursor(.Pointer).border_radius(20.0f32).min_width(0.0f32),
+        [
+            zrowui_ui.box_view<OverviewMsg>(
+                zrowui_ui.Style.new().width_pct(100.0f32).height(176.0f32).border_radius(20.0f32).background_color(cs.surface_container_low).clip(true),
+                [
+                    zrowui_ui.box_view<OverviewMsg>(
+                        zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(.Center).justify_content(.Center),
+                        [demo_preview(th, demo)],
+                    ).with_key("tile-live-$idx").inert(true),
+                    zrowui_material.m3_state_layer<OverviewMsg>(grp, cs.on_surface, 20.0f32, false, true),
+                ],
+            ).with_key("tile-box-$idx").below(560.0f32, zrowui_ui.Style.new().height(148.0f32)),
+            zrowui_ui.text<OverviewMsg>(demo.title(), demo_type(th, .TitleSmall).color(cs.on_surface).ellipsis()).with_key("tile-name-$idx")
+                .merge_style(zrowui_ui.Style.new().padding_xy(4.0f32, 0.0f32)),
+        ],
+    ).with_key(grp).with_test_id(grp).group(grp)
+    .with_role("button").with_ax_label(demo.title()).with_focusable(true).with_cue("pick")
+    .when(.FocusVisible, zrowui_material.m3_focus_ring(th))
+    .on_click(.Open(idx))
+}
+
+pub fn overview_view(th: zrowui_material.MaterialTheme, st: OverviewState) -> zrowui_ui.View<OverviewMsg> {
+    let kids: Vec<zrowui_ui.View<OverviewMsg>> = [ovw_hero(th, st)]
+    for ci in 0u64..CATEGORY_COUNT {
+        let cat = ALL_CATEGORIES[ci]
+        let demos = cat.demos()
+        let tiles: Vec<zrowui_ui.View<OverviewMsg>> = []
+        for i in 0u64..demos.len() { tiles.push(ovw_tile(th, demos[i])) }
+        kids.push(
+            zrowui_ui.col<OverviewMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(16.0f32).padding_top(if ci == 0u64 { 16.0f32 } else { 24.0f32 }), [
+                zrowui_material.m3_text<OverviewMsg>(th, cat.title(), .HeadlineSmall, th.colors.on_surface),
+                zrowui_ui.box_view<OverviewMsg>(zrowui_ui.Style.new().width_pct(100.0f32).grid_cols(3u32).col_gap(16.0f32).row_gap(24.0f32), move tiles)
+                    .with_key("ov-grid-$ci")
+                    .below(760.0f32, zrowui_ui.Style.new().grid_cols(2u32).col_gap(12.0f32).row_gap(20.0f32)),
+            ]).with_key("ov-cat-$ci"),
+        )
+    }
+    zrowui_ui.col<OverviewMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(24.0f32), move kids).with_key("overview-content").with_test_id("overview")
+}

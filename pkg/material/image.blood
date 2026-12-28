@@ -1,0 +1,614 @@
+namespace zrowui_material
+
+// Material 3 ShapeableImageView: rounded & cut corner families (per-corner polygon mask + centered stroke
+// via vector_builder_*), outer padding vs contentPadding, ScaleType, 2D affine ImageMatrix2D,
+// and GPU-uploaded image or custom vector drawable rendering.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CornerFamily {
+    Rounded,
+    Cut,
+}
+
+@derive(Copy, Eq, Show)
+pub struct ShapeAppearance {
+    pub tl_radius: f32
+    pub tr_radius: f32
+    pub br_radius: f32
+    pub bl_radius: f32
+    pub tl_family: CornerFamily
+    pub tr_family: CornerFamily
+    pub br_family: CornerFamily
+    pub bl_family: CornerFamily
+}
+
+pub fn ShapeAppearance.none() -> ShapeAppearance {
+    ShapeAppearance {
+        tl_radius: 0.0f32,
+        tr_radius: 0.0f32,
+        br_radius: 0.0f32,
+        bl_radius: 0.0f32,
+        tl_family: .Rounded,
+        tr_family: .Rounded,
+        br_family: .Rounded,
+        bl_family: .Rounded,
+    }
+}
+
+pub fn ShapeAppearance.rounded(radius: f32) -> ShapeAppearance {
+    let r = std.f32.max(0.0f32, radius)
+    ShapeAppearance {
+        tl_radius: r,
+        tr_radius: r,
+        br_radius: r,
+        bl_radius: r,
+        tl_family: .Rounded,
+        tr_family: .Rounded,
+        br_family: .Rounded,
+        bl_family: .Rounded,
+    }
+}
+
+pub fn ShapeAppearance.cut(size: f32) -> ShapeAppearance {
+    let c = std.f32.max(0.0f32, size)
+    ShapeAppearance {
+        tl_radius: c,
+        tr_radius: c,
+        br_radius: c,
+        bl_radius: c,
+        tl_family: .Cut,
+        tr_family: .Cut,
+        br_family: .Cut,
+        bl_family: .Cut,
+    }
+}
+
+pub fn ShapeAppearance.each(
+    tl: f32,
+    tr: f32,
+    br: f32,
+    bl: f32,
+    family: CornerFamily,
+) -> ShapeAppearance {
+    ShapeAppearance {
+        tl_radius: std.f32.max(0.0f32, tl),
+        tr_radius: std.f32.max(0.0f32, tr),
+        br_radius: std.f32.max(0.0f32, br),
+        bl_radius: std.f32.max(0.0f32, bl),
+        tl_family: family,
+        tr_family: family,
+        br_family: family,
+        bl_family: family,
+    }
+}
+
+pub fn ShapeAppearance.has_cut(s: ShapeAppearance) -> bool {
+    (s.tl_family == .Cut && s.tl_radius > 0.0f32)
+        || (s.tr_family == .Cut && s.tr_radius > 0.0f32)
+        || (s.br_family == .Cut && s.br_radius > 0.0f32)
+        || (s.bl_family == .Cut && s.bl_radius > 0.0f32)
+}
+
+pub fn ShapeAppearance.clamped(s: ShapeAppearance, width: f32, height: f32) -> ShapeAppearance {
+    let max_r = std.f32.max(0.0f32, std.f32.min(width, height) * 0.5f32)
+    ShapeAppearance {
+        tl_radius: std.f32.clamp(s.tl_radius, 0.0f32, max_r),
+        tr_radius: std.f32.clamp(s.tr_radius, 0.0f32, max_r),
+        br_radius: std.f32.clamp(s.br_radius, 0.0f32, max_r),
+        bl_radius: std.f32.clamp(s.bl_radius, 0.0f32, max_r),
+        tl_family: s.tl_family,
+        tr_family: s.tr_family,
+        br_family: s.br_family,
+        bl_family: s.bl_family,
+    }
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ScaleType {
+    FitCenter,
+    FitStart,
+    FitEnd,
+    FitXY,
+    CenterCrop,
+    CenterInside,
+    Matrix,
+}
+
+/// First two rows of Android `Matrix.setValues` (`[scale_x, skew_x, tx, skew_y, scale_y, ty]`).
+@derive(Copy, Eq, Show)
+pub struct ImageMatrix2D {
+    pub scale_x: f32
+    pub skew_x: f32
+    pub tx: f32
+    pub skew_y: f32
+    pub scale_y: f32
+    pub ty: f32
+}
+
+pub fn ImageMatrix2D.identity() -> ImageMatrix2D {
+    ImageMatrix2D { scale_x: 1.0f32, skew_x: 0.0f32, tx: 0.0f32, skew_y: 0.0f32, scale_y: 1.0f32, ty: 0.0f32 }
+}
+
+pub fn ImageMatrix2D.translate(tx: f32, ty: f32) -> ImageMatrix2D {
+    ImageMatrix2D { scale_x: 1.0f32, skew_x: 0.0f32, tx: tx, skew_y: 0.0f32, scale_y: 1.0f32, ty: ty }
+}
+
+pub fn ImageMatrix2D.scale(sx: f32, sy: f32) -> ImageMatrix2D {
+    ImageMatrix2D { scale_x: sx, skew_x: 0.0f32, tx: 0.0f32, skew_y: 0.0f32, scale_y: sy, ty: 0.0f32 }
+}
+
+pub fn ImageMatrix2D.rotate_deg(degrees: f32) -> ImageMatrix2D {
+    let rad = degrees * std.f32.PI / 180.0f32
+    let c = std.f32.cos(rad)
+    let s = std.f32.sin(rad)
+    ImageMatrix2D { scale_x: c, skew_x: -s, tx: 0.0f32, skew_y: s, scale_y: c, ty: 0.0f32 }
+}
+
+pub fn ImageMatrix2D.concat(a: ImageMatrix2D, b: ImageMatrix2D) -> ImageMatrix2D {
+    ImageMatrix2D {
+        scale_x: a.scale_x * b.scale_x + a.skew_x * b.skew_y,
+        skew_x: a.scale_x * b.skew_x + a.skew_x * b.scale_y,
+        tx: a.scale_x * b.tx + a.skew_x * b.ty + a.tx,
+        skew_y: a.skew_y * b.scale_x + a.scale_y * b.skew_y,
+        scale_y: a.skew_y * b.skew_x + a.scale_y * b.scale_y,
+        ty: a.skew_y * b.tx + a.scale_y * b.ty + a.ty,
+    }
+}
+
+pub fn ImageMatrix2D.skew(kx: f32, ky: f32) -> ImageMatrix2D {
+    ImageMatrix2D { scale_x: 1.0f32, skew_x: kx, tx: 0.0f32, skew_y: ky, scale_y: 1.0f32, ty: 0.0f32 }
+}
+
+pub fn ImageMatrix2D.rotation_deg(m: ImageMatrix2D) -> f32 {
+    let rad = std.f64.atan2(m.skew_y.to_f64(), m.scale_x.to_f64()).to_f32()
+    rad * 180.0f32 / std.f32.PI
+}
+
+/// Exact QR decomposition matching `zrowui_core_anim.local_transform_with_bytes` (`R(rot) * SkewX(kx) * S(sx, sy)`).
+/// Returns `(scale_x, scale_y, rotate_deg, skew_x_deg)`.
+pub fn ImageMatrix2D.decompose(m: ImageMatrix2D) -> (f32, f32, f32, f32) {
+    let a = m.scale_x.to_f64()
+    let b = m.skew_x.to_f64()
+    let c = m.skew_y.to_f64()
+    let d = m.scale_y.to_f64()
+    let sx = std.f64.sqrt(a * a + c * c)
+    if sx <= 0.000001f64 {
+        let sy_only = std.f64.sqrt(b * b + d * d)
+        return (0.0f32, sy_only.to_f32(), 0.0f32, 0.0f32)
+    }
+    let cos_r = a / sx
+    let sin_r = c / sx
+    let rot_deg = (std.f64.atan2(c, a) * 180.0f64 / 3.141592653589793f64).to_f32()
+    let u = cos_r * b + sin_r * d
+    let sy = -sin_r * b + cos_r * d
+    let skew_x_deg = if std.f64.abs(sy) > 0.000001f64 {
+        let deg = (std.f64.atan2(u / sy, 1.0f64) * 180.0f64 / 3.141592653589793f64).to_f32()
+        std.f32.clamp(deg, -89.0f32, 89.0f32)
+    } else {
+        0.0f32
+    }
+    (sx.to_f32(), sy.to_f32(), rot_deg, skew_x_deg)
+}
+
+pub fn ImageMatrix2D.approx_scale(m: ImageMatrix2D) -> (f32, f32) {
+    let sx = std.f32.sqrt(m.scale_x * m.scale_x + m.skew_y * m.skew_y)
+    let det = m.scale_x * m.scale_y - m.skew_x * m.skew_y
+    let sy = if sx > 0.0001f32 { det / sx } else { m.scale_y }
+    (sx, sy)
+}
+
+/// Returns `true` when `m` contains non-orthogonal shear (`skew_x` / `skew_y`).
+pub fn ImageMatrix2D.has_skew(m: ImageMatrix2D) -> bool {
+    std.f32.abs(m.scale_x * m.skew_x + m.skew_y * m.scale_y) > 0.001f32
+}
+
+fn corner_family_tag(f: CornerFamily) -> u32 {
+    if f == .Cut { 1u32 } else { 0u32 }
+}
+
+@derive(Eq, Show)
+pub struct ShapeableImageProps {
+    pub test_id: str
+    pub width: f32
+    pub height: f32
+    pub shape: ShapeAppearance
+    pub stroke_width: f32
+    pub stroke_color: Option<zrowui_core_tree.Color>
+    pub pad_t: f32
+    pub pad_r: f32
+    pub pad_b: f32
+    pub pad_l: f32
+    pub content_pad_t: f32
+    pub content_pad_r: f32
+    pub content_pad_b: f32
+    pub content_pad_l: f32
+    pub scale_type: ScaleType
+    pub matrix: ImageMatrix2D
+    pub bg_color: Option<zrowui_core_tree.Color>
+    pub image_id: u64
+    pub vector_key: str
+    pub vector_tint: Option<zrowui_core_tree.Color>
+    pub ax_label: str
+    pub crop_to_padding: bool
+}
+
+pub fn ShapeableImageProps.new(test_id: str, width: f32, height: f32) -> ShapeableImageProps {
+    ShapeableImageProps {
+        test_id: test_id.clone(),
+        width: std.f32.max(1.0f32, width),
+        height: std.f32.max(1.0f32, height),
+        shape: ShapeAppearance.none(),
+        stroke_width: 0.0f32,
+        stroke_color: .None,
+        pad_t: 0.0f32,
+        pad_r: 0.0f32,
+        pad_b: 0.0f32,
+        pad_l: 0.0f32,
+        content_pad_t: 0.0f32,
+        content_pad_r: 0.0f32,
+        content_pad_b: 0.0f32,
+        content_pad_l: 0.0f32,
+        scale_type: .FitCenter,
+        matrix: ImageMatrix2D.identity(),
+        bg_color: .None,
+        image_id: 0u64,
+        vector_key: "",
+        vector_tint: .None,
+        ax_label: "",
+        crop_to_padding: true,
+    }
+}
+
+pub fn ShapeableImageProps.with_shape(move p: ShapeableImageProps, shape: ShapeAppearance) -> ShapeableImageProps {
+    p.shape = shape
+    p
+}
+
+pub fn ShapeableImageProps.with_stroke(move p: ShapeableImageProps, width: f32, color: zrowui_core_tree.Color) -> ShapeableImageProps {
+    p.stroke_width = std.f32.max(0.0f32, width)
+    p.stroke_color = .Some(color)
+    p
+}
+
+pub fn ShapeableImageProps.with_padding(move p: ShapeableImageProps, t: f32, r: f32, b: f32, l: f32) -> ShapeableImageProps {
+    p.pad_t = std.f32.max(0.0f32, t)
+    p.pad_r = std.f32.max(0.0f32, r)
+    p.pad_b = std.f32.max(0.0f32, b)
+    p.pad_l = std.f32.max(0.0f32, l)
+    p
+}
+
+pub fn ShapeableImageProps.with_content_padding(move p: ShapeableImageProps, t: f32, r: f32, b: f32, l: f32) -> ShapeableImageProps {
+    p.content_pad_t = std.f32.max(0.0f32, t)
+    p.content_pad_r = std.f32.max(0.0f32, r)
+    p.content_pad_b = std.f32.max(0.0f32, b)
+    p.content_pad_l = std.f32.max(0.0f32, l)
+    p
+}
+
+pub fn ShapeableImageProps.with_scale_type(move p: ShapeableImageProps, st: ScaleType) -> ShapeableImageProps {
+    p.scale_type = st
+    p
+}
+
+pub fn ShapeableImageProps.with_matrix(move p: ShapeableImageProps, m: ImageMatrix2D) -> ShapeableImageProps {
+    p.matrix = m
+    p.scale_type = .Matrix
+    p
+}
+
+pub fn ShapeableImageProps.with_bg(move p: ShapeableImageProps, c: zrowui_core_tree.Color) -> ShapeableImageProps {
+    p.bg_color = .Some(c)
+    p
+}
+
+pub fn ShapeableImageProps.with_image(move p: ShapeableImageProps, image_id: u64) -> ShapeableImageProps {
+    p.image_id = image_id
+    p
+}
+
+pub fn ShapeableImageProps.with_vector_key(move p: ShapeableImageProps, key: str, tint: Option<zrowui_core_tree.Color>) -> ShapeableImageProps {
+    p.vector_key = key.clone()
+    p.vector_tint = tint
+    p
+}
+
+pub fn ShapeableImageProps.with_ax_label(move p: ShapeableImageProps, label: str) -> ShapeableImageProps {
+    p.ax_label = label.clone()
+    p
+}
+
+fn trace_corner(
+    mut vb: zrowui_core_anim.VectorBuilder,
+    x: f32,
+    y: f32,
+    dx: f32,
+    dy: f32,
+    size: f32,
+    family: CornerFamily,
+) {
+    let k = 0.55228475f32
+    zrowui_core_anim.vector_builder_line_to(mut vb, x - dx * size, y - dy * size)
+    if size > 0.0f32 {
+        if family == .Rounded {
+            let ctrl = size * (1.0f32 - k)
+            zrowui_core_anim.vector_builder_cubic_to(
+                mut vb,
+                x - dx * ctrl,
+                y - dy * ctrl,
+                x - dy * ctrl,
+                y + dx * ctrl,
+                x - dy * size,
+                y + dx * size,
+            )
+        } else {
+            zrowui_core_anim.vector_builder_line_to(mut vb, x - dy * size, y + dx * size)
+        }
+    }
+}
+
+fn trace_shape_polygon(
+    mut vb: zrowui_core_anim.VectorBuilder,
+    ox: f32,
+    oy: f32,
+    w: f32,
+    h: f32,
+    s: ShapeAppearance,
+) {
+    zrowui_core_anim.vector_builder_move_to(mut vb, ox + s.tl_radius, oy)
+    trace_corner(mut vb, ox + w, oy, 1.0f32, 0.0f32, s.tr_radius, s.tr_family)
+    trace_corner(mut vb, ox + w, oy + h, 0.0f32, 1.0f32, s.br_radius, s.br_family)
+    trace_corner(mut vb, ox, oy + h, -1.0f32, 0.0f32, s.bl_radius, s.bl_family)
+    trace_corner(mut vb, ox, oy, 0.0f32, -1.0f32, s.tl_radius, s.tl_family)
+    zrowui_core_anim.vector_builder_close(mut vb)
+}
+
+/// Builds an even-odd polygon mask carving out cut/rounded corners so clipped children show
+/// the exact `ShapeAppearance` silhouette on every GPU backend.
+pub fn build_shape_mask_vector(
+    w: f32,
+    h: f32,
+    shape: ShapeAppearance,
+    mask_color: zrowui_core_tree.Color,
+) -> Vec<u8> {
+    let s = shape.clamped(w, h)
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, w, h])
+    zrowui_core_anim.vector_builder_layer(mut vb, .Fill, color_to_vec_rgba(mask_color), 0.0f32, .Butt, .Miter, 4.0f32, .EvenOdd)
+    // Outer rectangle
+    zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, w, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, w, h)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, h)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Inner cutout matching exact corners
+    trace_shape_polygon(mut vb, 0.0f32, 0.0f32, w, h, s)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Builds the centered stroke outline for a cut or mixed-corner `ShapeAppearance`.
+pub fn build_shape_stroke_vector(
+    w: f32,
+    h: f32,
+    shape: ShapeAppearance,
+    stroke_color: zrowui_core_tree.Color,
+    stroke_width: f32,
+) -> Vec<u8> {
+    let s = shape.clamped(w, h)
+    let pad = stroke_width * 0.5f32
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, w + stroke_width, h + stroke_width])
+    zrowui_core_anim.vector_builder_stroke(mut vb, color_to_vec_rgba(stroke_color), stroke_width)
+    trace_shape_polygon(mut vb, pad, pad, w, h, s)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Renders a Material 3 `ShapeableImageView` with explicit intrinsic source dimensions for exact
+/// aspect-ratio scaling (`FitCenter`, `FitStart`, `FitEnd`, `FitXY`, `CenterCrop`, `CenterInside`, `Matrix`).
+pub fn shapeable_image_view_with_aspect<Msg>(
+    th: MaterialTheme,
+    props: ShapeableImageProps,
+    src_w: f32,
+    src_h: f32,
+    move vector_bytes_opt: Option<Vec<u8>>,
+) -> zrowui_ui.View<Msg> {
+    let inner_w = std.f32.max(1.0f32, props.width - props.pad_l - props.pad_r)
+    let inner_h = std.f32.max(1.0f32, props.height - props.pad_t - props.pad_b)
+    let s = props.shape.clamped(inner_w, inner_h)
+    let has_cut = s.has_cut()
+    let bg = props.bg_color ?? zrowui_ui.transparent()
+    let stroke_c = props.stroke_color ?? th.colors.outline_variant
+    let stroke_w = props.stroke_width
+
+    // Build drawable node (GPU uploaded image or vector bytes)
+    let draw_w = std.f32.max(1.0f32, inner_w - props.content_pad_l - props.content_pad_r)
+    let draw_h = std.f32.max(1.0f32, inner_h - props.content_pad_t - props.content_pad_b)
+    let has_src = src_w > 0.0f32 && src_h > 0.0f32
+    let eff_w = draw_w
+    let eff_h = draw_h
+    let align_mode: zrowui_ui.Align = .Center
+    let justify_mode: zrowui_ui.Justify = .Center
+    let draw_st = zrowui_ui.Style.new()
+    match props.scale_type {
+        .FitXY => {
+            eff_w = draw_w
+            eff_h = draw_h
+        },
+        .FitCenter => {
+            if has_src {
+                let sc = std.f32.min(draw_w / src_w, draw_h / src_h)
+                eff_w = src_w * sc
+                eff_h = src_h * sc
+            } else {
+                let side = std.f32.min(draw_w, draw_h)
+                eff_w = side
+                eff_h = side
+            }
+        },
+        .FitStart => {
+            align_mode = .Start
+            justify_mode = .Start
+            if has_src {
+                let sc = std.f32.min(draw_w / src_w, draw_h / src_h)
+                eff_w = src_w * sc
+                eff_h = src_h * sc
+            } else {
+                let side = std.f32.min(draw_w, draw_h)
+                eff_w = side
+                eff_h = side
+            }
+        },
+        .FitEnd => {
+            align_mode = .End
+            justify_mode = .End
+            if has_src {
+                let sc = std.f32.min(draw_w / src_w, draw_h / src_h)
+                eff_w = src_w * sc
+                eff_h = src_h * sc
+            } else {
+                let side = std.f32.min(draw_w, draw_h)
+                eff_w = side
+                eff_h = side
+            }
+        },
+        .CenterCrop => {
+            if has_src {
+                let sc = std.f32.max(draw_w / src_w, draw_h / src_h)
+                eff_w = src_w * sc
+                eff_h = src_h * sc
+            } else {
+                let side = std.f32.max(draw_w, draw_h)
+                eff_w = side
+                eff_h = side
+            }
+        },
+        .CenterInside => {
+            if has_src {
+                let sc = std.f32.min(1.0f32, std.f32.min(draw_w / src_w, draw_h / src_h))
+                eff_w = src_w * sc
+                eff_h = src_h * sc
+            } else {
+                let side = std.f32.min(draw_w, draw_h)
+                eff_w = side
+                eff_h = side
+            }
+        },
+        .Matrix => {
+            let (sx, sy, deg, skew_x_deg) = props.matrix.decompose()
+            draw_st = draw_st
+                .transform_origin(0.0f32, 0.0f32)
+                .translate(props.matrix.tx, props.matrix.ty)
+                .scale_xy(sx, sy)
+                .rotate(deg)
+            if std.f32.abs(skew_x_deg) > 0.001f32 {
+                draw_st = draw_st.skew_x(skew_x_deg)
+            }
+        },
+    }
+    draw_st = draw_st.width(eff_w).height(eff_h).flex_shrink(0.0f32)
+    let has_vector = vector_bytes_opt.is_some()
+    let drawable = if props.image_id != 0u64 && !has_vector {
+        zrowui_ui.image_view<Msg>(props.image_id, draw_st)
+    } else {
+        let dv = zrowui_ui.box_view<Msg>(draw_st, [])
+        match vector_bytes_opt {
+            .Some(bytes) => {
+                let vk = if !props.vector_key.is_empty() { props.vector_key.clone() } else { "m3-img-vec-${props.test_id}" }
+                dv = dv.with_vector(vk, move bytes, props.vector_tint)
+            },
+            .None => {},
+        }
+        dv
+    }
+
+    let content_st = zrowui_ui.Style.new()
+        .flex_grow(1.0f32)
+        .align_items(align_mode)
+        .justify_content(justify_mode)
+        .padding_tblr(props.content_pad_t, props.content_pad_r, props.content_pad_b, props.content_pad_l)
+        .background_color(bg)
+        .overflow(if props.crop_to_padding { .Hidden } else { .Visible })
+        .clip(props.crop_to_padding)
+    if !has_cut {
+        content_st = content_st.border_radius_each(s.tl_radius, s.tr_radius, s.br_radius, s.bl_radius)
+    }
+    let shape_kids: Vec<zrowui_ui.View<Msg>> = [
+        zrowui_ui.box_view<Msg>(content_st, [move drawable]),
+    ]
+
+    // Cut/mixed corner polygon clip mask + centered polygon stroke
+    if has_cut {
+        let fam_key = "${corner_family_tag(s.tl_family)}${corner_family_tag(s.tr_family)}${corner_family_tag(s.br_family)}${corner_family_tag(s.bl_family)}"
+        let rad_key = "${s.tl_radius.to_i32()}-${s.tr_radius.to_i32()}-${s.br_radius.to_i32()}-${s.bl_radius.to_i32()}"
+        let mask_rgba = color_to_vec_rgba(th.surface_color)
+        let mask_vec = build_shape_mask_vector(inner_w, inner_h, s, th.surface_color)
+        shape_kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).pointer_events(.None),
+                [],
+            ).with_vector(
+                "m3-shape-mask-${inner_w.to_i32()}x${inner_h.to_i32()}-${rad_key}-${fam_key}-${mask_rgba}",
+                move mask_vec,
+                .None,
+            ),
+        )
+        if stroke_w > 0.0f32 {
+            let stroke_rgba = color_to_vec_rgba(stroke_c)
+            let stroke_vec = build_shape_stroke_vector(inner_w, inner_h, s, stroke_c, stroke_w)
+            let half = stroke_w * 0.5f32
+            shape_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().position(.Absolute).inset(-half).pointer_events(.None),
+                    [],
+                ).with_vector(
+                    "m3-shape-stroke-${inner_w.to_i32()}x${inner_h.to_i32()}-${rad_key}-${fam_key}-${(stroke_w * 10.0f32).to_i32()}-${stroke_rgba}",
+                    move stroke_vec,
+                    .None,
+                ),
+            )
+        }
+    } else if stroke_w > 0.0f32 {
+        let half = stroke_w * 0.5f32
+        shape_kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .position(.Absolute)
+                    .inset(-half)
+                    .border(stroke_w, stroke_c)
+                    .border_radius_each(
+                        if s.tl_radius > 0.0f32 { s.tl_radius + half } else { 0.0f32 },
+                        if s.tr_radius > 0.0f32 { s.tr_radius + half } else { 0.0f32 },
+                        if s.br_radius > 0.0f32 { s.br_radius + half } else { 0.0f32 },
+                        if s.bl_radius > 0.0f32 { s.bl_radius + half } else { 0.0f32 },
+                    )
+                    .pointer_events(.None),
+                [],
+            ),
+        )
+    }
+
+    let shape_box = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(inner_w, inner_h).overflow(.Visible),
+        move shape_kids,
+    )
+    let outer_st = zrowui_ui.Style.new()
+        .size(props.width, props.height)
+        .padding_tblr(props.pad_t, props.pad_r, props.pad_b, props.pad_l)
+        .overflow(.Hidden)
+    let v = zrowui_ui.box_view<Msg>(outer_st, [move shape_box])
+    if !props.test_id.is_empty() {
+        v = v.with_test_id(props.test_id).with_key(props.test_id)
+    }
+    if !props.ax_label.is_empty() {
+        v = v.with_role("image").with_ax_label(props.ax_label)
+    }
+    v
+}
+
+/// Renders a Material 3 `ShapeableImageView` with rounded or cut corners, centered stroke,
+/// outer padding vs inner `contentPadding`, GPU image or vector drawable, and 2D matrix transforms.
+pub fn shapeable_image_view<Msg>(
+    th: MaterialTheme,
+    props: ShapeableImageProps,
+    move vector_bytes_opt: Option<Vec<u8>>,
+) -> zrowui_ui.View<Msg> {
+    shapeable_image_view_with_aspect<Msg>(th, props, 0.0f32, 0.0f32, move vector_bytes_opt)
+}

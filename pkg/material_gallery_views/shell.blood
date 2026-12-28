@@ -1,0 +1,394 @@
+namespace zrowui_material_gallery_views
+
+// The frame around the demos: the bar at the top, the list at the side, the settings, the search, the page of a demo and its API.
+// The frame is one quiet colour (surface_container); what is shown lies on it as one sheet (surface).
+
+/// Under this width the list at the side becomes a drawer.
+const SHELL_WIDE: f32 = 900.0f32
+
+fn shell_set_theme(i: u64) -> GalleryMsg { .SetDark(i == 1u64) }
+fn shell_set_contrast(i: u64) -> GalleryMsg { .SetContrast(i) }
+fn shell_set_direction(i: u64) -> GalleryMsg { .SetRtl(i == 1u64) }
+
+fn shell_nothing(key: str) -> zrowui_ui.View<GalleryMsg> {
+    zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().position(.Absolute).size(0.0f32, 0.0f32), []).with_key(key)
+}
+
+fn shell_top_bar(th: zrowui_material.MaterialTheme, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    let cs = th.colors
+    let search = "Search components"
+    zrowui_ui.box_view<GalleryMsg>(
+        th.row_style(zrowui_ui.Style.new().min_height(64.0f32).padding_xy(12.0f32, 8.0f32).gap(4.0f32).align_items(.Center).flex_shrink(0.0f32)),
+        [
+            zrowui_ui.box_view<GalleryMsg>(
+                th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(4.0f32).flex_grow(1.0f32).flex_shrink(1.0f32).flex_basis(0.0f32).min_width(0.0f32)),
+                [
+                    zrowui_material.icon_button<GalleryMsg>(
+                        th, zrowui_material.IconButtonProps.new(.Menu, "All components").with_test_id("nav-menu-btn").with_tooltip("All components"), .ToggleSidebar,
+                    ).hide_from(SHELL_WIDE),
+                    zrowui_ui.box_view<GalleryMsg>(
+                        zrowui_ui.Style.new().min_height(48.0f32).min_width(0.0f32).flex_shrink(1.0f32).justify_content(.Center).padding_xy(12.0f32, 0.0f32).border_radius(24.0f32).clip(true).cursor(.Pointer),
+                        [
+                            zrowui_material.m3_state_layer<GalleryMsg>("home", cs.on_surface, 24.0f32, false, true),
+                            zrowui_ui.text<GalleryMsg>("Material 3", demo_type(th, .TitleLarge).color(cs.on_surface).ellipsis()).with_key("header-title"),
+                        ],
+                    ).with_key("header-home").with_test_id("header-title").group("home").with_role("button").with_ax_label("Material 3, first page")
+                    .with_focusable(true).when(.FocusVisible, zrowui_material.m3_focus_ring(th)).with_cue("pick").on_click(.GoOverview),
+                ],
+            ).with_key("top-left"),
+            zrowui_ui.box_view<GalleryMsg>(
+                th.row_style(
+                    zrowui_ui.Style.new().width(360.0f32).flex_shrink(1.0f32).height(48.0f32).padding_xy(16.0f32, 0.0f32).gap(12.0f32).align_items(.Center)
+                        .border_radius(24.0f32).background_color(cs.surface_container_highest).clip(true).cursor(.Pointer),
+                ),
+                [
+                    zrowui_material.m3_state_layer<GalleryMsg>("find", cs.on_surface, 24.0f32, false, true),
+                    zrowui_material.material_icon<GalleryMsg>(.Search, 20.0f32, cs.on_surface_variant),
+                    zrowui_ui.text<GalleryMsg>(search, demo_type(th, .BodyLarge).color(cs.on_surface_variant).ellipsis()).with_key("find-word"),
+                ],
+            ).with_key("btn-search-field").with_test_id("btn-search-field").group("find").with_role("button").with_ax_label(search)
+            .with_focusable(true).when(.FocusVisible, zrowui_material.m3_focus_ring(th)).with_cue("press")
+            .tooltip("Ctrl+K or Cmd+K", zrowui_ui.AnchoredPlacement.below())
+            .on_click(.OpenSearch).hide_below(720.0f32),
+            zrowui_ui.box_view<GalleryMsg>(
+                th.row_style(zrowui_ui.Style.new().align_items(.Center).justify_content(.End).gap(4.0f32).flex_grow(1.0f32).flex_basis(0.0f32)),
+                [
+                    zrowui_material.icon_button<GalleryMsg>(th, zrowui_material.IconButtonProps.new(.Search, search).with_test_id("btn-search").with_tooltip("Search"), .OpenSearch).hide_from(720.0f32),
+                    zrowui_material.icon_button<GalleryMsg>(
+                        th,
+                        zrowui_material.IconButtonProps.new(if st.dark { .Sun } else { .Moon }, if st.dark { "Light theme" } else { "Dark theme" }).with_test_id("btn-theme")
+                            .with_tooltip(if st.dark { "Light theme" } else { "Dark theme" }),
+                        .ToggleTheme,
+                    ),
+                    zrowui_material.icon_button<GalleryMsg>(
+                        th,
+                        zrowui_material.IconButtonProps.new(.SlidersHorizontal, "Display").with_test_id("btn-settings").with_checked(st.settings_open).with_tooltip(if st.settings_open { "" } else { "Display" }),
+                        .ToggleSettings,
+                    ),
+                ],
+            ).with_key("top-right").below(720.0f32, zrowui_ui.Style.new().flex_grow(0.0f32).flex_basis(148.0f32).flex_shrink(0.0f32)),
+        ],
+    ).with_key("gallery-top-bar").with_test_id("gallery-top-bar")
+}
+
+fn shell_setting(th: zrowui_material.MaterialTheme, name: str, move control: zrowui_ui.View<GalleryMsg>) -> zrowui_ui.View<GalleryMsg> {
+    zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(8.0f32), [zrowui_material.m3_text<GalleryMsg>(th, name, .LabelLarge, th.colors.on_surface_variant), move control]).with_key("set-$name")
+}
+
+fn shell_pick(th: zrowui_material.MaterialTheme, id: str, label: str, move items: Vec<zrowui_material.SegmentItem>, at: str, msg: fn(u64) -> GalleryMsg) -> zrowui_ui.View<GalleryMsg> {
+    zrowui_material.segmented_buttons<GalleryMsg>(
+        th, zrowui_material.SegmentedButtonsProps.new(id, label, move items).with_selection_required(true).with_multi_select(false).with_show_checked_icon(false),
+        zrowui_material.SegmentedButtonsState.from_selected([at.clone()], false, true), msg,
+    )
+}
+
+/// How the page is shown: what every control says is what it does.
+fn shell_settings(th: zrowui_material.MaterialTheme, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    if !st.settings_open { return shell_nothing("settings-closed") }
+    let cs = th.colors
+    let scale = (FONT_SCALES[st.font_scale_idx % 5u64] * 100.0f32 + 0.5f32).to_u32()
+    let contrast = match st.contrast { .Standard => "0", .Medium => "1", .High => "2" }
+    let panel = zrowui_ui.scroll_area<GalleryMsg>(
+        zrowui_ui.Style.new().width(344.0f32).max_height(560.0f32).padding(24.0f32).border_radius(28.0f32).background_color(cs.surface_container_high),
+        [
+            zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().gap(20.0f32), [
+                shell_setting(th, "Theme", shell_pick(th, "set-theme", "Theme", [zrowui_material.SegmentItem.new("0", "Light"), zrowui_material.SegmentItem.new("1", "Dark")], if st.dark { "1" } else { "0" }, shell_set_theme)),
+                shell_setting(th, "Contrast", shell_pick(
+                    th, "set-contrast", "Contrast", [zrowui_material.SegmentItem.new("0", "Normal"), zrowui_material.SegmentItem.new("1", "Medium"), zrowui_material.SegmentItem.new("2", "High")], contrast, shell_set_contrast,
+                )),
+                shell_setting(th, "Text direction", shell_pick(
+                    th, "set-direction", "Text direction", [zrowui_material.SegmentItem.new("0", "Left to right"), zrowui_material.SegmentItem.new("1", "Right to left")], if st.rtl { "1" } else { "0" }, shell_set_direction,
+                )),
+                zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).align_items(.Center).justify_content(.SpaceBetween).gap(8.0f32)), [
+                    zrowui_material.m3_text<GalleryMsg>(th, "Text size", .LabelLarge, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().flex_shrink(1.0f32).min_width(0.0f32)),
+                    zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(4.0f32).flex_shrink(0.0f32)), [
+                        zrowui_material.icon_button<GalleryMsg>(th, zrowui_material.IconButtonProps.new(.Minus, "Smaller text").with_test_id("btn-font-smaller").with_disabled(st.font_scale_idx == 0u64), .FontSmaller),
+                        zrowui_material.m3_text<GalleryMsg>(th, "$scale%", .LabelLarge, cs.on_surface).with_test_id("font-scale-now")
+                            .merge_style(zrowui_ui.Style.new().tabular_nums().min_width(44.0f32).text_align(.Center)),
+                        zrowui_material.icon_button<GalleryMsg>(th, zrowui_material.IconButtonProps.new(.Plus, "Larger text").with_test_id("btn-font-larger").with_disabled(st.font_scale_idx == 4u64), .FontLarger),
+                    ]).with_key("font-steps"),
+                ]).with_key("set-font"),
+                zrowui_material.material_switch<GalleryMsg>(
+                    th, zrowui_material.SwitchProps.new("btn-motion", "Reduce motion", st.reduced_motion), zrowui_material.SwitchState.new(st.reduced_motion), .ToggleReducedMotion, .Nothing, .Nothing, .Nothing,
+                ),
+            ]).with_key("settings-col"),
+        ],
+    ).with_key("settings").with_test_id("settings").with_role("dialog").with_ax_label("Display")
+    .with_transition(zrowui_material.m3_emphasized_decel(200u16))
+    .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.94f32))
+    .with_exit(zrowui_engine.ExitMotion.fade(zrowui_material.m3_emphasized_accel(120u16)).to_scale(0.97f32))
+    .anchored_to("btn-settings", zrowui_ui.AnchoredPlacement.below().align(.End).offset(8.0f32))
+    .on_top().with_focus_trap(true).on_dismiss(.CloseSettings)
+    zrowui_material.with_elevation<GalleryMsg>(move panel, 2u32, th.dark)
+}
+
+fn shell_list_row(th: zrowui_material.MaterialTheme, key: str, title: str, on: bool, move msg: GalleryMsg) -> zrowui_ui.View<GalleryMsg> {
+    let cs = th.colors
+    let ink = if on { cs.on_secondary_container } else { cs.on_surface_variant }
+    zrowui_ui.box_view<GalleryMsg>(
+        th.row_style(
+            zrowui_ui.Style.new().min_height(40.0f32).padding_xy(16.0f32, 0.0f32).align_items(.Center).border_radius(20.0f32).clip(true).cursor(.Pointer)
+                .background_color(if on { cs.secondary_container } else { zrowui_ui.transparent() }),
+        ),
+        [
+            zrowui_material.m3_state_layer<GalleryMsg>(key, ink, 20.0f32, false, true),
+            zrowui_ui.text<GalleryMsg>(title, demo_type(th, if on { .LabelLargeEmphasized } else { .LabelLarge }).color(ink).ellipsis())
+                .with_key("$key-t").tooltip_when_cut(zrowui_ui.AnchoredPlacement.right()),
+        ],
+    ).with_key(key).with_test_id(key).group(key).with_role("button").with_ax_label(title).with_focusable(true).with_state(.Selected, on)
+    .keep_in_view(on).with_cue("pick").when(.FocusVisible, zrowui_material.m3_focus_ring(th)).on_click(move msg)
+}
+
+fn sidebar_list(th: zrowui_material.MaterialTheme, st: GalleryState, prefix: str) -> zrowui_ui.View<GalleryMsg> {
+    let rows: Vec<zrowui_ui.View<GalleryMsg>> = [shell_list_row(th, "$prefix-ov", "Overview", st.selected.is_none(), .GoOverview)]
+    for si in 0u64..CATEGORY_COUNT {
+        let cat = ALL_CATEGORIES[si]
+        rows.push(
+            zrowui_material.m3_text<GalleryMsg>(th, cat.title(), .TitleSmall, th.colors.on_surface)
+                .merge_style(zrowui_ui.Style.new().padding_tblr(20.0f32, 16.0f32, 6.0f32, 16.0f32)).with_key("$prefix-cat-$si"),
+        )
+        let demos = cat.demos()
+        for di in 0u64..demos.len() {
+            let demo = demos[di]
+            let idx = demo_index_of(demo)
+            let on = if st.selected is .Some(s) { s == demo } else { false }
+            rows.push(shell_list_row(th, "$prefix-item-$idx", demo.title(), on, gal_open_demo_msg(idx)))
+        }
+    }
+    zrowui_ui.scroll_area<GalleryMsg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).min_height(0.0f32).padding_tblr(4.0f32, 12.0f32, 24.0f32, 12.0f32).edge_fade(zrowui_core_tree.EdgeFade.y(16.0f32)),
+        [zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new(), move rows).with_key("$prefix-col")],
+    ).with_key("$prefix-scroll").with_role("navigation").with_ax_label("All components")
+}
+
+fn shell_drawer(th: zrowui_material.MaterialTheme, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    if !st.sidebar_open { return shell_nothing("modal-drawer-closed") }
+    let cs = th.colors
+    let from = if th.rtl { 304.0f32 } else { -304.0f32 }
+    let shape = if th.rtl {
+        zrowui_ui.Style.new().border_radius_each(16.0f32, 0.0f32, 0.0f32, 16.0f32)
+    } else {
+        zrowui_ui.Style.new().border_radius_each(0.0f32, 16.0f32, 16.0f32, 0.0f32)
+    }
+    let panel = zrowui_ui.col<GalleryMsg>(
+        shape.width(304.0f32).height_pct(100.0f32).background_color(cs.surface_container_low).clip(true),
+        [
+            zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().min_height(64.0f32).padding_tblr(8.0f32, 8.0f32, 0.0f32, 28.0f32).justify_content(.SpaceBetween).align_items(.Center)), [
+                zrowui_material.m3_text<GalleryMsg>(th, "Material 3", .TitleLarge, cs.on_surface),
+                zrowui_material.icon_button<GalleryMsg>(th, zrowui_material.IconButtonProps.new(.Close, "Close").with_test_id("drawer-close-btn"), .CloseSidebar),
+            ]).with_key("drawer-head"),
+            sidebar_list(th, st, "mdrawer"),
+        ],
+    ).with_key("modal-drawer-panel").with_test_id("modal-drawer").with_role("dialog").with_ax_label("All components").with_focus_trap(true)
+    .with_transition(zrowui_material.m3_emphasized_decel(300u16))
+    .with_enter(zrowui_engine.EnterMotion.still().from_offset(from, 0.0f32).nested())
+    .with_exit(zrowui_engine.ExitMotion.still(zrowui_material.m3_emphasized_accel(200u16)).to_offset(from, 0.0f32))
+    zrowui_ui.box_view<GalleryMsg>(
+        zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).align_items(if th.rtl { .End } else { .Start })
+            .background_color(zrowui_material.alpha(zrowui_ui.hex(0x000000u32), 0.32f32)),
+        [move panel],
+    ).with_key("modal-drawer-scrim").with_transition(zrowui_material.m3_standard(200u16)).with_enter(zrowui_engine.EnterMotion.fade()).with_exit(zrowui_engine.ExitMotion.fade(zrowui_material.m3_standard(200u16)))
+    .on_top().on_dismiss(.CloseSidebar).hide_from(SHELL_WIDE)
+}
+
+fn shell_api_row(th: zrowui_material.MaterialTheme, line: str, wanted: str, i: u64) -> zrowui_ui.View<GalleryMsg> {
+    let cs = th.colors
+    let cut: Option<u64> = try line.find("\t")
+    let (name, kind) = match cut {
+        .Some(at) => (line[0u64..at].clone(), line[(at + 1u64)..line.len()].clone()),
+        .None => (line.clone(), ""),
+    }
+    let on = !wanted.is_empty() && name == wanted
+    zrowui_ui.col<GalleryMsg>(
+        zrowui_ui.Style.new().min_width(0.0f32).gap(2.0f32).padding_xy(12.0f32, 8.0f32).border_radius(12.0f32)
+            .background_color(if on { cs.secondary_container } else { zrowui_ui.transparent() }),
+        [
+            zrowui_ui.text<GalleryMsg>(name, demo_type(th, .LabelLarge).color(if on { cs.on_secondary_container } else { cs.on_surface })),
+            zrowui_ui.text<GalleryMsg>(kind, demo_type(th, .BodySmall).color(if on { cs.on_secondary_container } else { cs.on_surface_variant })),
+        ],
+    ).with_key("api-row-$i").keep_in_view(on)
+}
+
+/// The fields and functions of the types behind a demo, one type at a time, in as many columns as fit.
+fn shell_api(th: zrowui_material.MaterialTheme, demo: DemoId, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    let cs = th.colors
+    let names = demo.api_names()
+    let at = 0u64
+    let wanted = ""
+    for i in 0u64..names.len() {
+        if st.focused_api == names[i] { at = i }
+        if st.focused_api.starts_with("${names[i]}.") {
+            at = i
+            wanted = st.focused_api[(names[i].len() + 1u64)..st.focused_api.len()].clone()
+        }
+    }
+    let kids: Vec<zrowui_ui.View<GalleryMsg>> = [
+        zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).justify_content(.SpaceBetween).gap(16.0f32).flex_wrap(.Wrap)), [
+            zrowui_material.m3_text<GalleryMsg>(th, "API", .TitleLarge, cs.on_surface).with_role("heading"),
+            zrowui_material.material_button<GalleryMsg>(
+                th, zrowui_material.ButtonProps.new(if st.show_api_panel { "Hide" } else { "Show" }).with_test_id("btn-api").with_variant(.Text), .None, .ToggleApiPanel,
+            ),
+        ]).with_key("api-head"),
+    ]
+    if st.show_api_panel {
+        let chips: Vec<zrowui_ui.View<GalleryMsg>> = []
+        for i in 0u64..names.len() {
+            let name = names[i]
+            chips.push(zrowui_material.chip<GalleryMsg>(th, zrowui_material.ChipProps.new("api-type-$name", name, .Filter).with_selected(i == at).with_show_checked_icon(false), .Some(.SelectApi { name: name.clone() }), .None))
+        }
+        let rows: Vec<zrowui_ui.View<GalleryMsg>> = []
+        let text = api_signature_text(names[at])
+        let n = 0u64
+        for line in text.split("\n") {
+            rows.push(shell_api_row(th, line, wanted, n))
+            n += 1u64
+        }
+        kids.push(zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).gap(8.0f32)), move chips).with_key("api-types"))
+        kids.push(
+            zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().width_pct(100.0f32).grid_cols(3u32).col_gap(16.0f32).row_gap(4.0f32), move rows)
+                .with_key("api-grid-${names[at]}").with_test_id("api-grid")
+                .below(820.0f32, zrowui_ui.Style.new().grid_cols(2u32)).below(520.0f32, zrowui_ui.Style.new().grid_cols(1u32)),
+        )
+    }
+    zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(12.0f32).padding_top(24.0f32), move kids).with_key("api-panel").with_test_id("api-panel")
+}
+
+/// The way to the component before or after this one.
+fn shell_step(th: zrowui_material.MaterialTheme, test_id: str, idx: u64, on: bool, back: bool) -> zrowui_ui.View<GalleryMsg> {
+    if !on { return zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().size(1.0f32, 1.0f32), []).with_key(test_id) }
+    let p = zrowui_material.ButtonProps.new(ALL_DEMOS[idx].title()).with_test_id(test_id).with_variant(.Text)
+    let left: zrowui_material.IconId = if back != th.rtl { .ArrowLeft } else { .ArrowRight }
+    zrowui_material.material_button<GalleryMsg>(th, if back { p.with_icon(left) } else { p.with_trailing_icon(left) }, .None, gal_open_demo_msg(idx))
+}
+
+fn shell_demo_page(th: zrowui_material.MaterialTheme, demo: DemoId, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    let cs = th.colors
+    let idx = demo_index_of(demo)
+    zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(24.0f32), [
+        zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().gap(8.0f32), [
+            zrowui_material.m3_text<GalleryMsg>(th, demo.title(), .HeadlineLarge, cs.on_surface).with_role("heading"),
+            zrowui_material.m3_text<GalleryMsg>(th, demo.description(), .BodyLarge, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().max_width(640.0f32).align_self(if th.rtl { .End } else { .Start })),
+        ]).with_key("demo-header"),
+        demo_content_view(th, demo, st),
+        shell_api(th, demo, st),
+        zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).justify_content(.SpaceBetween).flex_wrap(.Wrap).gap(8.0f32).padding_top(16.0f32)), [
+            shell_step(th, "demo-prev", if idx > 0u64 { idx - 1u64 } else { 0u64 }, idx > 0u64, true),
+            shell_step(th, "demo-next", if idx + 1u64 < DEMO_COUNT { idx + 1u64 } else { idx }, idx + 1u64 < DEMO_COUNT, false),
+        ]).with_key("demo-steps"),
+    ]).with_key("demo-page-$idx")
+}
+
+pub fn view_gallery(st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    let th = st.theme()
+    let cs = th.colors
+    let (page_key, page) = match st.selected {
+        .Some(demo) => ("demo-${demo_index_of(demo)}", shell_demo_page(th, demo, st)),
+        .None => ("overview", overview_view(th, st.overview_st).map<OverviewMsg, GalleryMsg>(gal_wrap_overview)),
+    }
+    let sheet = zrowui_ui.scroll_area<GalleryMsg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32)
+            .align_items(.Center).border_radius_each(24.0f32, 24.0f32, 0.0f32, 0.0f32).background_color(cs.surface).clip(true),
+        [
+            zrowui_ui.box_view<GalleryMsg>(
+                zrowui_ui.Style.new().width_pct(100.0f32).max_width(1080.0f32).padding_tblr(32.0f32, 32.0f32, 64.0f32, 32.0f32),
+                [zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().width_pct(100.0f32), [move page]).with_key("page-room").container()],
+            ).with_key("page-in-$page_key").below(720.0f32, zrowui_ui.Style.new().padding_tblr(20.0f32, 16.0f32, 48.0f32, 16.0f32)),
+        ],
+    ).with_key("page-$page_key").with_test_id(if st.selected.is_some() { "demo-scroll" } else { "overview-scroll" })
+    let side = zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().width(256.0f32).flex_shrink(0.0f32), [sidebar_list(th, st, "side")]).with_key("gallery-sidebar").hide_below(SHELL_WIDE)
+    let body = zrowui_ui.box_view<GalleryMsg>(
+        th.row_style(zrowui_ui.Style.new().flex_grow(1.0f32).min_height(0.0f32)),
+        [
+            move side,
+            move sheet,
+            zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().width(12.0f32).flex_shrink(0.0f32), []).with_key("body-edge").hide_below(SHELL_WIDE),
+        ],
+    ).with_key("gallery-body")
+    zrowui_ui.col<GalleryMsg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).min_height(0.0f32).background_color(cs.surface_container),
+        [shell_top_bar(th, st), move body, shell_settings(th, st), shell_drawer(th, st), search_overlay(th, st)],
+    )
+    .with_key("gallery-root")
+    .with_test_id("gallery-root")
+    .container()
+    .on_key("Meta+k", .OpenSearch)
+    .on_key("Ctrl+k", .OpenSearch)
+}
+
+fn search_overlay(th: zrowui_material.MaterialTheme, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    if !st.search_open { return shell_nothing("search-closed") }
+    let cs = th.colors
+    let hits = search_catalog(st.search_query, st.search_cat)
+    let chips: Vec<zrowui_ui.View<GalleryMsg>> = [
+        zrowui_material.chip<GalleryMsg>(th, zrowui_material.ChipProps.new("scat-all", "All", .Filter).with_selected(st.search_cat.is_none()).with_show_checked_icon(false), .Some(.SearchClearCat), .None),
+    ]
+    for ci in 0u64..CATEGORY_COUNT {
+        let cat = ALL_CATEGORIES[ci]
+        let on = if st.search_cat is .Some(c) { c == cat } else { false }
+        chips.push(zrowui_material.chip<GalleryMsg>(th, zrowui_material.ChipProps.new("scat-$ci", cat.title(), .Filter).with_selected(on).with_show_checked_icon(false), .Some(gal_search_cat_msg(ci)), .None))
+    }
+    let rows: Vec<zrowui_ui.View<GalleryMsg>> = []
+    if hits.is_empty() {
+        rows.push(zrowui_ui.box_view<GalleryMsg>(zrowui_ui.Style.new().padding(32.0f32).align_items(.Center), [
+            zrowui_material.m3_text<GalleryMsg>(th, "Nothing found. Try the name of a component, such as Slider.", .BodyMedium, cs.on_surface_variant).merge_style(zrowui_ui.Style.new().text_align(.Center)),
+        ]).with_key("search-empty"))
+    }
+    for hi in 0u64..hits.len() {
+        let h = hits[hi]
+        let on = hi == st.search_highlight
+        let grp = "search-hit-$hi"
+        let ink = if on { cs.on_secondary_container } else { cs.on_surface }
+        rows.push(
+            zrowui_ui.box_view<GalleryMsg>(
+                th.row_style(
+                    zrowui_ui.Style.new().min_height(56.0f32).padding_xy(16.0f32, 8.0f32).gap(16.0f32).align_items(.Center).border_radius(16.0f32).clip(true).cursor(.Pointer)
+                        .background_color(if on { cs.secondary_container } else { zrowui_ui.transparent() }),
+                ),
+                [
+                    zrowui_material.m3_state_layer<GalleryMsg>(grp, ink, 16.0f32, false, true),
+                    zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).gap(2.0f32), [
+                        zrowui_material.m3_text<GalleryMsg>(th, h.demo.title(), .BodyLarge, ink),
+                        zrowui_ui.text<GalleryMsg>(
+                            if h.is_title_match { h.demo.category().title() } else { h.matched_api.clone() },
+                            demo_type(th, .BodySmall).color(if on { cs.on_secondary_container } else { cs.on_surface_variant }).ellipsis(),
+                        ),
+                    ]).with_key("sh-t-$hi"),
+                ],
+            ).with_key(grp).with_test_id(grp).group(grp).with_role("button").with_ax_label(h.demo.title()).with_focusable(true).keep_in_view(on)
+            .when(.FocusVisible, zrowui_material.m3_focus_ring(th)).with_cue("pick")
+            .on_click(.SelectSearchHit { demo_idx: demo_index_of(h.demo), matched_api: h.matched_api.clone() }),
+        )
+    }
+    let input = zrowui_ui.text_field<GalleryMsg>(
+        "gallery-search-input", st.search_query, "Search components",
+        zrowui_material.type_role_style(th, .BodyLarge).flex_grow(1.0f32).min_width(0.0f32).height(56.0f32).padding_xy(4.0f32, 0.0f32).background_color(zrowui_ui.transparent()).color(cs.on_surface),
+    ).with_key("gallery-search-input").with_test_id("gallery-search-input").autofocus()
+    .on_change(.SearchChanged).on_submit(.SearchSubmit).on_key_down(.SearchKey)
+    let dialog = zrowui_ui.col<GalleryMsg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).max_width(600.0f32).max_height(560.0f32).border_radius(28.0f32).background_color(cs.surface_container_high).clip(true),
+        [
+            zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(12.0f32).padding_tblr(0.0f32, 8.0f32, 0.0f32, 20.0f32)), [
+                zrowui_material.material_icon<GalleryMsg>(.Search, 24.0f32, cs.on_surface_variant),
+                move input,
+                zrowui_material.icon_button<GalleryMsg>(th, zrowui_material.IconButtonProps.new(.Close, "Close search").with_test_id("search-close"), .CloseSearch),
+            ]).with_key("search-bar-row"),
+            zrowui_material.material_divider<GalleryMsg>(th, zrowui_material.DividerProps.horizontal()),
+            zrowui_ui.scroll_area_x<GalleryMsg>(
+                zrowui_ui.Style.new().flex_shrink(0.0f32).padding_xy(16.0f32, 8.0f32).edge_fade(zrowui_core_tree.EdgeFade.x(16.0f32)),
+                [zrowui_ui.box_view<GalleryMsg>(th.row_style(zrowui_ui.Style.new().gap(8.0f32)), move chips).with_key("search-chips-row")],
+            ).with_key("search-chips-scroll").wheel_sideways(),
+            zrowui_ui.scroll_area<GalleryMsg>(
+                zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_height(0.0f32).padding_tblr(0.0f32, 8.0f32, 8.0f32, 8.0f32),
+                [zrowui_ui.col<GalleryMsg>(zrowui_ui.Style.new(), move rows).with_key("search-hits-col")],
+            ).with_key("search-hits-scroll"),
+        ],
+    ).with_key("search-dialog").with_test_id("search-dialog").with_role("dialog").with_ax_label("Search components").with_focus_trap(true)
+    .with_transition(zrowui_material.m3_emphasized_decel(200u16))
+    .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32).nested())
+    .with_exit(zrowui_engine.ExitMotion.fade(zrowui_material.m3_emphasized_accel(120u16)).to_scale(0.97f32))
+    zrowui_ui.box_view<GalleryMsg>(
+        zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).padding_xy(16.0f32, 72.0f32).align_items(.Center).justify_content(.Start)
+            .background_color(zrowui_material.alpha(zrowui_ui.hex(0x000000u32), 0.32f32)),
+        [zrowui_material.with_elevation<GalleryMsg>(move dialog, 3u32, th.dark)],
+    ).with_key("search-backdrop").on_top().on_dismiss(.CloseSearch).below(720.0f32, zrowui_ui.Style.new().padding_xy(8.0f32, 8.0f32))
+}

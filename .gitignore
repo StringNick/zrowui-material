@@ -1,0 +1,10 @@
+target/
+.scriptc/
+.blood/
+*.png
+*.gif
+*.y4m
+*.tsv
+*.log
+*.dylib
+.DS_Store

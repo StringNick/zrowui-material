@@ -1,0 +1,1073 @@
+namespace zrowui_material
+
+// Comprehensive pure Blood state-machine unit tests and headless GPU AppSession
+// tests for Material 3 controls, navigation, overlays, pickers, and imagery.
+
+fn ctrl_test_near(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
+
+// ---------------------------------------------------------------------------
+// Actions: ButtonState, FabState, SplitButtonState, ButtonGroup, FabMenu, SegmentedButtons
+// ---------------------------------------------------------------------------
+
+test "ButtonState, FabState, and SplitButtonState transitions" {
+    let bs = ButtonState.new()
+    bs.set_checkable(true)
+    assert !bs.is_checked()
+    bs.toggle()
+    assert bs.is_checked()
+    bs.set_text("Saved")
+    assert bs.text_override == .Some("Saved")
+    bs.clear_text()
+    assert bs.text_override.is_none()
+    bs.set_enabled(false)
+    assert bs.enabled_override == .Some(false)
+    bs.clear_enabled()
+    assert bs.enabled_override.is_none()
+    bs.press_down(12.0f32, 8.0f32)
+    assert bs.ripple.active && bs.ripple.seq == 1u32
+    bs.press_up()
+    assert !bs.ripple.active
+
+    let fs = FabState.new(true)
+    assert fs.is_extended() && fs.is_visible()
+    fs.shrink()
+    assert !fs.is_extended()
+    fs.extend()
+    assert fs.is_extended()
+    fs.hide()
+    assert !fs.is_visible()
+    fs.show()
+    assert fs.is_visible()
+
+    let sb = SplitButtonState.new()
+    assert !sb.is_expanded()
+    sb.toggle()
+    assert sb.is_expanded()
+    sb.set_expanded(false)
+    assert !sb.is_expanded()
+}
+
+test "ButtonGroupState and compute_button_group_deltas conserve total row width" {
+    let th = MaterialTheme.light()
+    let items: Vec<ButtonGroupItem> = [
+        ButtonGroupItem.new("a", "One").with_resting_width(96.0f32),
+        ButtonGroupItem.new("b", "Two").with_resting_width(96.0f32).with_checked(false),
+        ButtonGroupItem.new("c", "Three").with_resting_width(96.0f32),
+    ]
+    let p_std = ButtonGroupProps.new("bg", items.clone())
+    let st = ButtonGroupState.new()
+    st.set_pressed(.Some(1u64))
+    let deltas = compute_button_group_deltas(th, p_std, st)
+    assert deltas.len() == 3u64
+    assert deltas[1] > 0.0f32
+    assert deltas[0] < 0.0f32 && deltas[2] < 0.0f32
+    assert ctrl_test_near(deltas[0] + deltas[1] + deltas[2], 0.0f32, 0.001f32)
+
+    // Connected group defaults to no width transfer.
+    let p_conn = ButtonGroupProps.new("bg-c", items.clone()).with_connected(true)
+    let d_conn = compute_button_group_deltas(th, p_conn, st)
+    assert ctrl_test_near(d_conn[0], 0.0f32, 0.001f32)
+    assert ctrl_test_near(d_conn[1], 0.0f32, 0.001f32)
+    assert ctrl_test_near(d_conn[2], 0.0f32, 0.001f32)
+
+    // Vertical group returns zeros.
+    let p_vert = ButtonGroupProps.new("bg-v", move items).with_vertical(true)
+    let d_vert = compute_button_group_deltas(th, p_vert, st)
+    assert ctrl_test_near(d_vert[1], 0.0f32, 0.001f32)
+
+    st.toggle_checked("b")
+    assert st.is_checked("b")
+    st.toggle_checked("b")
+    assert !st.is_checked("b")
+}
+
+test "fab_menu_focus_initial skips disabled items, wraps, and ignores case" {
+    let items: Vec<FabMenuItem> = [
+        FabMenuItem.new("m0", "  Alpha"),
+        FabMenuItem.new("m1", "Beta").with_disabled(true),
+        FabMenuItem.new("m2", "bookmark"),
+        FabMenuItem.new("m3", "Archive"),
+    ]
+    assert fab_menu_focus_initial(items, .None, "a") == .Some(0u64)
+    assert fab_menu_focus_initial(items, .Some(0u64), "a") == .Some(3u64)
+    assert fab_menu_focus_initial(items, .Some(3u64), "A") == .Some(0u64)
+    assert fab_menu_focus_initial(items, .None, "b") == .Some(2u64)
+    assert fab_menu_focus_initial(items, .None, "z").is_none()
+}
+
+test "SegmentedButtonsState enforces selection_required while clear_checked clears all" {
+    let st = SegmentedButtonsState.new(false, true)
+    st.check("day")
+    assert st.is_checked("day")
+    st.check("week")
+    assert !st.is_checked("day") && st.is_checked("week")
+    st.uncheck("week")
+    assert st.is_checked("week")
+    st.clear_checked()
+    assert st.get_checked_id().is_none()
+
+    let multi = SegmentedButtonsState.new(true, true)
+    multi.check("a")
+    multi.check("b")
+    multi.uncheck("a")
+    assert !multi.is_checked("a") && multi.is_checked("b")
+    multi.uncheck("b")
+    assert multi.is_checked("b")
+    multi.clear_checked()
+    assert multi.get_checked_ids().is_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Selection: SwitchState, switch_quadratic_velocity_x, CheckboxState, RadioGroup, ChipGroup
+// ---------------------------------------------------------------------------
+
+test "switch_quadratic_velocity_x and SwitchState fling vs tap vs drag cancel vs RTL" {
+    let vt = VelocityTracker.new()
+    vt.add(0.0f32, 0.0f32)
+    vt.add(10.0f32, 20.0f32)
+    assert ctrl_test_near(switch_quadratic_velocity_x(vt), 500.0f32, 1.0f32)
+
+    // Accelerating motion x(t) = 1000 * t^2 (in seconds): at t = 0.06s, dx/dt = 120 dp/s.
+    let vt_q = VelocityTracker.new()
+    vt_q.add(0.0f32, 0.0f32)
+    vt_q.add(0.4f32, 20.0f32)
+    vt_q.add(1.6f32, 40.0f32)
+    vt_q.add(3.6f32, 60.0f32)
+    assert ctrl_test_near(switch_quadratic_velocity_x(vt_q), 120.0f32, 2.0f32)
+
+    // Small movement within touch slop (8dp) is a tap, not a drag toggle.
+    let sw = SwitchState.new(false)
+    sw.drag_start(10.0f32, 10.0f32, 0.0f32, false)
+    assert !sw.drag_move(14.0f32, 11.0f32, 10.0f32, false)
+    assert !sw.drag_end(15.0f32, false, false)
+    assert !sw.checked
+
+    // Fling right commits ON even before midpoint (drag < 10dp).
+    sw.drag_start(0.0f32, 10.0f32, 0.0f32, false)
+    let _ = sw.drag_move(9.0f32, 10.0f32, 10.0f32, false)
+    assert sw.drag_end(12.0f32, false, false)
+    assert sw.checked
+
+    // Cancelled drag restores prior state.
+    sw.drag_start(20.0f32, 10.0f32, 0.0f32, false)
+    let _ = sw.drag_move(0.0f32, 10.0f32, 10.0f32, false)
+    assert !sw.drag_end(12.0f32, true, false)
+    assert sw.checked
+
+    // RTL flips drag sign: dragging left turns switch ON from OFF.
+    let sw_rtl = SwitchState.new(false)
+    sw_rtl.drag_start(20.0f32, 10.0f32, 0.0f32, true)
+    let _ = sw_rtl.drag_move(10.0f32, 10.0f32, 10.0f32, true)
+    assert sw_rtl.drag_end(12.0f32, false, true)
+    assert sw_rtl.checked
+}
+
+test "CheckboxState, RadioGroupState, ChipState, and ChipGroupState" {
+    let cb = CheckboxState.new(.Indeterminate)
+    assert cb.state.is_indeterminate()
+    assert cb.toggle() == .Checked
+    assert cb.is_checked()
+    assert cb.toggle() == .Unchecked
+    assert cb.toggle() == .Checked
+    cb.set_error(true, "Required")
+    assert cb.error && cb.error_label == "Required"
+    assert cb.state_description() == "Checked"
+    cb.set_description("All selected")
+    assert cb.state_description() == "All selected"
+
+    let r_items: Vec<RadioItem> = [
+        RadioItem.new("r1", "One"),
+        RadioItem.new("r2", "Two").with_disabled(true),
+        RadioItem.new("r3", "Three"),
+    ]
+    let rg = RadioGroupState.new(.Some("r1"))
+    assert !rg.check("r2", r_items)
+    assert rg.get_checked_id() == .Some("r1")
+    assert rg.check("r3", r_items)
+    assert rg.get_checked_id() == .Some("r3")
+    assert rg.clear_check()
+    assert rg.get_checked_id().is_none()
+
+    let cs = ChipState.new("Filter", false)
+    assert cs.toggle() && cs.checked
+    assert !cs.toggle() && !cs.checked
+
+    let cg = ChipGroupState.from_selected(["a", "b"], true, false)
+    assert cg.get_checked_chip_id() == .Some("a")
+    assert cg.check("b")
+    assert !cg.is_selected("a") && cg.is_selected("b")
+    assert cg.toggle("b")
+    assert cg.get_checked_chip_id().is_none()
+
+    let cg_req = ChipGroupState.new(true, true)
+    assert cg_req.check("x")
+    assert !cg_req.toggle("x")
+    assert cg_req.is_selected("x")
+    assert cg_req.clear_check()
+    assert cg_req.get_checked_chip_ids().is_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Fields: TextFieldState & SearchBarState
+// ---------------------------------------------------------------------------
+
+test "TextFieldState word-prefix filtering, end icon click guards, password toggle, and counter" {
+    let items: Vec<str> = ["New York", "San Francisco", "Yorkshire", "Berlin"]
+    let st = TextFieldState.new()
+    st.show_dropdown(items, "yo")
+    assert st.is_popup_showing()
+    assert st.filtered_indices.len() == 2u64
+    assert st.filtered_indices[0] == 0u64 && st.filtered_indices[1] == 2u64
+    assert st.move_highlight(1i32) && st.highlighted_item_index() == .Some(0u64)
+    assert st.move_highlight(1i32) && st.highlighted_item_index() == .Some(2u64)
+    assert st.move_highlight(1i32) && st.highlighted_item_index() == .Some(0u64)
+    st.dismiss_dropdown()
+    assert !st.is_popup_showing()
+
+    // Error icon refuses clicks for PasswordToggle, ClearText, and Custom, but allows DropdownMenu.
+    let p_pw = TextFieldProps.new("pw", "Password", "secret")
+        .with_end_icon_mode(.PasswordToggle)
+        .with_error_text("Too short")
+    assert !st.perform_end_icon_click(p_pw)
+    assert !st.password_visible
+
+    let p_pw_ok = TextFieldProps.new("pw", "Password", "secret")
+        .with_end_icon_mode(.PasswordToggle)
+    assert st.perform_end_icon_click(p_pw_ok)
+    assert st.password_visible
+    assert st.perform_end_icon_click(p_pw_ok)
+    assert !st.password_visible
+
+    let p_dd_err = TextFieldProps.new("city", "City", "")
+        .with_end_icon_mode(.DropdownMenu)
+        .with_dropdown_items(["Alpha", "Beta"])
+        .with_error_text("Pick one")
+    assert st.perform_end_icon_click(p_dd_err)
+    assert st.is_popup_showing()
+
+    let p_clr = TextFieldProps.new("q", "Query", "abc").with_end_icon_mode(.ClearText)
+    st.focused = false
+    assert !st.perform_end_icon_click(p_clr)
+    st.focused = true
+    assert st.perform_end_icon_click(p_clr)
+
+    st.set_counter_enabled(true)
+    st.set_counter_max_length(40u32)
+    assert st.counter_enabled && st.counter_max_length == 40u32
+}
+
+test "SearchBarState preserves query on hide (Escape) and filters suggestions" {
+    let sb = SearchBarState.new("material")
+    assert !sb.is_expanded()
+    sb.show()
+    assert sb.is_showing() && sb.transition_state == .Showing
+    sb.reset_transition()
+    assert sb.transition_state == .Shown
+    assert sb.move_highlight(1i32, 3u64) && sb.highlighted_idx == .Some(0u64)
+    assert sb.move_highlight(-1i32, 3u64) && sb.highlighted_idx == .Some(2u64)
+    sb.hide()
+    assert !sb.is_expanded() && !sb.is_showing()
+    assert sb.transition_state == .Hiding
+    assert sb.query == "material"
+    sb.reset_transition()
+    assert sb.transition_state == .Hidden
+
+    let sugg: Vec<SearchSuggestion> = [
+        SearchSuggestion.new("1", "Buttons").with_subtitle("Actions"),
+        SearchSuggestion.new("2", "Cards").with_subtitle("Containers"),
+        SearchSuggestion.new("3", "Sliders").with_subtitle("Range actions"),
+    ]
+    let hits = filter_search_suggestions(sugg, "ACT")
+    assert hits.len() == 2u64 && hits[0] == 0u64 && hits[1] == 2u64
+}
+
+// ---------------------------------------------------------------------------
+// Loading & Range: LoadingIndicatorState, ProgressState, SliderState
+// ---------------------------------------------------------------------------
+
+test "LoadingIndicatorState.advance_ms updates delays, morph, rotation, and palette color" {
+    let p = LoadingIndicatorProps.new().with_delays(100.0f32, 200.0f32)
+    let st = LoadingIndicatorState.from_props(p)
+    assert !st.is_shown()
+    st.advance_ms(50.0f32)
+    assert !st.is_shown()
+    st.advance_ms(60.0f32)
+    assert st.is_shown()
+
+    st.advance_ms(325.0f32)
+    assert st.spring_progress > 1.0f32
+    assert st.rotation_deg != LOADING_CANVAS_ROTATION
+
+    let pal: Vec<zrowui_core_tree.Color> = [
+        zrowui_ui.hex(0x6750A4u32),
+        zrowui_ui.hex(0x7D5260u32),
+    ]
+    let c = st.active_color(pal.view_of(), zrowui_ui.hex(0x000000u32), false)
+    assert c != pal[0]
+
+    // Duration scale 0 freezes elapsed time.
+    let before = st.elapsed_ms
+    st.set_duration_scale(0.0f32)
+    st.advance_ms(100.0f32)
+    assert ctrl_test_near(st.elapsed_ms, before, 0.0001f32)
+
+    // Min hide delay holds visibility when hidden before shown_elapsed_ms reaches 200ms.
+    let st_hide = LoadingIndicatorState.from_props(p)
+    st_hide.advance_ms(120.0f32)
+    assert st_hide.is_shown()
+    st_hide.advance_ms(50.0f32)
+    st_hide.hide()
+    assert st_hide.is_shown() && st_hide.pending_hide
+    st_hide.advance_ms(100.0f32)
+    assert st_hide.is_shown()
+    st_hide.advance_ms(60.0f32)
+    assert !st_hide.is_shown()
+}
+
+test "ProgressState spring retargets smoothly and switches indeterminate <-> determinate" {
+    let ps = ProgressState.indeterminate()
+    assert ps.is_indeterminate()
+    assert ctrl_test_near(ps.get_progress(), 0.0f32, 0.0001f32)
+    ps.set_progress_compat(0.8f32, true)
+    assert !ps.is_indeterminate()
+    assert ctrl_test_near(ps.get_progress(), 0.8f32, 0.0001f32)
+    assert ps.displayed_value < 0.01f32
+
+    ps.advance_ms(120.0f32)
+    let mid1 = ps.displayed_value
+    assert mid1 > 0.05f32 && mid1 < 0.8f32
+    // Retarget down mid-flight.
+    ps.set_progress_compat(0.2f32, true)
+    ps.advance_ms(800.0f32)
+    assert ctrl_test_near(ps.displayed_value, 0.2f32, 0.02f32)
+
+    ps.set_indeterminate(true)
+    assert ps.is_indeterminate()
+    ps.set_indeterminate(false)
+    assert !ps.is_indeterminate()
+    assert ctrl_test_near(ps.displayed_value, 0.2f32, 0.001f32)
+}
+
+test "SliderState sorts handles, enforces min_separation, restores on cancel, and handles vertical/RTL" {
+    let vals: Vec<f32> = [80.0f32, 20.0f32, 50.0f32]
+    let st = SliderState.range(move vals, 0.0f32, 100.0f32, 5.0f32)
+    let sorted = st.values_sorted()
+    assert sorted[0] == 20.0f32 && sorted[1] == 50.0f32 && sorted[2] == 80.0f32
+
+    st.set_min_separation(15.0f32)
+    assert !st.step_thumb(0u64, 50.0f32) || st.values[0] <= st.values[1] - 15.0f32
+    assert st.values[1] - st.values[0] >= 15.0f32
+
+    // Drag cancel restores saved values.
+    let before0 = st.values[0]
+    st.start_drag(0.0f32, .Some(0u64))
+    assert ctrl_test_near(st.values[0], 0.0f32, 0.001f32)
+    st.end_drag(true)
+    assert ctrl_test_near(st.values[0], before0, 0.001f32)
+
+    // Label formatting suppresses -0.
+    assert st.format_label(-0.0001f32) == "0"
+    assert st.format_label(42.0f32) == "42"
+
+    // Coincident tie waits for drag direction.
+    let tie = SliderState.range([50.0f32, 50.0f32], 0.0f32, 100.0f32, 1.0f32)
+    tie.start_drag(0.5f32, .None)
+    assert tie.pending_tie
+    assert tie.drag_to(0.7f32)
+    assert !tie.pending_tie && tie.active_thumb == .Some(1u64)
+    assert ctrl_test_near(tie.values[1], 70.0f32, 0.001f32)
+    tie.end_drag(false)
+
+    // Horizontal RTL & Vertical normalization.
+    let p_rtl = SliderProps.new("rtl", 0.0f32, 100.0f32).with_rtl(true)
+    let ev_h = zrowui_ui.UiEvent.of(.PointerDown)
+    ev_h.box_w = 232.0f32
+    ev_h.local_x = 16.0f32
+    assert ctrl_test_near(slider_norm_from_event(p_rtl, ev_h), 1.0f32, 0.01f32)
+
+    let p_vert = SliderProps.new("vert", 0.0f32, 100.0f32).with_orientation(.Vertical)
+    let ev_v = zrowui_ui.UiEvent.of(.PointerDown)
+    ev_v.box_h = 232.0f32
+    ev_v.local_y = 16.0f32
+    assert ctrl_test_near(slider_norm_from_event(p_vert, ev_v), 1.0f32, 0.01f32)
+    assert slider_key_delta(p_rtl, tie, "ArrowLeft", false) == .Some(1.0f32)
+}
+
+// ---------------------------------------------------------------------------
+// Navigation: TabsState, NavigationRailState, BottomAppBarState, Drawer, Toolbar
+// ---------------------------------------------------------------------------
+
+test "TabsState, NavigationRailState, BottomAppBarState, NavigationDrawerState, and ToolbarState" {
+    let tab_items: Vec<TabItem> = [
+        TabItem.new("a", "First"),
+        TabItem.new("b", "Second").with_disabled(true),
+        TabItem.new("c", "Third"),
+    ]
+    let ts = TabsState.new("a")
+    assert ts.get_selected_position(tab_items.view_of()) == .Some(0u64)
+    assert !ts.select_tab(tab_items.view_of(), "b")
+    assert ts.select_tab(tab_items.view_of(), "c")
+    assert ctrl_test_near(ts.scroll_fraction, 1.0f32, 0.001f32)
+    ts.set_badge("a", .Count(4u32))
+    ts.remove_badge("a")
+
+    let rail = NavigationRailState.new(false).with_gravity(.Center)
+    assert !rail.is_expanded() && rail.menu_gravity == .Center
+    rail.toggle_expanded()
+    assert rail.is_expanded()
+    rail.collapse()
+    assert !rail.is_expanded()
+
+    let a1: Vec<AppBarAction> = [AppBarAction.new("edit", "Edit", .Pencil)]
+    let a2: Vec<AppBarAction> = [AppBarAction.new("send", "Send", .Send)]
+    let bar = BottomAppBarState.new(.Center, move a1)
+    bar.set_fab_alignment_and_replace_menu(.End, move a2)
+    assert bar.pending_swap && bar.menu_actions[0].id == "edit"
+    bar.commit_pending_swap()
+    assert !bar.pending_swap && bar.menu_actions[0].id == "send"
+    bar.on_scroll_offset(40.0f32)
+    assert !bar.is_shown()
+    bar.on_scroll_offset(10.0f32)
+    assert bar.is_shown()
+
+    let d_items: Vec<DrawerItem> = [DrawerItem.item("home", "Home", .Some(.Home))]
+    let d_props = NavigationDrawerProps.new("drw", "Nav", .Modal, move d_items)
+    d_props.header_title = "App"
+    let ds = NavigationDrawerState.new("home", true)
+    assert ds.header_count(d_props) == 1u64
+    ds.add_header("Extra")
+    assert ds.header_count(d_props) == 2u64
+    ds.set_back_progress(1.5f32)
+    assert ctrl_test_near(ds.back_progress, 1.0f32, 0.001f32)
+    assert ds.handle_back_invoked()
+    assert !ds.open && ctrl_test_near(ds.back_progress, 0.0f32, 0.001f32)
+    assert !ds.handle_back_invoked()
+
+    let tb = ToolbarState.new(3u64)
+    assert !tb.overflow_open
+    tb.toggle_overflow()
+    assert tb.overflow_open
+    tb.close_overflow()
+    assert !tb.overflow_open
+    tb.open_overflow()
+    assert tb.overflow_open
+}
+
+// ---------------------------------------------------------------------------
+// Overlays & Feedback: DialogState, BottomSheetState, SideSheetState, MenuState, SnackbarState
+// ---------------------------------------------------------------------------
+
+test "DialogState, BottomSheetState, and SideSheetState" {
+    let dlg = DialogState.new()
+    dlg.open_dialog()
+    assert dlg.is_open()
+    dlg.select_choice("x", false)
+    assert dlg.is_choice_selected("x")
+    dlg.select_choice("y", false)
+    assert !dlg.is_choice_selected("x") && dlg.is_choice_selected("y")
+    dlg.select_choice("m1", true)
+    assert dlg.is_choice_selected("m1")
+    dlg.select_choice("m1", true)
+    assert !dlg.is_choice_selected("m1")
+    dlg.close_dialog()
+    assert !dlg.is_open()
+
+    let bp = BottomSheetProps.new("bs", "Details").with_peek_height(150.0f32).with_half_expanded_ratio(0.5f32)
+    let bs = BottomSheetState.new(.Hidden)
+    assert ctrl_test_near(bs.calculate_slide_offset(bp, 600.0f32, 800.0f32), -1.0f32, 0.01f32)
+    assert bs.step_up(bp) == .Collapsed
+    assert ctrl_test_near(bs.calculate_slide_offset(bp, 600.0f32, 800.0f32), 0.0f32, 0.01f32)
+    assert bs.step_up(bp) == .HalfExpanded
+    assert bs.step_up(bp) == .Expanded
+    assert ctrl_test_near(bs.calculate_slide_offset(bp, 600.0f32, 800.0f32), 1.0f32, 0.01f32)
+    assert bs.step_down(bp) == .HalfExpanded
+    assert bs.handle_back_invoked(bp) == .Hidden
+    let bp_locked = BottomSheetProps.new("bs2", "Pinned").with_hideable(false)
+    bs.expand_full()
+    assert bs.handle_back_invoked(bp_locked) == .Collapsed
+
+    let ss_props = SideSheetProps.new("ss", "Info").with_edge(.End)
+    let ss = SideSheetState.new(.Hidden)
+    ss.expand()
+    assert ss.get_state() == .Expanded
+    assert ss.handle_back_invoked(ss_props) == .Hidden
+    assert !side_sheet_is_left(MaterialTheme.light(), .End)
+    assert side_sheet_is_left(MaterialTheme.light().with_rtl(true), .End)
+}
+
+test "MenuState focus jumps, type-ahead, and Escape unwinds submenu before closing" {
+    let items: Vec<MenuItemSpec> = [
+        MenuItemSpec.divider("div0"),
+        MenuItemSpec.item("cut", "Cut").with_disabled(true),
+        MenuItemSpec.item("copy", "Copy"),
+        MenuItemSpec.item("paste", "Paste"),
+        MenuItemSpec.item("share", "Share").with_submenu([MenuItemSpec.item("mail", "Mail")]),
+    ]
+    let ms = MenuState.new()
+    ms.open_menu()
+    ms.jump_first_enabled(items)
+    assert ms.focused_idx == 2i32
+    ms.jump_last_enabled(items)
+    assert ms.focused_idx == 4i32
+    ms.move_focus(items, 1i32)
+    assert ms.focused_idx == 2i32
+    ms.focus_by_initial(items, "p")
+    assert ms.focused_idx == 3i32
+    ms.open_submenu("share")
+    assert ms.open_submenu_path.len() == 1u64
+    // First Escape unwinds submenu, menu remains open.
+    assert !ms.handle_escape()
+    assert ms.open && ms.open_submenu_path.is_empty()
+    // Second Escape closes root menu.
+    assert ms.handle_escape()
+    assert !ms.open
+}
+
+test "SnackbarState queueing, consecutive promotion, and touch exploration keeps actionable open" {
+    let sb = SnackbarState.new()
+    let e1 = SnackbarEntry.new("s1", "Item deleted").with_action("Undo").with_duration(.Ms(2000u32))
+    let e2 = SnackbarEntry.new("s2", "Archived").with_duration(.Ms(1500u32))
+    sb.enqueue(move e1)
+    assert sb.is_shown()
+    // Touch exploration keeps actionable snackbar alive indefinitely.
+    assert !sb.tick_ms(5000u32, true)
+    assert sb.is_shown()
+
+    // Enqueueing second snackbar triggers Consecutive dismiss and queues it.
+    sb.enqueue(move e2)
+    assert sb.last_dismiss_reason == .Some(.Consecutive)
+    assert sb.exiting && sb.is_shown_or_queued()
+    sb.on_exit_finished()
+    assert sb.is_shown()
+    assert sb.queued.is_none()
+
+    // Non-actionable snackbar still times out under touch exploration.
+    assert sb.tick_ms(1600u32, true)
+    assert sb.last_dismiss_reason == .Some(.Timeout)
+    assert ctrl_test_near(snackbar_swipe_opacity(0.0f32, 300.0f32), 1.0f32, 0.01f32)
+    assert snackbar_swipe_opacity(200.0f32, 300.0f32) < 0.05f32
+}
+
+// ---------------------------------------------------------------------------
+// Content, Pickers, and ShapeableImageProps
+// ---------------------------------------------------------------------------
+
+test "CardState, BadgeState, DatePickerState, and ShapeableImage vectors" {
+    let card = CardState.new(true)
+    assert card.toggle() && card.is_checked()
+    card.set_dragged(true)
+    assert card.dragged
+    let ro_card = CardState.new(false)
+    assert !ro_card.toggle() && !ro_card.is_checked()
+
+    // BadgeState: label masks has_number; alpha 0 propagates.
+    let bdg = BadgeState.new()
+    bdg.set_count(12u32)
+    assert bdg.has_number() && !bdg.has_text()
+    bdg.set_label("NEW")
+    assert bdg.has_text() && !bdg.has_number()
+    bdg.set_alpha(0u8)
+    let bdg_p = bdg.apply_to(BadgeProps.dot())
+    assert bdg_p.alpha_value == 0u8
+
+    // DatePickerState range selection, swap on earlier end, bounds, and input validation.
+    let today = SimpleDate.new(2026i32, 5u32, 10u32)
+    let dp_props = DatePickerProps.new("dp", today)
+        .with_range(true)
+        .with_bounds(.Some(SimpleDate.new(2026i32, 5u32, 5u32)), .Some(SimpleDate.new(2026i32, 5u32, 25u32)))
+    let dp = DatePickerState.new(today)
+    dp.select_day(2u32, dp_props)
+    assert dp.selected_start.is_none()
+    dp.select_day(15u32, dp_props)
+    dp.select_day(20u32, dp_props)
+    assert dp.selected_start == .Some(SimpleDate.new(2026i32, 5u32, 15u32))
+    assert dp.selected_end == .Some(SimpleDate.new(2026i32, 5u32, 20u32))
+    assert dp.can_confirm(dp_props) && dp.confirm(dp_props)
+    dp.toggle_mode()
+    assert dp.mode == .Input
+    dp.set_input_text("31.02.2026", dp_props)
+    assert !dp.input_error.is_empty()
+
+    // ShapeableImage cut & rounded vector masks and strokes validate cleanly.
+    let cut = ShapeAppearance.cut(16.0f32)
+    assert cut.has_cut()
+    let rounded = ShapeAppearance.rounded(12.0f32)
+    assert !rounded.has_cut()
+    let clamped = ShapeAppearance.cut(100.0f32).clamped(64.0f32, 48.0f32)
+    assert ctrl_test_near(clamped.tl_radius, 24.0f32, 0.001f32)
+    let m_mask_cut = build_shape_mask_vector(64.0f32, 64.0f32, cut, zrowui_ui.hex(0xFFFFFFu32))
+    let m_stroke_cut = build_shape_stroke_vector(64.0f32, 64.0f32, cut, zrowui_ui.hex(0x6750A4u32), 2.0f32)
+    let m_mask_rnd = build_shape_mask_vector(64.0f32, 64.0f32, rounded, zrowui_ui.hex(0xFFFFFFu32))
+    let m_stroke_rnd = build_shape_stroke_vector(64.0f32, 64.0f32, rounded, zrowui_ui.hex(0x6750A4u32), 2.0f32)
+    zrowui_core_anim.vector_validate(m_mask_cut.view_of())?
+    zrowui_core_anim.vector_validate(m_stroke_cut.view_of())?
+    zrowui_core_anim.vector_validate(m_mask_rnd.view_of())?
+    zrowui_core_anim.vector_validate(m_stroke_rnd.view_of())?
+
+    let mat = ImageMatrix2D.concat(ImageMatrix2D.scale(2.0f32, 2.0f32), ImageMatrix2D.rotate_deg(90.0f32))
+    assert ctrl_test_near(mat.rotation_deg(), 90.0f32, 0.5f32)
+    let sh_mat = ImageMatrix2D.skew(1.0f32, 0.0f32)
+    assert sh_mat.has_skew()
+    let (dsx, dsy, drot, dskew) = sh_mat.decompose()
+    assert ctrl_test_near(dsx, 1.0f32, 0.01f32) && ctrl_test_near(dsy, 1.0f32, 0.01f32)
+    assert ctrl_test_near(drot, 0.0f32, 0.1f32) && ctrl_test_near(dskew, 45.0f32, 0.1f32)
+}
+
+// ---------------------------------------------------------------------------
+// Headless GPU AppSession integration tests (full effect set)
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Show)
+enum CtrlTestMsg {
+    Noop,
+    ClickBtn,
+    ToggleSwitch,
+    ToggleCheckbox,
+    ToggleCard,
+    TogglePw,
+    SelectTab(u32),
+    SelectSlide(u64),
+    SelectDay(u32),
+    SetPm(bool),
+    OpenDialog,
+    ConfirmDialog,
+    DismissDialog,
+    DialogChoice(u32),
+}
+
+struct CtrlScene1State {
+    dark: bool
+    clicks: u32
+    sw_checked: bool
+    cb_state: CheckedState
+    card_checked: bool
+    slider_val: f32
+    tf_pw_visible: bool
+}
+
+fn ctrl_scene1_update(mut st: CtrlScene1State, msg: CtrlTestMsg) {
+    match msg {
+        .ClickBtn => { st.clicks += 1u32 },
+        .ToggleSwitch => { st.sw_checked = !st.sw_checked },
+        .ToggleCheckbox => { st.cb_state = st.cb_state.toggle() },
+        .ToggleCard => { st.card_checked = !st.card_checked },
+        .TogglePw => { st.tf_pw_visible = !st.tf_pw_visible },
+        _ => {},
+    }
+}
+
+fn ctrl_scene1_view(st: CtrlScene1State) -> zrowui_ui.View<CtrlTestMsg> {
+    let th = if st.dark { MaterialTheme.dark() } else { MaterialTheme.light() }
+    let btn_p = ButtonProps.new("Save").with_test_id("btn-save").with_variant(.Filled)
+    let sw_p = SwitchProps.new("sw-sync", "Sync", st.sw_checked)
+    let cb_p = CheckboxProps.new("cb-agree", "Agree", st.cb_state)
+    let sl_p = SliderProps.new("Volume", 0.0f32, 100.0f32).with_test_id("sl-vol")
+    let card_p = CardProps.new("card-opt", .Outlined)
+        .with_checkable(true)
+        .with_checked(st.card_checked)
+        .with_padding(12.0f32)
+    let tf_p = TextFieldProps.new("tf-name", "Name", "Ada")
+        .with_variant(.Outlined)
+        .with_end_icon_mode(.PasswordToggle)
+        .with_secure(!st.tf_pw_visible)
+    let tf_st = TextFieldState.new()
+    tf_st.password_visible = st.tf_pw_visible
+    let card_st = CardState.new(true)
+    card_st.set_checked(st.card_checked)
+    zrowui_ui.col<CtrlTestMsg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .height_pct(100.0f32)
+            .padding(20.0f32)
+            .gap(16.0f32)
+            .background_color(th.colors.surface),
+        [
+            material_button<CtrlTestMsg>(th, btn_p, .None, .ClickBtn),
+            material_switch<CtrlTestMsg>(th, sw_p, SwitchState.new(st.sw_checked), .ToggleSwitch, .Noop, .Noop, .Noop),
+            checkbox<CtrlTestMsg>(th, cb_p, CheckboxState.new(st.cb_state), .ToggleCheckbox),
+            slider<CtrlTestMsg>(th, sl_p, SliderState.single(st.slider_val, 0.0f32, 100.0f32, 1.0f32), .Noop, .Noop, .Noop, .Noop),
+            material_card<CtrlTestMsg>(
+                th,
+                card_p,
+                .Some(card_st),
+                [m3_text<CtrlTestMsg>(th, "Card Option", .BodyLarge, th.colors.on_surface)],
+                .Some(.ToggleCard),
+            ),
+            text_field<CtrlTestMsg>(th, tf_p, tf_st, .Noop, .Noop, .Noop, .Noop, .TogglePw, .None, .None),
+        ],
+    )
+}
+
+test "headless GPU scene 1: button, switch, checkbox, slider, card, textfield boxes, clicks, and theme diff" {
+    provide {
+        zrowui_text_engine.HbC, zrowui_gpu_metal.MetalC, zrowui_gpu_d3d12.D3D12C,
+        zrowui_gpu_vulkan.VkDlBridgeC, zrowui_gpu_metal.MetalShadersC, zrowui_gpu_d3d12.D3D12ShadersC,
+        zrowui_gpu_vulkan.VkSpvC, zrowui_ffi_shims.EventRingC, zrowui_ffi_shims.ThreadShimC,
+        std.sys.Host,
+    } {
+        let cfg = zrowui_ui.AppConfig.default_with("m3-scene1", 800u32, 640u32)
+        let sess = zrowui_ui.AppSession.new<CtrlTestMsg>(cfg)?
+        defer sess.close()
+        register_material_shaders(mut sess)
+        sess.set_time_ms(0u64)
+
+        let st = CtrlScene1State {
+            dark: false,
+            clicks: 0u32,
+            sw_checked: false,
+            cb_state: .Unchecked,
+            card_checked: false,
+            slider_val: 40.0f32,
+            tf_pw_visible: false,
+        }
+        sess.mount(ctrl_scene1_view(st))
+        let _ = sess.step_frame()?
+        let light_rgba = sess.last_rgba.clone()
+
+        let ids: Vec<str> = ["btn-save", "sw-sync", "cb-agree", "sl-vol", "card-opt", "tf-name-box"]
+        for i in 0u64..ids.len() {
+            if sess.box_of_test_id(ids[i]) is .Some(b) {
+                assert b[2] > 0.0f32 && b[3] > 0.0f32
+            } else {
+                assert false
+            }
+        }
+
+        for m in sess.click_test_id("btn-save") { ctrl_scene1_update(mut st, m) }
+        for m in sess.click_test_id("sw-sync") { ctrl_scene1_update(mut st, m) }
+        for m in sess.click_test_id("cb-agree") { ctrl_scene1_update(mut st, m) }
+        for m in sess.click_test_id("card-opt") { ctrl_scene1_update(mut st, m) }
+        assert st.clicks == 1u32
+        assert st.sw_checked
+        assert st.cb_state == .Checked
+        assert st.card_checked
+
+        sess.set_time_ms(300u64)
+        sess.mount(ctrl_scene1_view(st))
+        let _ = sess.step_frame()?
+        let after_click_rgba = sess.last_rgba.clone()
+        let click_diff = zrowui_ui.diff_rgba_region(light_rgba.view_of(), after_click_rgba.view_of(), 800u32, 0u32, 0u32, 800u32, 640u32, 2u32)
+        assert click_diff > 0u64
+
+        st.dark = true
+        sess.set_time_ms(600u64)
+        sess.mount(ctrl_scene1_view(st))
+        let _ = sess.step_frame()?
+        let theme_diff = zrowui_ui.diff_rgba_region(after_click_rgba.view_of(), sess.last_rgba.view_of(), 800u32, 0u32, 0u32, 800u32, 640u32, 8u32)
+        assert theme_diff > 10000u64
+    }
+}
+
+fn ctrl_tab_msg(id: str) -> CtrlTestMsg {
+    if id == "details" { .SelectTab(1u32) } else { .SelectTab(0u32) }
+}
+
+fn ctrl_carousel_msg(idx: u64) -> CtrlTestMsg {
+    .SelectSlide(idx)
+}
+
+fn ctrl_day_msg(day: u32) -> CtrlTestMsg {
+    .SelectDay(day)
+}
+
+struct CtrlScene2State {
+    dark: bool
+    tab_idx: u32
+    slide_idx: u64
+    day: u32
+    pm: bool
+}
+
+fn ctrl_scene2_update(mut st: CtrlScene2State, msg: CtrlTestMsg) {
+    match msg {
+        .SelectTab(i) => { st.tab_idx = i },
+        .SelectSlide(i) => { st.slide_idx = i },
+        .SelectDay(d) => { st.day = d },
+        .SetPm(pm) => { st.pm = pm },
+        _ => {},
+    }
+}
+
+fn ctrl_scene2_view(st: CtrlScene2State) -> zrowui_ui.View<CtrlTestMsg> {
+    let th = if st.dark { MaterialTheme.dark() } else { MaterialTheme.light() }
+    let tab_items: Vec<TabItem> = [
+        TabItem.new("overview", "Overview"),
+        TabItem.new("details", "Details"),
+    ]
+    let sel_tab = if st.tab_idx == 1u32 { "details" } else { "overview" }
+    let tp = TabsProps.new("tabs-nav", "Sections", move tab_items)
+
+    let car_items: Vec<CarouselItem> = [
+        CarouselItem.new("s0", "One", "First", 0x6750A4u32, 0xEADDFFu32, .None),
+        CarouselItem.new("s1", "Two", "Second", 0x625B71u32, 0xE8DEF8u32, .None),
+        CarouselItem.new("s2", "Three", "Third", 0x7D5260u32, 0xFFD8E4u32, .None),
+    ]
+    let cp = CarouselProps.new("car-demo", .MultiBrowse)
+        .with_item_width(140.0f32)
+        .with_item_height(96.0f32)
+        .with_viewport_extent(520.0f32)
+
+    let today = SimpleDate.new(2026i32, 5u32, 10u32)
+    let dp_p = DatePickerProps.new("dp-main", today)
+    let dp_st = DatePickerState.new(today)
+    dp_st.selected_start = .Some(SimpleDate.new(2026i32, 5u32, st.day))
+
+    let tp_p = TimePickerProps.new("tp-main", false)
+    let tp_st = TimePickerState.new(if st.pm { 15u32 } else { 9u32 }, 30u32, false)
+
+    zrowui_ui.col<CtrlTestMsg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .height_pct(100.0f32)
+            .padding(16.0f32)
+            .gap(16.0f32)
+            .background_color(th.colors.surface),
+        [
+            tabs<CtrlTestMsg>(th, tp, TabsState.new(sel_tab), ctrl_tab_msg),
+            carousel<CtrlTestMsg>(th, cp, car_items.view_of(), CarouselState.new(st.slide_idx), ctrl_carousel_msg, .Noop, .Noop, .Noop, .Noop, .Noop),
+            zrowui_ui.row<CtrlTestMsg>(
+                zrowui_ui.Style.new().gap(16.0f32).align_items(.Start),
+                [
+                    date_picker<CtrlTestMsg>(th, dp_p, dp_st, ctrl_day_msg, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop),
+                    time_picker<CtrlTestMsg>(th, tp_p, tp_st, .Noop, .Noop, .SetPm(false), .SetPm(true), .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop, .Noop),
+                ],
+            ),
+        ],
+    )
+}
+
+test "headless GPU scene 2: tabs, carousel, datepicker, and timepicker boxes, clicks, and theme diff" {
+    provide {
+        zrowui_text_engine.HbC, zrowui_gpu_metal.MetalC, zrowui_gpu_d3d12.D3D12C,
+        zrowui_gpu_vulkan.VkDlBridgeC, zrowui_gpu_metal.MetalShadersC, zrowui_gpu_d3d12.D3D12ShadersC,
+        zrowui_gpu_vulkan.VkSpvC, zrowui_ffi_shims.EventRingC, zrowui_ffi_shims.ThreadShimC,
+        std.sys.Host,
+    } {
+        let cfg = zrowui_ui.AppConfig.default_with("m3-scene2", 1024u32, 900u32)
+        let sess = zrowui_ui.AppSession.new<CtrlTestMsg>(cfg)?
+        defer sess.close()
+        register_material_shaders(mut sess)
+        sess.set_time_ms(0u64)
+
+        let st = CtrlScene2State { dark: false, tab_idx: 0u32, slide_idx: 0u64, day: 10u32, pm: false }
+        sess.mount(ctrl_scene2_view(st))
+        let _ = sess.step_frame()?
+        let light_rgba = sess.last_rgba.clone()
+
+        let ids: Vec<str> = ["tabs-nav-overview", "tabs-nav-details", "car-demo-s0", "car-demo-s1", "dp-main-day-15", "tp-main-am", "tp-main-pm", "tp-main-dial"]
+        for i in 0u64..ids.len() {
+            if sess.box_of_test_id(ids[i]) is .Some(b) {
+                assert b[2] > 0.0f32 && b[3] > 0.0f32
+            } else {
+                assert false
+            }
+        }
+
+        for m in sess.click_test_id("tabs-nav-details") { ctrl_scene2_update(mut st, m) }
+        for m in sess.click_test_id("car-demo-s1") { ctrl_scene2_update(mut st, m) }
+        for m in sess.click_test_id("dp-main-day-15") { ctrl_scene2_update(mut st, m) }
+        for m in sess.click_test_id("tp-main-pm") { ctrl_scene2_update(mut st, m) }
+        assert st.tab_idx == 1u32
+        assert st.slide_idx == 1u64
+        assert st.day == 15u32
+        assert st.pm
+
+        sess.set_time_ms(300u64)
+        sess.mount(ctrl_scene2_view(st))
+        let _ = sess.step_frame()?
+        let clicked_rgba = sess.last_rgba.clone()
+        let click_diff = zrowui_ui.diff_rgba_region(light_rgba.view_of(), clicked_rgba.view_of(), 1024u32, 0u32, 0u32, 1024u32, 900u32, 2u32)
+        assert click_diff > 0u64
+
+        st.dark = true
+        sess.set_time_ms(600u64)
+        sess.mount(ctrl_scene2_view(st))
+        let _ = sess.step_frame()?
+        let theme_diff = zrowui_ui.diff_rgba_region(clicked_rgba.view_of(), sess.last_rgba.view_of(), 1024u32, 0u32, 0u32, 1024u32, 900u32, 8u32)
+        assert theme_diff > 10000u64
+    }
+}
+
+fn ctrl_choice_msg(id: str) -> CtrlTestMsg {
+    if id == "a" { .DialogChoice(0u32) } else { .DialogChoice(1u32) }
+}
+
+struct CtrlScene3State {
+    dark: bool
+    dialog_open: bool
+    confirmed: u32
+}
+
+fn ctrl_scene3_update(mut st: CtrlScene3State, msg: CtrlTestMsg) {
+    match msg {
+        .OpenDialog => { st.dialog_open = true },
+        .ConfirmDialog => {
+            st.dialog_open = false
+            st.confirmed += 1u32
+        },
+        .DismissDialog => { st.dialog_open = false },
+        _ => {},
+    }
+}
+
+fn ctrl_scene3_view(st: CtrlScene3State) -> zrowui_ui.View<CtrlTestMsg> {
+    let th = if st.dark { MaterialTheme.dark() } else { MaterialTheme.light() }
+    let bdg_vis = BadgeProps.count(7u32).with_test_id("bdg-vis")
+    let bdg_zero_st = BadgeState.new()
+    bdg_zero_st.set_count(3u32)
+    bdg_zero_st.set_alpha(0u8)
+    let bdg_zero = bdg_zero_st.apply_to(BadgeProps.count(3u32).with_test_id("bdg-zero"))
+    let img_p = ShapeableImageProps.new("img-cut", 64.0f32, 64.0f32)
+        .with_shape(ShapeAppearance.cut(12.0f32))
+        .with_stroke(2.0f32, th.colors.primary)
+        .with_bg(th.colors.primary_container)
+    let dlg_p = DialogProps.new("dlg-main", "Confirm Action")
+        .with_open(st.dialog_open)
+        .with_message("Apply Material theme changes?")
+        .with_confirm("OK")
+        .with_dismiss("Cancel")
+
+    zrowui_ui.col<CtrlTestMsg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .height_pct(100.0f32)
+            .padding(24.0f32)
+            .gap(16.0f32)
+            .background_color(th.colors.surface),
+        [
+            material_button<CtrlTestMsg>(th, ButtonProps.new("Open Dialog").with_test_id("dlg-open-btn"), .None, .OpenDialog),
+            zrowui_ui.row<CtrlTestMsg>(
+                zrowui_ui.Style.new().gap(12.0f32).align_items(.Center),
+                [
+                    material_badge<CtrlTestMsg>(th, bdg_vis),
+                    material_badge<CtrlTestMsg>(th, bdg_zero),
+                    shapeable_image_view<CtrlTestMsg>(th, img_p, .None),
+                ],
+            ),
+            material_dialog<CtrlTestMsg>(th, dlg_p, .None, .ConfirmDialog, .DismissDialog, ctrl_choice_msg),
+        ],
+    )
+}
+
+test "headless GPU scene 3: dialog overlay, badge alpha 0, shapeable image cut corners, and theme diff" {
+    provide {
+        zrowui_text_engine.HbC, zrowui_gpu_metal.MetalC, zrowui_gpu_d3d12.D3D12C,
+        zrowui_gpu_vulkan.VkDlBridgeC, zrowui_gpu_metal.MetalShadersC, zrowui_gpu_d3d12.D3D12ShadersC,
+        zrowui_gpu_vulkan.VkSpvC, zrowui_ffi_shims.EventRingC, zrowui_ffi_shims.ThreadShimC,
+        std.sys.Host,
+    } {
+        let cfg = zrowui_ui.AppConfig.default_with("m3-scene3", 640u32, 480u32)
+        let sess = zrowui_ui.AppSession.new<CtrlTestMsg>(cfg)?
+        defer sess.close()
+        register_material_shaders(mut sess)
+        sess.set_time_ms(0u64)
+
+        let st = CtrlScene3State { dark: false, dialog_open: false, confirmed: 0u32 }
+        sess.mount(ctrl_scene3_view(st))
+        let _ = sess.step_frame()?
+        let closed_rgba = sess.last_rgba.clone()
+
+        assert sess.box_of_test_id("dlg-open-btn").is_some()
+        assert sess.box_of_test_id("bdg-vis").is_some()
+        assert sess.box_of_test_id("img-cut").is_some()
+        assert sess.box_of_test_id("dlg-main-confirm").is_none()
+
+        for m in sess.click_test_id("dlg-open-btn") { ctrl_scene3_update(mut st, m) }
+        assert st.dialog_open
+        // The dialog starts to come in with the frame it is mounted in, so that frame still shows the page as it was.
+        sess.set_time_ms(300u64)
+        sess.mount(ctrl_scene3_view(st))
+        let _ = sess.step_frame()?
+        sess.set_time_ms(360u64)
+        let _ = sess.step_frame()?
+        let coming_rgba = sess.last_rgba.clone()
+        for i in 1u64..12u64 {
+            sess.set_time_ms(360u64 + i * 60u64)
+            let _ = sess.step_frame()?
+        }
+        let open_rgba = sess.last_rgba.clone()
+        // On its way it is already seen, and not yet as it is when it has come in.
+        assert zrowui_ui.diff_rgba_region(closed_rgba.view_of(), coming_rgba.view_of(), 640u32, 0u32, 0u32, 640u32, 480u32, 2u32) > 1000u64
+        assert zrowui_ui.diff_rgba_region(coming_rgba.view_of(), open_rgba.view_of(), 640u32, 0u32, 0u32, 640u32, 480u32, 2u32) > 1000u64
+
+        if sess.box_of_test_id("dlg-main-confirm") is .Some(cb) {
+            assert cb[2] > 0.0f32 && cb[3] > 0.0f32
+        } else {
+            assert false
+        }
+        let open_diff = zrowui_ui.diff_rgba_region(closed_rgba.view_of(), open_rgba.view_of(), 640u32, 0u32, 0u32, 640u32, 480u32, 2u32)
+        assert open_diff > 1000u64
+
+        st.dark = true
+        sess.set_time_ms(1200u64)
+        sess.mount(ctrl_scene3_view(st))
+        let _ = sess.step_frame()?
+        let theme_diff = zrowui_ui.diff_rgba_region(open_rgba.view_of(), sess.last_rgba.view_of(), 640u32, 0u32, 0u32, 640u32, 480u32, 8u32)
+        assert theme_diff > 10000u64
+
+        for m in sess.click_test_id("dlg-main-confirm") { ctrl_scene3_update(mut st, m) }
+        assert !st.dialog_open && st.confirmed == 1u32
+    }
+}
+
+test "P0 regressions: switch drag vs click, snackbar exit tick, progress stability, picker validation" {
+    // 1. Switch drag release suppresses the trailing click toggle; vertical scroll aborts drag.
+    let sw = SwitchState.new(false)
+    sw.drag_start(0.0f32, 10.0f32, 0.0f32, false)
+    assert sw.drag_move(24.0f32, 10.0f32, 20.0f32, false)
+    assert sw.drag_end(32.0f32, false, false)
+    assert sw.checked
+    assert sw.toggle() && sw.checked
+    assert !sw.toggle() && !sw.checked
+
+    sw.drag_start(10.0f32, 10.0f32, 0.0f32, false)
+    assert !sw.drag_move(12.0f32, 26.0f32, 16.0f32, false)
+    assert !sw.pointer_down && !sw.dragging
+
+    // 2. Snackbar exit timer advances in tick_ms and promotes queued entry automatically.
+    let sb = SnackbarState.new()
+    sb.enqueue(SnackbarEntry.new("a", "First").with_duration(.Ms(500u32)))
+    sb.enqueue(SnackbarEntry.new("b", "Second").with_duration(.Ms(500u32)))
+    assert sb.exiting
+    let _ = sb.tick_ms(200u32, true)
+    assert !sb.exiting && sb.is_shown()
+    if sb.current is .Some(cur) {
+        assert cur.id == "b"
+    } else {
+        assert false
+    }
+
+    // 3. ProgressState spring stays finite under small sys_scale and high stiffness.
+    let ps = ProgressState.determinate(0.0f32)
+    ps.animator_duration_scale = 0.05f32
+    ps.set_progress_compat(1.0f32, true)
+    ps.advance_ms(500.0f32)
+    assert std.f32.is_finite(ps.displayed_value)
+    assert ps.displayed_value >= 0.0f32 && ps.displayed_value <= 1.2f32
+
+    // 4. DatePicker clears stale selection on incomplete input and clears range error once valid.
+    let today = SimpleDate.new(2024i32, 6u32, 10u32)
+    let dp_p = DatePickerProps.new("dp-reg", today).with_range(true)
+    let dp = DatePickerState.new(today)
+    dp.toggle_mode()
+    dp.set_input_text("10.06.2024", dp_p)
+    dp.set_end_input_text("05.06.2024", dp_p)
+    assert !dp.input_end_error.is_empty()
+    dp.set_end_input_text("15.06.2024", dp_p)
+    assert dp.input_error.is_empty() && dp.input_end_error.is_empty()
+    dp.set_input_text("10.06", dp_p)
+    assert dp.selected_start.is_none()
+
+    // 5. TimePicker rejects empty input, clears errors returning to Clock, and ignores center taps.
+    let tp = TimePickerState.new(10u32, 30u32, false)
+    tp.toggle_mode(false)
+    tp.set_hour_text("", false)
+    assert !tp.is_valid()
+    tp.toggle_mode(false)
+    assert tp.hour_error.is_empty() && tp.minute_error.is_empty() && !tp.hour_text.is_empty()
+    let prev_h = tp.hour
+    tp.apply_dial_point(128.0f32, 128.0f32, 256.0f32, false, false)
+    assert tp.hour == prev_h
+}

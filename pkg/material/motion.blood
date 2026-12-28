@@ -1,0 +1,202 @@
+namespace zrowui_material
+
+// Material 3 motion specs: emphasized/decelerate/accelerate easing, expressive springs,
+// touch slop, fling velocity, and predictive back interpolation curves.
+
+/// Android 35 `config_viewConfigurationTouchSlop` in dp.
+pub const TOUCH_SLOP: f32 = 8.0f32
+/// `ViewConfiguration.MINIMUM_FLING_VELOCITY` in dp/s.
+pub const MINIMUM_FLING_VELOCITY: f32 = 50.0f32
+
+fn cubic_1d(t: f32, a: f32, b: f32) -> f32 {
+    let inv = 1.0f32 - t
+    3.0f32 * t * inv * (inv * a + t * b) + t * t * t
+}
+
+/// `m3_sys_motion_easing_emphasized_path_data`, normalized at the join `(1/6, 0.4)`.
+pub fn emphasized_progress(x: f32) -> f32 {
+    if x <= 0.0f32 { return 0.0f32 }
+    if x >= 1.0f32 { return 1.0f32 }
+    let first = x <= (1.0f32 / 6.0f32)
+    let target = if first { x * 6.0f32 } else { (x * 6.0f32 - 1.0f32) / 5.0f32 }
+    let low = 0.0f32
+    let high = 1.0f32
+    let ax = if first { 0.3f32 } else { 0.05f32 }
+    let bx = if first { 0.8f32 } else { 0.1f32 }
+    for _i in 0u32..20u32 {
+        let t = (low + high) * 0.5f32
+        if cubic_1d(t, ax, bx) < target { low = t } else { high = t }
+    }
+    if first { 0.4f32 * cubic_1d(low, 0.0f32, 0.15f32) } else { 0.4f32 + 0.6f32 * cubic_1d(high, 0.7f32, 1.0f32) }
+}
+
+/// `MaterialBackAnimationHelper`: `PathInterpolator(0.1, 0.1, 0, 1)`.
+pub fn back_interpolate(progress: f32) -> f32 {
+    if progress <= 0.0f32 { return 0.0f32 }
+    if progress >= 1.0f32 { return 1.0f32 }
+    let low = 0.0f32
+    let high = 1.0f32
+    for _i in 0u32..20u32 {
+        let t = (low + high) * 0.5f32
+        let inv = 1.0f32 - t
+        if 0.3f32 * t * inv * inv + t * t * t < progress { low = t } else { high = t }
+    }
+    let inv = 1.0f32 - high
+    0.3f32 * high * inv * inv + high * high * (3.0f32 - 2.0f32 * high)
+}
+
+/// Accelerate-decelerate curve `(1 - cos(pi * t)) / 2`.
+pub fn accel_decel(t: f32) -> f32 {
+    let c = std.f32.clamp(t, 0.0f32, 1.0f32)
+    (1.0f32 - std.f32.cos(std.f32.PI * c)) * 0.5f32
+}
+
+/// Standard M3 cubic bezier transition (colors, fades, state layers).
+pub fn m3_standard(ms: u16) -> zrowui_engine.Transition {
+    zrowui_engine.Transition.bezier(ms, 0.2f32, 0.0f32, 0.0f32, 1.0f32)
+}
+
+/// M3 emphasized decelerate transition (entering overlays, expanding panels).
+pub fn m3_emphasized_decel(ms: u16) -> zrowui_engine.Transition {
+    zrowui_engine.Transition.bezier(
+        ms,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_DECELERATE_CONTROL_X1,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_DECELERATE_CONTROL_Y1,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_DECELERATE_CONTROL_X2,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_DECELERATE_CONTROL_Y2,
+    )
+}
+
+/// M3 emphasized accelerate transition (exiting overlays, collapsing panels).
+pub fn m3_emphasized_accel(ms: u16) -> zrowui_engine.Transition {
+    zrowui_engine.Transition.bezier(
+        ms,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_ACCELERATE_CONTROL_X1,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_ACCELERATE_CONTROL_Y1,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_ACCELERATE_CONTROL_X2,
+        D_M3_SYS_MOTION_EASING_EMPHASIZED_ACCELERATE_CONTROL_Y2,
+    )
+}
+
+/// M3 fast spatial spring (buttons, switches, chips, corner morphs).
+pub fn m3_spring_fast() -> zrowui_engine.Transition {
+    zrowui_engine.Transition.spring(180u32, 0.1f32)
+}
+
+/// M3 default spatial spring (tabs, sheets, drawers, card expansion).
+pub fn m3_spring_default() -> zrowui_engine.Transition {
+    zrowui_engine.Transition.spring(300u32, 0.05f32)
+}
+
+/// M3 expressive spatial spring (FAB resize, carousel snap, playful bounce).
+pub fn m3_spring_expressive() -> zrowui_engine.Transition {
+    zrowui_engine.Transition.spring(380u32, 0.22f32)
+}
+
+/// M3 color/opacity-only transition (safe for scrolling/dragging nodes).
+pub fn m3_color_transition(ms: u16) -> zrowui_engine.Transition {
+    m3_standard(ms).only(zrowui_engine.MOTION_COLORS)
+}
+
+/// M3 look-only transition (colors, opacity, transform, radius, blur — never trails scrolls).
+pub fn m3_look_transition(ms: u16) -> zrowui_engine.Transition {
+    m3_standard(ms).only(zrowui_engine.MOTION_LOOK)
+}
+
+/// Predictive back scale factors computed from swipe progress and sheet edge.
+@derive(Copy, Eq, Show)
+pub struct SheetBackTransform {
+    pub scale_x: f32
+    pub scale_y: f32
+    pub content_x: f32
+    pub content_y: f32
+}
+
+pub fn sheet_back_transform(progress: f32, width: f32, height: f32, is_side: bool, is_left: bool, edge_left: bool) -> SheetBackTransform {
+    if width <= 0.0f32 || height <= 0.0f32 || progress <= 0.0f32 {
+        return SheetBackTransform { scale_x: 1.0f32, scale_y: 1.0f32, content_x: 1.0f32, content_y: 1.0f32 }
+    }
+    let t = back_interpolate(progress)
+    let grow = is_side && (edge_left == is_left)
+    let dx = if !is_side {
+        -D_M3_BACK_PROGRESS_BOTTOM_CONTAINER_MAX_SCALE_X_DISTANCE
+    } else if grow {
+        D_M3_BACK_PROGRESS_SIDE_CONTAINER_MAX_SCALE_X_DISTANCE_GROW
+    } else {
+        -D_M3_BACK_PROGRESS_SIDE_CONTAINER_MAX_SCALE_X_DISTANCE_SHRINK
+    }
+    let dy = if is_side {
+        D_M3_BACK_PROGRESS_SIDE_CONTAINER_MAX_SCALE_Y_DISTANCE
+    } else {
+        D_M3_BACK_PROGRESS_BOTTOM_CONTAINER_MAX_SCALE_Y_DISTANCE
+    }
+    let sx = 1.0f32 + dx * t / width
+    let sy = 1.0f32 - dy * t / height
+    let cx = if grow { 2.0f32 - sx } else { 1.0f32 }
+    let cy = if std.f32.abs(sy) < 0.0001f32 { 1.0f32 } else { sx * cx / sy }
+    SheetBackTransform { scale_x: sx, scale_y: sy, content_x: cx, content_y: cy }
+}
+
+/// Quadratic fling velocity estimator over up to 20 samples from the last 100 ms (resets after 40 ms gap).
+@derive(Copy, Eq, Show)
+pub struct TouchSample {
+    pub x: f32
+    pub t_ms: f32
+}
+
+pub struct VelocityTracker {
+    pub samples: Vec<TouchSample>
+}
+
+pub fn VelocityTracker.new() -> VelocityTracker {
+    VelocityTracker { samples: Vec.with_capacity(20u64) }
+}
+
+pub fn VelocityTracker.clear(mut vt: VelocityTracker) {
+    vt.samples.clear()
+}
+
+pub fn VelocityTracker.add(mut vt: VelocityTracker, x: f32, t_ms: f32) {
+    if !vt.samples.is_empty() {
+        let last = vt.samples[vt.samples.len() - 1u64]
+        if t_ms - last.t_ms > 40.0f32 {
+            vt.samples.clear()
+        }
+    }
+    vt.samples.push(TouchSample { x: x, t_ms: t_ms })
+    while vt.samples.len() > 20u64 {
+        let _ = try vt.samples.remove(0u64)
+    }
+    while !vt.samples.is_empty() && t_ms - vt.samples[0].t_ms > 100.0f32 {
+        let _ = try vt.samples.remove(0u64)
+    }
+}
+
+/// Returns velocity in dp/s estimated from linear/quadratic fit over recent samples.
+pub fn VelocityTracker.velocity_x(vt: VelocityTracker) -> f32 {
+    let n = vt.samples.len()
+    if n < 2u64 { return 0.0f32 }
+    let t_ref = vt.samples[n - 1u64].t_ms
+    let sum_t = 0.0f32
+    let sum_x = 0.0f32
+    let sum_tt = 0.0f32
+    let sum_tx = 0.0f32
+    let nf = n.to_f32()
+    for i in 0u64..n {
+        let dt = (vt.samples[i].t_ms - t_ref) * 0.001f32
+        let x = vt.samples[i].x
+        sum_t += dt
+        sum_x += x
+        sum_tt += dt * dt
+        sum_tx += dt * x
+    }
+    let denom = nf * sum_tt - sum_t * sum_t
+    if std.f32.abs(denom) < 0.000001f32 {
+        let first = vt.samples[0]
+        let last = vt.samples[n - 1u64]
+        let dt = (last.t_ms - first.t_ms) * 0.001f32
+        if dt <= 0.0001f32 { 0.0f32 } else { (last.x - first.x) / dt }
+    } else {
+        (nf * sum_tx - sum_t * sum_x) / denom
+    }
+}

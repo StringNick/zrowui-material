@@ -1,0 +1,678 @@
+namespace zrowui_material
+
+// Crisp 24x24 vector icons for Material 3 controls and gallery (built via zrowui_core_anim.vector_builder_*).
+// Every icon is pure vector geometry, GPU-rasterized, and tintable with zero external files.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum IconId {
+    Close,
+    Check,
+    Minus,
+    Plus,
+    Archive,
+    ArrowLeft,
+    ArrowRight,
+    Bell,
+    Bold,
+    Calendar,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+    Clock,
+    Code,
+    Compass,
+    Contrast,
+    DotsVertical,
+    Eye,
+    EyeOff,
+    File,
+    Globe,
+    Heart,
+    Home,
+    Inbox,
+    Italic,
+    Keyboard,
+    Layers,
+    LayoutGrid,
+    Mail,
+    MapPin,
+    Menu,
+    MessageSquare,
+    Moon,
+    MousePointer,
+    Pencil,
+    Pin,
+    Plane,
+    Search,
+    Send,
+    Settings,
+    SlidersHorizontal,
+    Star,
+    Strikethrough,
+    Subscript,
+    Sun,
+    Superscript,
+    Tag,
+    Trash,
+    Underline,
+    Wifi,
+    WifiOff,
+    MoreHoriz,
+    Info,
+    AlertCircle,
+    Sparkles,
+    Play,
+    Pause,
+    Music,
+    Image,
+    Folder,
+    Bookmark,
+}
+
+fn vb_rect(mut vb: zrowui_core_anim.VectorBuilder, x: f32, y: f32, w: f32, h: f32) {
+    zrowui_core_anim.vector_builder_move_to(mut vb, x, y)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x + w, y)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x + w, y + h)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x, y + h)
+    zrowui_core_anim.vector_builder_close(mut vb)
+}
+
+fn vb_circle(mut vb: zrowui_core_anim.VectorBuilder, cx: f32, cy: f32, r: f32) {
+    let k = 0.55228475f32 * r
+    zrowui_core_anim.vector_builder_move_to(mut vb, cx, cy - r)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, cx + k, cy - r, cx + r, cy - k, cx + r, cy)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+    zrowui_core_anim.vector_builder_close(mut vb)
+}
+
+fn vb_line(mut vb: zrowui_core_anim.VectorBuilder, x1: f32, y1: f32, x2: f32, y2: f32) {
+    zrowui_core_anim.vector_builder_move_to(mut vb, x1, y1)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x2, y2)
+}
+
+fn vb_poly3(mut vb: zrowui_core_anim.VectorBuilder, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
+    zrowui_core_anim.vector_builder_move_to(mut vb, x1, y1)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x2, y2)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x3, y3)
+}
+
+/// Returns the icon key name (used as cache key in `Reconciler` vector registry).
+pub fn IconId.key_name(id: IconId) -> str {
+    match id {
+        .Close => "m3-ic-close",
+        .Check => "m3-ic-check",
+        .Minus => "m3-ic-minus",
+        .Plus => "m3-ic-plus",
+        .Archive => "m3-ic-archive",
+        .ArrowLeft => "m3-ic-arrow-left",
+        .ArrowRight => "m3-ic-arrow-right",
+        .Bell => "m3-ic-bell",
+        .Bold => "m3-ic-bold",
+        .Calendar => "m3-ic-calendar",
+        .ChevronDown => "m3-ic-chev-down",
+        .ChevronLeft => "m3-ic-chev-left",
+        .ChevronRight => "m3-ic-chev-right",
+        .ChevronUp => "m3-ic-chev-up",
+        .Clock => "m3-ic-clock",
+        .Code => "m3-ic-code",
+        .Compass => "m3-ic-compass",
+        .Contrast => "m3-ic-contrast",
+        .DotsVertical => "m3-ic-dots-v",
+        .Eye => "m3-ic-eye",
+        .EyeOff => "m3-ic-eye-off",
+        .File => "m3-ic-file",
+        .Globe => "m3-ic-globe",
+        .Heart => "m3-ic-heart",
+        .Home => "m3-ic-home",
+        .Inbox => "m3-ic-inbox",
+        .Italic => "m3-ic-italic",
+        .Keyboard => "m3-ic-keyboard",
+        .Layers => "m3-ic-layers",
+        .LayoutGrid => "m3-ic-grid",
+        .Mail => "m3-ic-mail",
+        .MapPin => "m3-ic-map-pin",
+        .Menu => "m3-ic-menu",
+        .MessageSquare => "m3-ic-msg",
+        .Moon => "m3-ic-moon",
+        .MousePointer => "m3-ic-pointer",
+        .Pencil => "m3-ic-pencil",
+        .Pin => "m3-ic-pin",
+        .Plane => "m3-ic-plane",
+        .Search => "m3-ic-search",
+        .Send => "m3-ic-send",
+        .Settings => "m3-ic-settings",
+        .SlidersHorizontal => "m3-ic-sliders",
+        .Star => "m3-ic-star",
+        .Strikethrough => "m3-ic-strike",
+        .Subscript => "m3-ic-sub",
+        .Sun => "m3-ic-sun",
+        .Superscript => "m3-ic-sup",
+        .Tag => "m3-ic-tag",
+        .Trash => "m3-ic-trash",
+        .Underline => "m3-ic-underline",
+        .Wifi => "m3-ic-wifi",
+        .WifiOff => "m3-ic-wifi-off",
+        .MoreHoriz => "m3-ic-more-h",
+        .Info => "m3-ic-info",
+        .AlertCircle => "m3-ic-alert",
+        .Sparkles => "m3-ic-sparkles",
+        .Play => "m3-ic-play",
+        .Pause => "m3-ic-pause",
+        .Music => "m3-ic-music",
+        .Image => "m3-ic-image",
+        .Folder => "m3-ic-folder",
+        .Bookmark => "m3-ic-bookmark",
+    }
+}
+
+/// Builds a 24x24 vector icon byte buffer painted white (tinted via `.with_vector_tint`).
+pub fn icon_vector(id: IconId) -> Vec<u8> {
+    let white = 0xFFFFFFFFu32
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, 24.0f32, 24.0f32])
+    match id {
+        .Close => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_line(mut vb, 6.0f32, 6.0f32, 18.0f32, 18.0f32)
+            vb_line(mut vb, 18.0f32, 6.0f32, 6.0f32, 18.0f32)
+        },
+        .Check => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.2f32)
+            vb_poly3(mut vb, 4.5f32, 12.5f32, 9.5f32, 17.5f32, 19.5f32, 7.0f32)
+        },
+        .Minus => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.2f32)
+            vb_line(mut vb, 5.0f32, 12.0f32, 19.0f32, 12.0f32)
+        },
+        .Plus => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.2f32)
+            vb_line(mut vb, 12.0f32, 5.0f32, 12.0f32, 19.0f32)
+            vb_line(mut vb, 5.0f32, 12.0f32, 19.0f32, 12.0f32)
+        },
+        .Archive => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.0f32, 4.0f32, 18.0f32, 4.5f32)
+            vb_rect(mut vb, 5.0f32, 8.5f32, 14.0f32, 11.5f32)
+            vb_line(mut vb, 9.5f32, 12.5f32, 14.5f32, 12.5f32)
+        },
+        .ArrowLeft => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_line(mut vb, 19.0f32, 12.0f32, 5.0f32, 12.0f32)
+            vb_poly3(mut vb, 11.0f32, 6.0f32, 5.0f32, 12.0f32, 11.0f32, 18.0f32)
+        },
+        .ArrowRight => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_line(mut vb, 5.0f32, 12.0f32, 19.0f32, 12.0f32)
+            vb_poly3(mut vb, 13.0f32, 6.0f32, 19.0f32, 12.0f32, 13.0f32, 18.0f32)
+        },
+        .Bell => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.0f32, 10.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 6.0f32, 6.0f32, 8.5f32, 3.5f32, 12.0f32, 3.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 15.5f32, 3.5f32, 18.0f32, 6.0f32, 18.0f32, 10.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 19.5f32, 16.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 4.5f32, 16.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 10.0f32, 19.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 10.0f32, 20.4f32, 11.0f32, 21.0f32, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 13.0f32, 21.0f32, 14.0f32, 20.4f32, 14.0f32, 19.0f32)
+        },
+        .Bold => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.3f32)
+            vb_line(mut vb, 7.0f32, 5.0f32, 7.0f32, 19.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 7.0f32, 5.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 13.0f32, 5.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 16.5f32, 5.0f32, 16.5f32, 11.5f32, 13.0f32, 11.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 7.0f32, 11.5f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 13.0f32, 11.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.0f32, 11.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 17.5f32, 11.5f32, 17.5f32, 19.0f32, 14.0f32, 19.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 7.0f32, 19.0f32)
+        },
+        .Calendar => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.5f32, 5.0f32, 17.0f32, 15.5f32)
+            vb_line(mut vb, 3.5f32, 10.0f32, 20.5f32, 10.0f32)
+            vb_line(mut vb, 8.0f32, 3.0f32, 8.0f32, 7.0f32)
+            vb_line(mut vb, 16.0f32, 3.0f32, 16.0f32, 7.0f32)
+        },
+        .ChevronDown => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_poly3(mut vb, 6.0f32, 9.0f32, 12.0f32, 15.0f32, 18.0f32, 9.0f32)
+        },
+        .ChevronLeft => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_poly3(mut vb, 15.0f32, 6.0f32, 9.0f32, 12.0f32, 15.0f32, 18.0f32)
+        },
+        .ChevronRight => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_poly3(mut vb, 9.0f32, 6.0f32, 15.0f32, 12.0f32, 9.0f32, 18.0f32)
+        },
+        .ChevronUp => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_poly3(mut vb, 6.0f32, 15.0f32, 12.0f32, 9.0f32, 18.0f32, 15.0f32)
+        },
+        .Clock => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            vb_poly3(mut vb, 12.0f32, 7.0f32, 12.0f32, 12.0f32, 16.0f32, 14.0f32)
+        },
+        .Code => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_poly3(mut vb, 8.5f32, 7.0f32, 3.5f32, 12.0f32, 8.5f32, 17.0f32)
+            vb_poly3(mut vb, 15.5f32, 7.0f32, 20.5f32, 12.0f32, 15.5f32, 17.0f32)
+            vb_line(mut vb, 13.5f32, 5.5f32, 10.5f32, 18.5f32)
+        },
+        .Compass => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 16.0f32, 8.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 13.8f32, 13.8f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 8.0f32, 16.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 10.2f32, 10.2f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Contrast => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 16.97f32, 3.0f32, 21.0f32, 7.03f32, 21.0f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 21.0f32, 16.97f32, 16.97f32, 21.0f32, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .DotsVertical => {
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 12.0f32, 5.5f32, 1.8f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 1.8f32)
+            vb_circle(mut vb, 12.0f32, 18.5f32, 1.8f32)
+        },
+        .MoreHoriz => {
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 5.5f32, 12.0f32, 1.8f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 1.8f32)
+            vb_circle(mut vb, 18.5f32, 12.0f32, 1.8f32)
+        },
+        .Eye => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 2.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 5.5f32, 6.5f32, 18.5f32, 6.5f32, 21.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 18.5f32, 17.5f32, 5.5f32, 17.5f32, 2.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 2.8f32)
+        },
+        .EyeOff => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 2.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 5.5f32, 6.5f32, 18.5f32, 6.5f32, 21.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 18.5f32, 17.5f32, 5.5f32, 17.5f32, 2.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_line(mut vb, 4.0f32, 4.0f32, 20.0f32, 20.0f32)
+        },
+        .File => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 19.0f32, 8.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 19.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 6.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_poly3(mut vb, 14.0f32, 3.0f32, 14.0f32, 8.0f32, 19.0f32, 8.0f32)
+        },
+        .Folder => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.0f32, 6.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.5f32, 6.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 11.5f32, 8.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 8.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 19.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.0f32, 19.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Globe => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            vb_line(mut vb, 3.0f32, 12.0f32, 21.0f32, 12.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 15.8f32, 7.0f32, 15.8f32, 17.0f32, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 8.2f32, 7.0f32, 8.2f32, 17.0f32, 12.0f32, 21.0f32)
+        },
+        .Heart => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 20.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 5.0f32, 15.5f32, 3.0f32, 11.5f32, 3.0f32, 8.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 3.0f32, 5.5f32, 5.5f32, 4.0f32, 8.0f32, 4.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 9.8f32, 4.0f32, 11.2f32, 5.0f32, 12.0f32, 6.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 12.8f32, 5.0f32, 14.2f32, 4.0f32, 16.0f32, 4.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 18.5f32, 4.0f32, 21.0f32, 5.5f32, 21.0f32, 8.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 21.0f32, 11.5f32, 19.0f32, 15.5f32, 12.0f32, 20.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Home => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_poly3(mut vb, 3.0f32, 11.0f32, 12.0f32, 3.5f32, 21.0f32, 11.0f32)
+            vb_line(mut vb, 5.5f32, 9.5f32, 5.5f32, 20.0f32)
+            vb_line(mut vb, 5.5f32, 20.0f32, 18.5f32, 20.0f32)
+            vb_line(mut vb, 18.5f32, 20.0f32, 18.5f32, 9.5f32)
+        },
+        .Inbox => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.0f32, 5.0f32, 18.0f32, 14.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.0f32, 13.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 8.0f32, 13.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.5f32, 15.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.5f32, 15.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 16.0f32, 13.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 13.0f32)
+        },
+        .Italic => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_line(mut vb, 10.0f32, 5.0f32, 18.0f32, 5.0f32)
+            vb_line(mut vb, 6.0f32, 19.0f32, 14.0f32, 19.0f32)
+            vb_line(mut vb, 14.0f32, 5.0f32, 10.0f32, 19.0f32)
+        },
+        .Keyboard => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 2.5f32, 5.5f32, 19.0f32, 13.0f32)
+            vb_line(mut vb, 6.5f32, 9.5f32, 7.5f32, 9.5f32)
+            vb_line(mut vb, 11.5f32, 9.5f32, 12.5f32, 9.5f32)
+            vb_line(mut vb, 16.5f32, 9.5f32, 17.5f32, 9.5f32)
+            vb_line(mut vb, 7.5f32, 14.5f32, 16.5f32, 14.5f32)
+        },
+        .Layers => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 8.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.0f32, 13.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.0f32, 8.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_poly3(mut vb, 3.0f32, 12.5f32, 12.0f32, 17.5f32, 21.0f32, 12.5f32)
+            vb_poly3(mut vb, 3.0f32, 16.5f32, 12.0f32, 21.5f32, 21.0f32, 16.5f32)
+        },
+        .LayoutGrid => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.5f32, 3.5f32, 7.0f32, 7.0f32)
+            vb_rect(mut vb, 13.5f32, 3.5f32, 7.0f32, 7.0f32)
+            vb_rect(mut vb, 3.5f32, 13.5f32, 7.0f32, 7.0f32)
+            vb_rect(mut vb, 13.5f32, 13.5f32, 7.0f32, 7.0f32)
+        },
+        .Mail => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.0f32, 5.5f32, 18.0f32, 13.0f32)
+            vb_poly3(mut vb, 3.0f32, 6.5f32, 12.0f32, 13.0f32, 21.0f32, 6.5f32)
+        },
+        .MapPin => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 6.0f32, 15.0f32, 5.0f32, 10.5f32, 5.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 5.0f32, 5.2f32, 8.2f32, 3.0f32, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 15.8f32, 3.0f32, 19.0f32, 5.2f32, 19.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 19.0f32, 10.5f32, 18.0f32, 15.0f32, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_circle(mut vb, 12.0f32, 9.5f32, 2.5f32)
+        },
+        .Menu => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_line(mut vb, 4.0f32, 6.5f32, 20.0f32, 6.5f32)
+            vb_line(mut vb, 4.0f32, 12.0f32, 20.0f32, 12.0f32)
+            vb_line(mut vb, 4.0f32, 17.5f32, 20.0f32, 17.5f32)
+        },
+        .MessageSquare => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 4.0f32, 5.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.0f32, 5.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.0f32, 16.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.0f32, 16.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 4.0f32, 20.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Moon => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 20.0f32, 14.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 15.5f32, 15.5f32, 10.5f32, 12.0f32, 10.5f32, 7.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 10.5f32, 5.8f32, 11.2f32, 4.3f32, 12.3f32, 3.2f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 7.2f32, 3.4f32, 3.5f32, 7.6f32, 3.5f32, 12.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 3.5f32, 17.5f32, 7.5f32, 21.0f32, 12.5f32, 21.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 16.2f32, 21.0f32, 19.2f32, 18.2f32, 20.0f32, 14.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .MousePointer => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 5.0f32, 3.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 18.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.5f32, 13.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.5f32, 19.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Pencil => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 16.0f32, 4.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.0f32, 8.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 8.5f32, 19.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 4.0f32, 20.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 4.5f32, 15.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Pin => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 12.0f32, 15.5f32, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 7.0f32, 4.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 17.0f32, 4.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 15.5f32, 11.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 18.5f32, 15.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 5.5f32, 15.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 8.5f32, 11.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Plane => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.0f32, 13.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 6.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 11.0f32, 14.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Search => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            vb_circle(mut vb, 10.5f32, 10.5f32, 6.5f32)
+            vb_line(mut vb, 15.5f32, 15.5f32, 20.5f32, 20.5f32)
+        },
+        .Send => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 21.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.0f32, 11.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 10.5f32, 13.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 13.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_line(mut vb, 21.0f32, 3.0f32, 10.5f32, 13.5f32)
+        },
+        .Settings => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 3.2f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 7.6f32)
+        },
+        .SlidersHorizontal => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 4.0f32, 7.0f32, 20.0f32, 7.0f32)
+            vb_line(mut vb, 4.0f32, 12.0f32, 20.0f32, 12.0f32)
+            vb_line(mut vb, 4.0f32, 17.0f32, 20.0f32, 17.0f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 9.0f32, 7.0f32, 2.0f32)
+            vb_circle(mut vb, 15.0f32, 12.0f32, 2.0f32)
+            vb_circle(mut vb, 10.0f32, 17.0f32, 2.0f32)
+        },
+        .Star => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.8f32, 8.8f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 21.0f32, 9.6f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 16.5f32, 14.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 17.6f32, 20.2f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.0f32, 17.2f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 6.4f32, 20.2f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 7.5f32, 14.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.0f32, 9.6f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.2f32, 8.8f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Strikethrough => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 4.0f32, 12.0f32, 20.0f32, 12.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 16.0f32, 7.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 14.0f32, 4.0f32, 8.0f32, 4.5f32, 8.0f32, 8.5f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 16.0f32, 15.5f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 16.0f32, 19.5f32, 9.5f32, 20.0f32, 8.0f32, 17.0f32)
+        },
+        .Subscript => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 4.0f32, 7.0f32, 12.0f32, 17.0f32)
+            vb_line(mut vb, 12.0f32, 7.0f32, 4.0f32, 17.0f32)
+            vb_line(mut vb, 15.5f32, 15.0f32, 20.0f32, 15.0f32)
+            vb_line(mut vb, 20.0f32, 15.0f32, 15.5f32, 20.0f32)
+            vb_line(mut vb, 15.5f32, 20.0f32, 20.0f32, 20.0f32)
+        },
+        .Superscript => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 4.0f32, 8.0f32, 12.0f32, 18.0f32)
+            vb_line(mut vb, 12.0f32, 8.0f32, 4.0f32, 18.0f32)
+            vb_line(mut vb, 15.5f32, 5.0f32, 20.0f32, 5.0f32)
+            vb_line(mut vb, 20.0f32, 5.0f32, 15.5f32, 10.0f32)
+            vb_line(mut vb, 15.5f32, 10.0f32, 20.0f32, 10.0f32)
+        },
+        .Sun => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 4.5f32)
+            vb_line(mut vb, 12.0f32, 2.5f32, 12.0f32, 5.0f32)
+            vb_line(mut vb, 12.0f32, 19.0f32, 12.0f32, 21.5f32)
+            vb_line(mut vb, 2.5f32, 12.0f32, 5.0f32, 12.0f32)
+            vb_line(mut vb, 19.0f32, 12.0f32, 21.5f32, 12.0f32)
+            vb_line(mut vb, 5.3f32, 5.3f32, 7.1f32, 7.1f32)
+            vb_line(mut vb, 16.9f32, 16.9f32, 18.7f32, 18.7f32)
+            vb_line(mut vb, 18.7f32, 5.3f32, 16.9f32, 7.1f32)
+            vb_line(mut vb, 7.1f32, 16.9f32, 5.3f32, 18.7f32)
+        },
+        .Tag => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.5f32, 3.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 11.5f32, 3.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.5f32, 12.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.5f32, 20.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.5f32, 11.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+            vb_circle(mut vb, 8.0f32, 8.0f32, 1.4f32)
+        },
+        .Trash => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 4.0f32, 6.5f32, 20.0f32, 6.5f32)
+            vb_line(mut vb, 9.0f32, 6.5f32, 9.0f32, 3.5f32)
+            vb_line(mut vb, 9.0f32, 3.5f32, 15.0f32, 3.5f32)
+            vb_line(mut vb, 15.0f32, 3.5f32, 15.0f32, 6.5f32)
+            vb_rect(mut vb, 6.0f32, 6.5f32, 12.0f32, 14.0f32)
+            vb_line(mut vb, 10.0f32, 10.5f32, 10.0f32, 16.5f32)
+            vb_line(mut vb, 14.0f32, 10.5f32, 14.0f32, 16.5f32)
+        },
+        .Underline => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 2.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.5f32, 5.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 6.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 6.5f32, 17.0f32, 17.5f32, 17.0f32, 17.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 17.5f32, 5.0f32)
+            vb_line(mut vb, 5.0f32, 20.0f32, 19.0f32, 20.0f32)
+        },
+        .Wifi => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 8.0f32, 4.0f32, 16.0f32, 4.0f32, 21.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.5f32, 13.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 9.8f32, 9.5f32, 14.2f32, 9.5f32, 17.5f32, 13.0f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 12.0f32, 17.8f32, 1.8f32)
+        },
+        .WifiOff => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 3.0f32, 9.0f32)
+            zrowui_core_anim.vector_builder_cubic_to(mut vb, 8.0f32, 4.0f32, 16.0f32, 4.0f32, 21.0f32, 9.0f32)
+            vb_line(mut vb, 3.5f32, 3.5f32, 20.5f32, 20.5f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 12.0f32, 17.8f32, 1.8f32)
+        },
+        .Info => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            vb_line(mut vb, 12.0f32, 11.0f32, 12.0f32, 16.5f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 12.0f32, 7.8f32, 1.2f32)
+        },
+        .AlertCircle => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_circle(mut vb, 12.0f32, 12.0f32, 9.0f32)
+            vb_line(mut vb, 12.0f32, 7.5f32, 12.0f32, 13.5f32)
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_circle(mut vb, 12.0f32, 16.8f32, 1.2f32)
+        },
+        .Sparkles => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.8f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 12.0f32, 3.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.0f32, 9.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 14.0f32, 14.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.0f32, 21.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 10.0f32, 14.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 3.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 10.0f32, 9.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Play => {
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.5f32, 4.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 19.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 6.5f32, 19.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+        .Pause => {
+            zrowui_core_anim.vector_builder_fill(mut vb, white)
+            vb_rect(mut vb, 6.0f32, 4.5f32, 4.2f32, 15.0f32)
+            vb_rect(mut vb, 13.8f32, 4.5f32, 4.2f32, 15.0f32)
+        },
+        .Music => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_line(mut vb, 9.0f32, 17.0f32, 9.0f32, 5.5f32)
+            vb_line(mut vb, 9.0f32, 5.5f32, 19.0f32, 3.5f32)
+            vb_line(mut vb, 19.0f32, 3.5f32, 19.0f32, 15.0f32)
+            vb_circle(mut vb, 6.5f32, 17.5f32, 2.5f32)
+            vb_circle(mut vb, 16.5f32, 15.5f32, 2.5f32)
+        },
+        .Image => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            vb_rect(mut vb, 3.5f32, 4.5f32, 17.0f32, 15.0f32)
+            vb_circle(mut vb, 8.5f32, 9.5f32, 1.6f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 4.0f32, 17.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 9.5f32, 12.0f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 13.5f32, 15.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 16.5f32, 12.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 20.0f32, 16.5f32)
+        },
+        .Bookmark => {
+            zrowui_core_anim.vector_builder_stroke(mut vb, white, 1.9f32)
+            zrowui_core_anim.vector_builder_move_to(mut vb, 6.0f32, 3.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 18.0f32, 3.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 18.0f32, 20.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 12.0f32, 16.5f32)
+            zrowui_core_anim.vector_builder_line_to(mut vb, 6.0f32, 20.5f32)
+            zrowui_core_anim.vector_builder_close(mut vb)
+        },
+    }
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Renders a tinted Material 3 vector icon view at `size x size` dp.
+pub fn material_icon<Msg>(id: IconId, size: f32, color: zrowui_core_tree.Color) -> zrowui_ui.View<Msg> {
+    let bytes = icon_vector(id)
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(size, size).flex_shrink(0.0f32).pointer_events(.None),
+        [],
+    ).with_vector(id.key_name(), move bytes, .Some(color))
+}

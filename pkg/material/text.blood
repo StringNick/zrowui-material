@@ -1,0 +1,146 @@
+namespace zrowui_material
+
+// MaterialTextView: read-only Material 3 text with role scaling, Android FontScaleConverter curves,
+// optional lineHeight override, maxLines, logical alignment, and accessible labeling.
+
+@derive(Copy, Eq, Show)
+pub enum LogicalAlign {
+    Start,
+    Center,
+    End,
+}
+
+@derive(Eq, Show)
+pub struct MaterialTextProps {
+    pub test_id: str
+    pub text: str
+    pub content_description: str
+    pub role: TypeRole
+    pub line_height_enabled: bool
+    pub font_scale: Option<f32>
+    pub text_size: Option<f32>
+    pub line_height: Option<f32>
+    pub include_font_padding: bool
+    pub color: Option<zrowui_core_tree.Color>
+    pub max_lines: u32
+    pub align: LogicalAlign
+    pub ellipsis: bool
+    pub no_wrap: bool
+}
+
+pub fn MaterialTextProps.new(text: str, role: TypeRole) -> MaterialTextProps {
+    MaterialTextProps {
+        test_id: "",
+        text: text.clone(),
+        content_description: "",
+        role: role,
+        line_height_enabled: true,
+        font_scale: .None,
+        text_size: .None,
+        line_height: .None,
+        include_font_padding: true,
+        color: .None,
+        max_lines: 0u32,
+        align: .Start,
+        ellipsis: false,
+        no_wrap: false,
+    }
+}
+
+pub fn MaterialTextProps.with_color(move p: MaterialTextProps, c: zrowui_core_tree.Color) -> MaterialTextProps {
+    p.color = .Some(c); p
+}
+
+pub fn MaterialTextProps.with_size(move p: MaterialTextProps, sz: f32) -> MaterialTextProps {
+    p.text_size = .Some(sz); p
+}
+
+pub fn MaterialTextProps.with_line_height(move p: MaterialTextProps, lh: f32) -> MaterialTextProps {
+    p.line_height = .Some(lh); p
+}
+
+pub fn MaterialTextProps.with_font_scale(move p: MaterialTextProps, sc: f32) -> MaterialTextProps {
+    p.font_scale = .Some(sc); p
+}
+
+pub fn MaterialTextProps.with_max_lines(move p: MaterialTextProps, n: u32) -> MaterialTextProps {
+    p.max_lines = n; p
+}
+
+pub fn MaterialTextProps.with_align(move p: MaterialTextProps, a: LogicalAlign) -> MaterialTextProps {
+    p.align = a; p
+}
+
+pub fn MaterialTextProps.with_test_id(move p: MaterialTextProps, id: str) -> MaterialTextProps {
+    p.test_id = id.clone(); p
+}
+
+pub fn MaterialTextProps.with_ellipsis(move p: MaterialTextProps, on: bool) -> MaterialTextProps {
+    p.ellipsis = on; p
+}
+
+pub fn MaterialTextProps.with_no_wrap(move p: MaterialTextProps, on: bool) -> MaterialTextProps {
+    p.no_wrap = on; p
+}
+
+/// Computes the resolved `Style` for `MaterialTextProps` (also useful for buttons/labels/badges).
+pub fn resolve_material_text_style(th: MaterialTheme, p: MaterialTextProps) -> zrowui_ui.Style {
+    let face = th.type_style(p.role)
+    let raw_scale = p.font_scale ?? th.font_scale
+    let sc = if raw_scale > 0.0f32 { raw_scale } else { 1.0f32 }
+    let fs = if p.text_size is .Some(sz) {
+        std.f32.max(1.0f32, sz)
+    } else {
+        std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.font_size, sc)))
+    }
+    let metrics = font_metrics_for(p.role, fs)
+    let lh = if p.line_height is .Some(lh_ov) {
+        std.f32.max(1.0f32, lh_ov)
+    } else if !p.line_height_enabled {
+        metrics.line_height
+    } else {
+        std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.line_height, sc)))
+    }
+    let ls = face.letter_spacing * fs / face.font_size
+    let ink = p.color ?? th.colors.on_surface
+    let ta = match p.align {
+        .Start => logical_text_align(th, true, false),
+        .Center => logical_text_align(th, false, true),
+        .End => logical_text_align(th, false, false),
+    }
+    let st = zrowui_ui.Style.new()
+        .font_size(fs)
+        .font_weight(face.font_weight)
+        .line_height(lh)
+        .letter_spacing(ls)
+        .text_align(ta)
+        .color(ink)
+    if p.max_lines > 0u32 { st = st.max_lines(p.max_lines) }
+    if p.ellipsis { st = st.ellipsis() }
+    if p.no_wrap { st = st.no_wrap() }
+    st
+}
+
+/// Renders a Material 3 `MaterialTextView`.
+pub fn material_text_view<Msg>(th: MaterialTheme, p: MaterialTextProps) -> zrowui_ui.View<Msg> {
+    let st = resolve_material_text_style(th, p)
+    // The words of one line are a box as wide as they are: `text_align` moves only the lines inside it, so the box is moved as well.
+    st = st.align_items(match p.align {
+        .Start => if th.rtl { .End } else { .Start },
+        .Center => .Center,
+        .End => if th.rtl { .Start } else { .End },
+    })
+    let label = if !p.content_description.is_empty() { p.content_description.clone() } else { p.text.clone() }
+    let v = zrowui_ui.text<Msg>(p.text, st)
+        .with_ax_label(label)
+        .with_role("text")
+    if !p.test_id.is_empty() {
+        v = v.with_test_id(p.test_id).with_key(p.test_id)
+    }
+    v
+}
+
+/// Shorthand for common Material 3 text roles.
+pub fn m3_text<Msg>(th: MaterialTheme, content: str, role: TypeRole, color: zrowui_core_tree.Color) -> zrowui_ui.View<Msg> {
+    material_text_view<Msg>(th, MaterialTextProps.new(content, role).with_color(color))
+}

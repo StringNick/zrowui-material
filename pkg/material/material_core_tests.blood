@@ -1,0 +1,614 @@
+namespace zrowui_material
+
+// Comprehensive pure Blood unit tests for Material 3 foundation modules:
+// tokens, contrast schemes, color math, font metrics/scaling, loading shapes,
+// motion & VelocityTracker, icons, ripple shader uniforms, FAB metrics, theme,
+// Gregorian calendar math, TimePicker dial math, carousel arrangement, and badges.
+
+fn core_test_near(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
+
+fn core_test_assert_scheme_contrast(cs: ColorScheme, min_aa: f32, min_ui: f32) {
+    assert contrast_ratio(cs.on_primary, cs.primary) >= min_aa
+    assert contrast_ratio(cs.on_surface, cs.surface) >= min_aa
+    assert contrast_ratio(cs.on_background, cs.background) >= min_aa
+    assert contrast_ratio(cs.on_secondary, cs.secondary) >= min_aa
+    assert contrast_ratio(cs.on_tertiary, cs.tertiary) >= min_aa
+    assert contrast_ratio(cs.on_error, cs.error) >= min_aa
+    assert contrast_ratio(cs.on_primary_container, cs.primary_container) >= min_aa
+    assert contrast_ratio(cs.on_secondary_container, cs.secondary_container) >= min_aa
+    assert contrast_ratio(cs.on_tertiary_container, cs.tertiary_container) >= min_aa
+    assert contrast_ratio(cs.on_error_container, cs.error_container) >= min_aa
+    assert contrast_ratio(cs.on_surface_variant, cs.surface) >= min_aa
+    assert contrast_ratio(cs.outline, cs.surface) >= min_ui
+}
+
+// ---------------------------------------------------------------------------
+// Color schemes & contrast levels
+// ---------------------------------------------------------------------------
+
+test "contrast schemes meet WCAG 2.1 contrast sanity checks" {
+    let ls = light_scheme()
+    let lm = light_medium_scheme()
+    let lh = light_high_scheme()
+    let ds = dark_scheme()
+    let dm = dark_medium_scheme()
+    let dh = dark_high_scheme()
+
+    core_test_assert_scheme_contrast(ls, 4.5f32, 3.0f32)
+    core_test_assert_scheme_contrast(lm, 4.5f32, 3.0f32)
+    core_test_assert_scheme_contrast(lh, 7.0f32, 4.5f32)
+    core_test_assert_scheme_contrast(ds, 4.5f32, 3.0f32)
+    core_test_assert_scheme_contrast(dm, 4.5f32, 3.0f32)
+    core_test_assert_scheme_contrast(dh, 7.0f32, 4.5f32)
+
+    // Contrast increases monotonically Standard <= Medium <= High.
+    assert contrast_ratio(ls.on_surface, ls.surface) <= contrast_ratio(lm.on_surface, lm.surface)
+    assert contrast_ratio(lm.on_surface, lm.surface) <= contrast_ratio(lh.on_surface, lh.surface)
+    assert contrast_ratio(ls.on_primary, ls.primary) <= contrast_ratio(lm.on_primary, lm.primary)
+    assert contrast_ratio(lm.on_primary, lm.primary) <= contrast_ratio(lh.on_primary, lh.primary)
+    assert contrast_ratio(ds.on_surface, ds.surface) <= contrast_ratio(dm.on_surface, dm.surface)
+    assert contrast_ratio(dm.on_surface, dm.surface) <= contrast_ratio(dh.on_surface, dh.surface)
+    assert contrast_ratio(ds.on_primary, ds.primary) <= contrast_ratio(dm.on_primary, dm.primary)
+    assert contrast_ratio(dm.on_primary, dm.primary) <= contrast_ratio(dh.on_primary, dh.primary)
+}
+
+// ---------------------------------------------------------------------------
+// Color math: alpha, PorterDuff tint modes, composite_over, interpolate_color, contrast
+// ---------------------------------------------------------------------------
+
+test "color alpha, opaque, hex, and packed vec rgba" {
+    let base = zrowui_core_tree.Color.new(100u8, 150u8, 200u8, 200u8)
+    let half = alpha(base, 0.5f32)
+    assert half.r == 100u8
+    assert half.g == 150u8
+    assert half.b == 200u8
+    assert half.a >= 99u8 && half.a <= 101u8
+    assert alpha(base, -1.0f32).a == 0u8
+    assert alpha(base, 2.5f32).a == 200u8
+    assert opaque_color(base).a == 255u8
+    assert hex_color(0x6750A4u32) == zrowui_core_tree.Color.new(0x67u8, 0x50u8, 0xA4u8, 255u8)
+    let packed = color_to_vec_rgba(zrowui_core_tree.Color.new(0x11u8, 0x22u8, 0x33u8, 0x44u8))
+    assert packed == 0x44332211u32
+}
+
+test "tint_paint handles all 6 PorterDuff modes and None passthrough" {
+    let white = zrowui_core_tree.Color.new(255u8, 255u8, 255u8, 255u8)
+    let red = zrowui_core_tree.Color.new(255u8, 0u8, 0u8, 255u8)
+    let blue = zrowui_core_tree.Color.new(0u8, 0u8, 255u8, 255u8)
+    let gray = zrowui_core_tree.Color.new(128u8, 128u8, 128u8, 255u8)
+    let half_red = zrowui_core_tree.Color.new(255u8, 0u8, 0u8, 128u8)
+    let half_blue = zrowui_core_tree.Color.new(0u8, 0u8, 255u8, 128u8)
+    let clear = zrowui_ui.transparent()
+
+    // None returns base unchanged.
+    assert tint_paint(gray, .None, .Multiply) == gray
+
+    // SrcIn: white fast path + alpha masking.
+    assert tint_paint(white, .Some(red), .SrcIn) == red
+    let src_in = tint_paint(half_blue, .Some(red), .SrcIn)
+    assert src_in.r == 255u8 && src_in.b == 0u8 && src_in.a == 128u8
+    assert tint_paint(clear, .Some(red), .SrcIn).a == 0u8
+
+    // SrcOver: translucent red over opaque blue mixes channels.
+    let src_over = tint_paint(blue, .Some(half_red), .SrcOver)
+    assert src_over.a == 255u8
+    assert src_over.r >= 127u8 && src_over.r <= 129u8
+    assert src_over.b >= 126u8 && src_over.b <= 128u8
+
+    // SrcAtop: preserves destination alpha while compositing src inside it.
+    let src_atop = tint_paint(half_blue, .Some(half_red), .SrcAtop)
+    assert src_atop.a == 128u8
+    assert src_atop.r >= 127u8 && src_atop.r <= 129u8
+    assert src_atop.b >= 126u8 && src_atop.b <= 128u8
+
+    // Multiply: opaque red * opaque gray = dark red; red * blue = black.
+    let mul_rg = tint_paint(gray, .Some(red), .Multiply)
+    assert mul_rg.r == 128u8 && mul_rg.g == 0u8 && mul_rg.b == 0u8 && mul_rg.a == 255u8
+    let mul_rb = tint_paint(blue, .Some(red), .Multiply)
+    assert mul_rb.r == 0u8 && mul_rb.g == 0u8 && mul_rb.b == 0u8 && mul_rb.a == 255u8
+
+    // Screen: red screen blue = magenta.
+    let scr = tint_paint(blue, .Some(red), .Screen)
+    assert scr.r == 255u8 && scr.g == 0u8 && scr.b == 255u8 && scr.a == 255u8
+
+    // Add: saturates at 255.
+    let add_gg = tint_paint(zrowui_core_tree.Color.new(200u8, 100u8, 50u8, 255u8), .Some(zrowui_core_tree.Color.new(100u8, 80u8, 250u8, 255u8)), .Add)
+    assert add_gg.r == 255u8 && add_gg.g == 180u8 && add_gg.b == 255u8 && add_gg.a == 255u8
+}
+
+test "composite_over handles opaque, transparent, and translucent layers" {
+    let black = zrowui_ui.hex(0x000000u32)
+    let white = zrowui_ui.hex(0xFFFFFFu32)
+    let clear = zrowui_ui.transparent()
+
+    assert composite_over(clear, clear).a == 0u8
+    assert composite_over(clear, black) == black
+    assert composite_over(white, black) == white
+    let mid = composite_over(zrowui_core_tree.Color.new(255u8, 255u8, 255u8, 128u8), black)
+    assert mid.a == 255u8
+    assert mid.r >= 127u8 && mid.r <= 129u8
+    assert mid.g == mid.r && mid.b == mid.r
+    let sl = state_layer_over(white, black, 0.1f32)
+    assert sl.r < 255u8 && sl.r > 200u8 && sl.a == 255u8
+}
+
+test "interpolate_color blends in linear light with exact endpoints" {
+    let black = zrowui_core_tree.Color.new(0u8, 0u8, 0u8, 0u8)
+    let white = zrowui_core_tree.Color.new(255u8, 255u8, 255u8, 255u8)
+    assert interpolate_color(black, white, -0.5f32) == black
+    assert interpolate_color(black, white, 0.0f32) == black
+    assert interpolate_color(black, white, 1.0f32) == white
+    assert interpolate_color(black, white, 1.5f32) == white
+    assert interpolate_color(white, white, 0.5f32) == white
+
+    // Linear light midpoint of 0 and 255 at gamma 2.2 is ~186 (brighter than naive sRGB 128).
+    let mid = interpolate_color(black, white, 0.5f32)
+    assert mid.r >= 184u8 && mid.r <= 188u8
+    assert mid.g == mid.r && mid.b == mid.r
+    assert mid.a >= 127u8 && mid.a <= 128u8
+}
+
+test "contrast_ratio properties" {
+    let black = zrowui_ui.hex(0x000000u32)
+    let white = zrowui_ui.hex(0xFFFFFFu32)
+    let primary = zrowui_ui.hex(0x6750A4u32)
+    assert core_test_near(contrast_ratio(black, white), 21.0f32, 0.05f32)
+    assert core_test_near(contrast_ratio(white, black), contrast_ratio(black, white), 0.001f32)
+    assert core_test_near(contrast_ratio(primary, primary), 1.0f32, 0.001f32)
+    assert contrast_ratio(white, primary) > 4.5f32
+}
+
+// ---------------------------------------------------------------------------
+// Font metrics & Android 35 nonlinear FontScaleConverter
+// ---------------------------------------------------------------------------
+
+test "font_metrics_for returns exact role metrics, lookup table, and linear fallback" {
+    let tl = font_metrics_for(.TitleLarge, 22.0f32)
+    assert core_test_near(tl.line_height, 25.0f32, 0.001f32)
+    assert core_test_near(tl.baseline, 20.0f32, 0.001f32)
+
+    // Exact scaled integer lookup table entry (35dp from titleLarge 22sp at 2.0x).
+    let tl_35 = font_metrics_for(.TitleLarge, 35.0f32)
+    assert core_test_near(tl_35.line_height, 41.0f32, 0.001f32)
+    assert core_test_near(tl_35.padding_top, 5.0f32, 0.001f32)
+    assert core_test_near(tl_35.baseline, 32.0f32, 0.001f32)
+
+    // Non-integer size falls back to proportional scaling.
+    let frac = font_metrics_for(.BodyLarge, 24.5f32)
+    assert frac.line_height > 25.0f32
+    assert frac.ascent > 20.0f32
+
+    // Printable ASCII advance scales linearly with font size.
+    assert button_ascii_advance(65u32, 28.0f32) > button_ascii_advance(65u32, 14.0f32)
+    assert core_test_near(button_ascii_advance(65u32, 28.0f32), button_ascii_advance(65u32, 14.0f32) * 2.0f32, 0.01f32)
+}
+
+test "scaled_font_size uses Android 35 nonlinear FontScaleConverter curves" {
+    // titleLarge 22sp at 2.0x -> 35dp, NOT linear 44dp!
+    assert core_test_near(scaled_font_size(22.0f32, 2.0f32), 35.0f32, 0.01f32)
+    // bodyLarge 16sp at 2.0x -> 28dp, bodyMedium 14sp at 1.5x -> 22dp.
+    assert core_test_near(scaled_font_size(16.0f32, 2.0f32), 28.0f32, 0.01f32)
+    assert core_test_near(scaled_font_size(14.0f32, 1.5f32), 22.0f32, 0.01f32)
+    assert core_test_near(scaled_font_size(22.0f32, 1.8f32), 31.8f32, 0.01f32)
+    assert core_test_near(scaled_font_size(28.0f32, 1.05f32), 28.133333f32, 0.01f32)
+    // Midpoint interpolation between 1.5x (27.0) and 1.8x (31.8) -> 29.4 at 1.65x.
+    assert core_test_near(scaled_font_size(22.0f32, 1.65f32), 29.4f32, 0.02f32)
+    // Scale <= 1.0 stays linear.
+    assert core_test_near(scaled_font_size(22.0f32, 1.0f32), 22.0f32, 0.001f32)
+    assert core_test_near(scaled_font_size(20.0f32, 0.85f32), 17.0f32, 0.001f32)
+    // Non-table sp falls back to linear scaling.
+    assert core_test_near(scaled_font_size(17.0f32, 2.0f32), 34.0f32, 0.001f32)
+}
+
+// ---------------------------------------------------------------------------
+// Loading indicator spring & morph vector geometry
+// ---------------------------------------------------------------------------
+
+test "loading_spring_at starts at 0, overshoots around 280ms, and settles at 1" {
+    assert core_test_near(loading_spring_at(-10.0f32), 0.0f32, 0.0001f32)
+    assert core_test_near(loading_spring_at(0.0f32), 0.0f32, 0.0001f32)
+    let mid = loading_spring_at(100.5f32)
+    assert mid > loading_spring_at(100.0f32) && mid < loading_spring_at(101.0f32)
+    // Peak overshoot is ~1.095 around 278ms.
+    let peak = loading_spring_at(278.0f32)
+    assert peak > 1.08f32 && peak < 1.11f32
+    // Near settle at 449ms and clamped to 1.0 past table end.
+    assert std.f32.abs(loading_spring_at(449.0f32) - 1.0f32) < 0.02f32
+    assert core_test_near(loading_spring_at(500.0f32), 1.0f32, 0.0001f32)
+}
+
+test "loading_morph_vector and loading_arrow_vector emit valid VZEC buffers for all 7 morphs" {
+    let rgba = color_to_vec_rgba(zrowui_ui.hex(0x6750A4u32))
+    assert LOADING_MORPH_COUNT == 7u64
+    for i in 0u64..LOADING_MORPH_COUNT {
+        assert loading_morph_seg_count(i) > 0u64
+        let v0 = loading_morph_vector(i, 0.0f32, 34.0f32, 0.0f32, rgba)
+        let vm = loading_morph_vector(i, 0.5f32, 34.0f32, 0.0f32, rgba)
+        let v1 = loading_morph_vector(i, 1.0f32, 34.0f32, 0.0f32, rgba)
+        assert v0.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+        assert vm.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+        assert v1.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+        zrowui_core_anim.vector_validate(v0.view_of())?
+        zrowui_core_anim.vector_validate(vm.view_of())?
+        zrowui_core_anim.vector_validate(v1.view_of())?
+    }
+    let arrow = loading_arrow_vector(rgba)
+    assert arrow.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+    zrowui_core_anim.vector_validate(arrow.view_of())?
+}
+
+// ---------------------------------------------------------------------------
+// Motion curves, predictive back transforms, and VelocityTracker
+// ---------------------------------------------------------------------------
+
+test "motion easing curves and sheet_back_transform" {
+    assert core_test_near(emphasized_progress(-0.2f32), 0.0f32, 0.0001f32)
+    assert core_test_near(emphasized_progress(0.0f32), 0.0f32, 0.0001f32)
+    assert core_test_near(emphasized_progress(1.0f32 / 6.0f32), 0.4f32, 0.02f32)
+    assert core_test_near(emphasized_progress(1.0f32), 1.0f32, 0.0001f32)
+    assert core_test_near(emphasized_progress(1.5f32), 1.0f32, 0.0001f32)
+    assert emphasized_progress(0.5f32) > emphasized_progress(1.0f32 / 6.0f32)
+    assert emphasized_progress(0.5f32) < emphasized_progress(0.9f32)
+
+    assert core_test_near(back_interpolate(0.0f32), 0.0f32, 0.0001f32)
+    assert core_test_near(back_interpolate(1.0f32), 1.0f32, 0.0001f32)
+    assert back_interpolate(0.25f32) > 0.25f32
+
+    assert core_test_near(accel_decel(0.0f32), 0.0f32, 0.0001f32)
+    assert core_test_near(accel_decel(0.5f32), 0.5f32, 0.001f32)
+    assert core_test_near(accel_decel(1.0f32), 1.0f32, 0.0001f32)
+
+    // Zero progress is identity.
+    let id = sheet_back_transform(0.0f32, 400.0f32, 600.0f32, false, false, false)
+    assert core_test_near(id.scale_x, 1.0f32, 0.0001f32)
+    assert core_test_near(id.scale_y, 1.0f32, 0.0001f32)
+    assert core_test_near(id.content_x, 1.0f32, 0.0001f32)
+    assert core_test_near(id.content_y, 1.0f32, 0.0001f32)
+
+    // Bottom sheet shrinks both axes.
+    let bot = sheet_back_transform(1.0f32, 400.0f32, 600.0f32, false, false, false)
+    assert bot.scale_x < 1.0f32 && bot.scale_y < 1.0f32
+    assert core_test_near(bot.content_x, 1.0f32, 0.0001f32)
+
+    // Side sheet grow vs shrink based on matching swipe edge.
+    let grow = sheet_back_transform(1.0f32, 320.0f32, 720.0f32, true, true, true)
+    assert grow.scale_x > 1.0f32 && grow.scale_y < 1.0f32
+    assert grow.content_x < 1.0f32
+    let shrink = sheet_back_transform(1.0f32, 320.0f32, 720.0f32, true, false, true)
+    assert shrink.scale_x < 1.0f32 && shrink.scale_y < 1.0f32
+    assert core_test_near(shrink.content_x, 1.0f32, 0.0001f32)
+}
+
+test "VelocityTracker fits velocity, resets on 40ms gap, and caps at 20 samples / 100ms" {
+    let vt = VelocityTracker.new()
+    assert core_test_near(vt.velocity_x(), 0.0f32, 0.001f32)
+    vt.add(10.0f32, 0.0f32)
+    assert core_test_near(vt.velocity_x(), 0.0f32, 0.001f32)
+
+    // Constant 500 dp/s motion: 5 dp per 10 ms.
+    vt.add(15.0f32, 10.0f32)
+    vt.add(20.0f32, 20.0f32)
+    vt.add(25.0f32, 30.0f32)
+    assert core_test_near(vt.velocity_x(), 500.0f32, 1.0f32)
+
+    // Gap > 40ms clears prior samples.
+    vt.add(100.0f32, 90.0f32)
+    assert vt.samples.len() == 1u64
+    assert core_test_near(vt.velocity_x(), 0.0f32, 0.001f32)
+
+    // Add 30 samples spaced 5ms apart (150ms total): capped at 20 samples within 100ms window.
+    for i in 0u32..30u32 {
+        vt.add(i.to_f32() * 2.0f32, 100.0f32 + i.to_f32() * 5.0f32)
+    }
+    assert vt.samples.len() <= 20u64
+    let oldest = vt.samples[0].t_ms
+    let newest = vt.samples[vt.samples.len() - 1u64].t_ms
+    assert newest - oldest <= 100.0f32
+    assert core_test_near(vt.velocity_x(), 400.0f32, 1.0f32)
+
+    vt.clear()
+    assert vt.samples.len() == 0u64
+}
+
+// ---------------------------------------------------------------------------
+// Icons, ripple uniforms, and FAB metrics
+// ---------------------------------------------------------------------------
+
+test "icon_vector produces valid VZEC bytes for key IconId variants" {
+    let ids: Vec<IconId> = [
+        .Close, .Check, .Minus, .Plus, .Archive, .ArrowLeft, .ArrowRight,
+        .Bell, .Calendar, .ChevronDown, .ChevronLeft, .ChevronRight, .ChevronUp,
+        .Clock, .Contrast, .DotsVertical, .Eye, .EyeOff, .Heart, .Home,
+        .Inbox, .Keyboard, .Mail, .Menu, .Moon, .Pencil, .Search, .Send,
+        .Settings, .Star, .Sun, .Trash, .Info, .AlertCircle, .Sparkles,
+        .Play, .Pause, .Bookmark,
+    ]
+    for i in 0u64..ids.len() {
+        let bytes = icon_vector(ids[i])
+        assert bytes.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+        zrowui_core_anim.vector_validate(bytes.view_of())?
+    }
+}
+
+test "ripple_radius, ripple_shader_words, and fab_metrics" {
+    assert core_test_near(ripple_radius(6.0f32, 8.0f32), 5.0f32, 0.001f32)
+    assert core_test_near(ripple_radius(52.0f32, 32.0f32), 30.0f32, 0.001f32)
+    assert core_test_near(ripple_radius(0.0f32, 0.0f32), 0.0f32, 0.001f32)
+
+    let ink = zrowui_core_tree.Color.new(255u8, 128u8, 0u8, 64u8)
+    let sp = zrowui_core_tree.Color.new(255u8, 255u8, 255u8, 141u8)
+    let words = ripple_shader_words(12.0f32, 24.0f32, 0.5f32, 3.0f32, ink, sp)
+    assert words.len() == 12u64
+    assert words[0] == std.f32.to_bits(12.0f32)
+    assert words[1] == std.f32.to_bits(24.0f32)
+    assert words[2] == std.f32.to_bits(0.5f32)
+    assert words[3] == std.f32.to_bits(3.0f32)
+    assert words[4] == std.f32.to_bits(1.0f32)
+    assert words[6] == std.f32.to_bits(0.0f32)
+    assert words[8] == std.f32.to_bits(1.0f32)
+    assert words[11] == std.f32.to_bits(141.0f32 / 255.0f32)
+
+    let fm_s = fab_metrics(.Small, .None, .None, .None, false)
+    let fm_d = fab_metrics(.Default, .None, .None, .None, false)
+    let fm_m = fab_metrics(.Medium, .None, .None, .None, false)
+    let fm_l = fab_metrics(.Large, .None, .None, .None, false)
+    assert fm_s.width < fm_d.width && fm_d.width < fm_m.width && fm_m.width < fm_l.width
+    // Expandable promotes Small -> Default and ignores custom_size.
+    let fm_exp = fab_metrics(.Small, .Some(99.0f32), .Some(60.0f32), .None, true)
+    assert core_test_near(fm_exp.width, fm_d.width, 0.001f32)
+    assert core_test_near(fm_exp.icon_size, fm_d.icon_size, 0.001f32)
+    // Clamps image <= width and radius <= width * 0.5.
+    let fm_c = fab_metrics(.Default, .Some(40.0f32), .Some(80.0f32), .Some(50.0f32), false)
+    assert core_test_near(fm_c.width, 40.0f32, 0.001f32)
+    assert core_test_near(fm_c.icon_size, 40.0f32, 0.001f32)
+    assert core_test_near(fm_c.radius, 20.0f32, 0.001f32)
+    assert fab_auto_size(320.0f32, 460.0f32) == .Small
+    assert fab_auto_size(320.0f32, 470.0f32) == .Default
+}
+
+// ---------------------------------------------------------------------------
+// MaterialTheme: surface propagation, contrast thresholds, RTL, font scale
+// ---------------------------------------------------------------------------
+
+test "MaterialTheme contrast thresholds, surface propagation, RTL, and font scale" {
+    assert ContrastLevel.from_value(0.0f32) == .Standard
+    assert ContrastLevel.from_value(0.32f32) == .Standard
+    assert ContrastLevel.from_value(1.0f32 / 3.0f32) == .Medium
+    assert ContrastLevel.from_value(0.5f32) == .Medium
+    assert ContrastLevel.from_value(0.65f32) == .Medium
+    assert ContrastLevel.from_value(2.0f32 / 3.0f32) == .High
+    assert ContrastLevel.from_value(1.0f32) == .High
+    assert ContrastLevel.next(.Standard) == .Medium
+    assert ContrastLevel.next(.Medium) == .High
+    assert ContrastLevel.next(.High) == .Standard
+
+    let th = MaterialTheme.light()
+    assert th.surface_color == th.colors.surface
+    let custom_surf = zrowui_ui.hex(0xECE6F0u32)
+    let th_s = th.with_surface(custom_surf)
+    assert th_s.surface_color == custom_surf
+    assert th_s.colors.surface == th.colors.surface
+
+    let th_hc = MaterialTheme.new(true, .High)
+    assert th_hc.dark && th_hc.contrast == .High
+    assert th_hc.colors == dark_high_scheme()
+    assert th_hc.surface_color == dark_high_scheme().surface
+
+    let th_rtl = th.with_rtl(true)
+    assert logical_text_align(th, true, false) == .Left
+    assert logical_text_align(th, false, false) == .Right
+    assert logical_text_align(th_rtl, true, false) == .Right
+    assert logical_text_align(th_rtl, false, false) == .Left
+    assert logical_text_align(th_rtl, true, true) == .Center
+
+    let th_sc = th.with_font_scale(2.0f32)
+    assert core_test_near(th_sc.font_scale, 2.0f32, 0.001f32)
+    assert core_test_near(th.with_font_scale(-1.0f32).font_scale, 1.0f32, 0.001f32)
+    assert core_test_near(th.with_font_scale(20.0f32).font_scale, 1.0f32, 0.001f32)
+    let _ = type_role_style(th_sc, .TitleLarge)
+    let _ = th_rtl.row_style(zrowui_ui.Style.new())
+    let _ = m3_focus_ring(th)
+    let _ = material_tooltip_look(th)
+}
+
+// ---------------------------------------------------------------------------
+// Gregorian calendar math & DD.MM.YYYY input formatting
+// ---------------------------------------------------------------------------
+
+test "Gregorian calendar leap years, civil roundtrip, day_of_week, add_days, and add_months" {
+    assert is_leap_year(2000i32)
+    assert !is_leap_year(1900i32)
+    assert is_leap_year(2024i32)
+    assert !is_leap_year(2026i32)
+    assert days_in_month(2024i32, 2u32) == 29u32
+    assert days_in_month(2026i32, 2u32) == 28u32
+    assert days_in_month(1900i32, 2u32) == 28u32
+    assert days_in_month(2000i32, 2u32) == 29u32
+    assert days_in_month(2026i32, 4u32) == 30u32
+    assert days_in_month(2026i32, 12u32) == 31u32
+
+    // Epoch 1970-01-01 = day 0 (Thursday = 4).
+    assert days_from_civil(1970i32, 1u32, 1u32) == 0i64
+    assert date_eq(civil_from_days(0i64), SimpleDate.new(1970i32, 1u32, 1u32))
+    assert day_of_week(SimpleDate.new(1970i32, 1u32, 1u32)) == 4u32
+    // Pre-epoch 1969-12-31 = -1 (Wednesday = 3).
+    assert days_from_civil(1969i32, 12u32, 31u32) == -1i64
+    assert date_eq(civil_from_days(-1i64), SimpleDate.new(1969i32, 12u32, 31u32))
+    assert day_of_week(SimpleDate.new(1969i32, 12u32, 31u32)) == 3u32
+
+    let samples: Vec<SimpleDate> = [
+        SimpleDate.new(1900i32, 3u32, 1u32),
+        SimpleDate.new(1969i32, 7u32, 20u32),
+        SimpleDate.new(2000i32, 2u32, 29u32),
+        SimpleDate.new(2024i32, 2u32, 29u32),
+        SimpleDate.new(2026i32, 12u32, 31u32),
+        SimpleDate.new(2099i32, 1u32, 1u32),
+    ]
+    for i in 0u64..samples.len() {
+        let d = samples[i]
+        let z = days_from_civil(d.year, d.month, d.day)
+        assert date_eq(civil_from_days(z), d)
+    }
+
+    // add_days across leap day.
+    assert date_eq(add_days(SimpleDate.new(2024i32, 2u32, 28u32), 1i32), SimpleDate.new(2024i32, 2u32, 29u32))
+    assert date_eq(add_days(SimpleDate.new(2024i32, 2u32, 28u32), 2i32), SimpleDate.new(2024i32, 3u32, 1u32))
+    assert date_eq(add_days(SimpleDate.new(2026i32, 3u32, 1u32), -1i32), SimpleDate.new(2026i32, 2u32, 28u32))
+
+    // add_months clamps month-end and wraps across years negatively and positively.
+    assert date_eq(add_months(SimpleDate.new(2024i32, 1u32, 31u32), 1i32), SimpleDate.new(2024i32, 2u32, 29u32))
+    assert date_eq(add_months(SimpleDate.new(2026i32, 1u32, 31u32), 1i32), SimpleDate.new(2026i32, 2u32, 28u32))
+    assert date_eq(add_months(SimpleDate.new(2026i32, 1u32, 15u32), -1i32), SimpleDate.new(2025i32, 12u32, 15u32))
+    assert date_eq(add_months(SimpleDate.new(2025i32, 12u32, 15u32), 1i32), SimpleDate.new(2026i32, 1u32, 15u32))
+}
+
+test "parse_dd_mm_yyyy, format_dd_mm_yyyy, and auto_format_date_input" {
+    let d = SimpleDate.new(2024i32, 2u32, 29u32)
+    assert format_dd_mm_yyyy(d) == "29.02.2024"
+    let parsed = parse_dd_mm_yyyy("29.02.2024")
+    assert parsed is .Some(pd) && date_eq(pd, d)
+    assert parse_dd_mm_yyyy("29.02.2026").is_none()
+    assert parse_dd_mm_yyyy("31.02.2026").is_none()
+    assert parse_dd_mm_yyyy("15.13.2026").is_none()
+    assert parse_dd_mm_yyyy("15.05.0000").is_none()
+    assert parse_dd_mm_yyyy("15/05/2026").is_none()
+    assert parse_dd_mm_yyyy("1.5.2026").is_none()
+
+    assert auto_format_date_input("12", "1") == "12."
+    assert auto_format_date_input("12.05", "12.0") == "12.05."
+    assert auto_format_date_input("12.05..", "12.05.") == "12.05."
+    assert auto_format_date_input("12.05.2026", "12.05.202") == "12.05.2026"
+    // Deletions leave input untouched.
+    assert auto_format_date_input("12", "12.") == "12"
+    assert auto_format_date_input("12.0", "12.05") == "12.0"
+}
+
+// ---------------------------------------------------------------------------
+// TimePickerState dual-ring 24h dial, 12h AM/PM, and minute snapping
+// ---------------------------------------------------------------------------
+
+test "TimePickerState 24h dual-ring dial hits outer 1..12 vs inner 13..23/00" {
+    let dial = 256.0f32
+    let c = dial * 0.5f32
+    let outer_r = 100.0f32
+    let inner_r = 66.0f32
+    let st = TimePickerState.new(9u32, 0u32, true)
+
+    // Outer ring cardinal hours: 12, 3, 6, 9.
+    st.apply_dial_point(c, c - outer_r, dial, true, false)
+    assert st.hour == 12u32
+    st.apply_dial_point(c + outer_r, c, dial, true, false)
+    assert st.hour == 3u32
+    st.apply_dial_point(c, c + outer_r, dial, true, false)
+    assert st.hour == 6u32
+    st.apply_dial_point(c - outer_r, c, dial, true, false)
+    assert st.hour == 9u32
+
+    // Inner ring cardinal hours: 00, 15, 18, 21.
+    st.apply_dial_point(c, c - inner_r, dial, true, false)
+    assert st.hour == 0u32
+    st.apply_dial_point(c + inner_r, c, dial, true, false)
+    assert st.hour == 15u32
+    st.apply_dial_point(c, c + inner_r, dial, true, false)
+    assert st.hour == 18u32
+    st.apply_dial_point(c - inner_r, c, dial, true, false)
+    assert st.hour == 21u32
+}
+
+test "TimePickerState 12h AM/PM, minute snapping, validation, and clock_face_vector" {
+    let dial = 256.0f32
+    let c = dial * 0.5f32
+    let outer_r = 100.0f32
+    let st = TimePickerState.new(15u32, 0u32, false)
+    assert st.is_pm()
+    assert st.display_hour(false) == 3u32
+
+    st.toggle_am_pm(false)
+    assert !st.is_pm() && st.hour == 3u32
+    st.toggle_am_pm(true)
+    assert st.is_pm() && st.hour == 15u32
+
+    // Tapping 6 o'clock in 12h PM keeps PM offset -> 18.
+    st.apply_dial_point(c, c + outer_r, dial, false, false)
+    assert st.hour == 18u32 && st.display_hour(false) == 6u32
+
+    // Minute snapping vs exact 1-minute dial.
+    st.select_field(.Minute)
+    let rad = 42.0f32 * std.f32.PI / 180.0f32
+    let mx = c + outer_r * std.f32.sin(rad)
+    let my = c - outer_r * std.f32.cos(rad)
+    st.apply_dial_point(mx, my, dial, false, true)
+    assert st.minute == 5u32
+    st.apply_dial_point(mx, my, dial, false, false)
+    assert st.minute == 7u32
+
+    // Input validation and non-cancelable guard.
+    st.set_hour_text("25", true)
+    assert !st.is_valid()
+    assert !st.confirm()
+    st.set_hour_text("14", true)
+    st.set_minute_text("60")
+    assert !st.is_valid()
+    st.set_minute_text("45")
+    assert st.is_valid() && st.confirm() && st.confirmed
+    st.cancel(false)
+    assert !st.cancelled && st.confirmed
+    st.cancel(true)
+    assert st.cancelled && !st.confirmed
+
+    let vec = clock_face_vector(
+        dial,
+        14u32,
+        45u32,
+        true,
+        .Hour,
+        zrowui_ui.hex(0x6750A4u32),
+        zrowui_ui.hex(0xE6E0E9u32),
+        zrowui_ui.hex(0xCAC4D0u32),
+    )
+    assert vec.len() > zrowui_core_anim.VECTOR_HEADER_SIZE
+    zrowui_core_anim.vector_validate(vec.view_of())?
+}
+
+// ---------------------------------------------------------------------------
+// Carousel arrangement, fling distance, and badge text formatting
+// ---------------------------------------------------------------------------
+
+test "carousel_arrange, carousel_item_size, and carousel_fling_distance" {
+    let empty = carousel_arrange(0u64, 400.0f32, 160.0f32, 140.0f32, 8.0f32, .MultiBrowse, .Start)
+    assert empty.count == 1u64
+
+    let full = carousel_arrange(5u64, 400.0f32, 160.0f32, 140.0f32, 8.0f32, .FullScreen, .Start)
+    assert full.count == 1u64 && core_test_near(full.large, 400.0f32, 0.001f32)
+
+    let uncont = carousel_arrange(6u64, 400.0f32, 160.0f32, 140.0f32, 8.0f32, .Uncontained, .Start)
+    assert uncont.count >= 1u64 && uncont.medium_count == 1u64
+
+    let mb = carousel_arrange(6u64, 480.0f32, 160.0f32, 180.0f32, 8.0f32, .MultiBrowse, .Center)
+    assert mb.large > mb.small
+    let focal_sz = carousel_item_size(mb, 2u64, 2u64, 8.0f32)
+    let edge_sz = carousel_item_size(mb, 5u64, 2u64, 8.0f32)
+    assert focal_sz >= edge_sz
+
+    assert core_test_near(carousel_fling_distance(0.0f32), 0.0f32, 0.001f32)
+    assert core_test_near(carousel_fling_distance(MINIMUM_FLING_VELOCITY - 1.0f32), 0.0f32, 0.001f32)
+    let d_pos = carousel_fling_distance(800.0f32)
+    let d_neg = carousel_fling_distance(-800.0f32)
+    assert d_pos > 0.0f32
+    assert core_test_near(d_pos, -d_neg, 0.01f32)
+    assert carousel_fling_distance(1600.0f32) > d_pos
+}
+
+test "format_badge_text formats dot, grouped count, 999+, and label truncation" {
+    assert format_badge_text(.None, 999i32, 0i32, .None).is_none()
+    assert format_badge_text(.Some(7u32), 999i32, 0i32, .None) == .Some("7")
+    assert format_badge_text(.Some(999u32), 999i32, 0i32, .None) == .Some("999")
+    assert format_badge_text(.Some(1000u32), 999i32, 0i32, .None) == .Some("999+")
+    assert format_badge_text(.Some(12345u32), 99999i32, 0i32, .None) == .Some("12,345")
+    assert format_badge_text(.Some(100u32), 999i32, 3i32, .None) == .Some("99+")
+    // Label overrides count and truncates to `limit` total glyphs (`limit - 1` chars + U+2026 ellipsis).
+    assert format_badge_text(.Some(5u32), 999i32, 3i32, .Some("New")) == .Some("New")
+    assert format_badge_text(.Some(5u32), 999i32, 3i32, .Some("Updated")) == .Some("Up\u{2026}")
+}

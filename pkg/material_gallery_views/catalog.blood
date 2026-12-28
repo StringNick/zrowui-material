@@ -1,0 +1,389 @@
+namespace zrowui_material_gallery_views
+
+// The demos, their groups, and the types of zrowui_material each one is about. tools/gen_api.py reads the names from here.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DemoId {
+    Buttons,
+    IconButtons,
+    ButtonGroups,
+    SplitButtons,
+    SegmentedButtons,
+    FloatingActionButtons,
+    ExtendedFABs,
+    FABMenu,
+    Toolbars,
+    Cards,
+    Carousel,
+    Dialogs,
+    BottomSheets,
+    SideSheets,
+    Dividers,
+    Lists,
+    AppBar,
+    BottomAppBar,
+    NavigationBar,
+    NavigationDrawer,
+    NavigationRail,
+    Tabs,
+    SearchBar,
+    Badges,
+    LoadingIndicator,
+    ProgressIndicators,
+    Snackbars,
+    Tooltips,
+    Checkboxes,
+    Chips,
+    DatePickers,
+    Menus,
+    RadioButtons,
+    Sliders,
+    Switches,
+    TimePickers,
+    TextFields,
+    Typography,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum GalleryCategory {
+    Buttons,
+    Containment,
+    Navigation,
+    Feedback,
+    Selection,
+    Text,
+}
+
+pub const DEMO_COUNT: u64 = 38u64
+pub const CATEGORY_COUNT: u64 = 6u64
+
+pub const ALL_DEMOS: [DemoId; 38] = [
+    .Buttons,
+    .IconButtons,
+    .ButtonGroups,
+    .SplitButtons,
+    .SegmentedButtons,
+    .FloatingActionButtons,
+    .ExtendedFABs,
+    .FABMenu,
+    .Toolbars,
+    .Cards,
+    .Carousel,
+    .Dialogs,
+    .BottomSheets,
+    .SideSheets,
+    .Dividers,
+    .Lists,
+    .AppBar,
+    .BottomAppBar,
+    .NavigationBar,
+    .NavigationDrawer,
+    .NavigationRail,
+    .Tabs,
+    .SearchBar,
+    .Badges,
+    .LoadingIndicator,
+    .ProgressIndicators,
+    .Snackbars,
+    .Tooltips,
+    .Checkboxes,
+    .Chips,
+    .DatePickers,
+    .Menus,
+    .RadioButtons,
+    .Sliders,
+    .Switches,
+    .TimePickers,
+    .TextFields,
+    .Typography,
+]
+
+pub const ALL_CATEGORIES: [GalleryCategory; 6] = [
+    .Buttons,
+    .Containment,
+    .Navigation,
+    .Feedback,
+    .Selection,
+    .Text,
+]
+
+pub fn DemoId.title(d: DemoId) -> str {
+    match d {
+        .Buttons => "Buttons",
+        .IconButtons => "Icon buttons",
+        .ButtonGroups => "Button groups",
+        .SplitButtons => "Split buttons",
+        .SegmentedButtons => "Segmented buttons",
+        .FloatingActionButtons => "Floating action buttons",
+        .ExtendedFABs => "Extended FABs",
+        .FABMenu => "FAB menu",
+        .Toolbars => "Toolbars",
+        .Cards => "Cards",
+        .Carousel => "Carousel",
+        .Dialogs => "Dialogs",
+        .BottomSheets => "Bottom sheets",
+        .SideSheets => "Side sheets",
+        .Dividers => "Dividers",
+        .Lists => "Lists",
+        .AppBar => "App bar",
+        .BottomAppBar => "Bottom app bar",
+        .NavigationBar => "Navigation bar",
+        .NavigationDrawer => "Navigation drawer",
+        .NavigationRail => "Navigation rail",
+        .Tabs => "Tabs",
+        .SearchBar => "Search bar",
+        .Badges => "Badges",
+        .LoadingIndicator => "Loading indicator",
+        .ProgressIndicators => "Progress indicators",
+        .Snackbars => "Snackbars",
+        .Tooltips => "Tooltips",
+        .Checkboxes => "Checkboxes",
+        .Chips => "Chips",
+        .DatePickers => "Date pickers",
+        .Menus => "Menus",
+        .RadioButtons => "Radio buttons",
+        .Sliders => "Sliders",
+        .Switches => "Switches",
+        .TimePickers => "Time pickers",
+        .TextFields => "Text fields",
+        .Typography => "Typography",
+    }
+}
+
+pub fn DemoId.category(d: DemoId) -> GalleryCategory {
+    match d {
+        .Buttons => .Buttons,
+        .IconButtons => .Buttons,
+        .ButtonGroups => .Buttons,
+        .SplitButtons => .Buttons,
+        .SegmentedButtons => .Buttons,
+        .FloatingActionButtons => .Buttons,
+        .ExtendedFABs => .Buttons,
+        .FABMenu => .Buttons,
+        .Toolbars => .Buttons,
+        .Cards => .Containment,
+        .Carousel => .Containment,
+        .Dialogs => .Containment,
+        .BottomSheets => .Containment,
+        .SideSheets => .Containment,
+        .Dividers => .Containment,
+        .Lists => .Containment,
+        .AppBar => .Navigation,
+        .BottomAppBar => .Navigation,
+        .NavigationBar => .Navigation,
+        .NavigationDrawer => .Navigation,
+        .NavigationRail => .Navigation,
+        .Tabs => .Navigation,
+        .SearchBar => .Navigation,
+        .Badges => .Feedback,
+        .LoadingIndicator => .Feedback,
+        .ProgressIndicators => .Feedback,
+        .Snackbars => .Feedback,
+        .Tooltips => .Feedback,
+        .Checkboxes => .Selection,
+        .Chips => .Selection,
+        .DatePickers => .Selection,
+        .Menus => .Selection,
+        .RadioButtons => .Selection,
+        .Sliders => .Selection,
+        .Switches => .Selection,
+        .TimePickers => .Selection,
+        .TextFields => .Text,
+        .Typography => .Text,
+    }
+}
+
+/// The place of a demo in `ALL_DEMOS`.
+pub fn demo_index_of(d: DemoId) -> u64 {
+    for i in 0u64..DEMO_COUNT {
+        if ALL_DEMOS[i] == d { return i }
+    }
+    0u64
+}
+
+pub fn DemoId.description(d: DemoId) -> str {
+    match d {
+        .Buttons => "A filled button is for the main action. The quieter kinds are for the ones beside it.",
+        .IconButtons => "For small actions that a picture explains. Press one to turn it on or off.",
+        .ButtonGroups => "Buttons that belong together. The one you hold grows and its neighbor gives way.",
+        .SplitButtons => "The wide part does the usual thing. The arrow opens the other ways to do it.",
+        .SegmentedButtons => "A choice among a few, all in sight.",
+        .FloatingActionButtons => "The one action a page is for, always within reach.",
+        .ExtendedFABs => "A floating button with words, for when the icon alone is not clear.",
+        .FABMenu => "A floating button that opens into two to six actions.",
+        .Toolbars => "The actions for what you are working on, floating over it or docked under it.",
+        .Cards => "A card holds what belongs to one subject. Press one to pick it.",
+        .Carousel => "Pictures in a row, the chosen one large. Drag it or use the arrow keys.",
+        .Dialogs => "A dialog stops the work to ask one question.",
+        .BottomSheets => "More choices, on a sheet that comes up from the bottom edge.",
+        .SideSheets => "Details of the page, on a sheet at its side.",
+        .Dividers => "A thin line between groups, or between the rows of a list.",
+        .Lists => "Rows of the same kind. Press one to choose it, swipe it aside to pin it.",
+        .AppBar => "The title of the page, the way back, and what can be done on it.",
+        .BottomAppBar => "Actions at the bottom of a phone screen, with the main one as a floating button.",
+        .NavigationBar => "Three to five places of an app, at the bottom of a phone screen.",
+        .NavigationDrawer => "All the places of an app in one list, over the page or beside it.",
+        .NavigationRail => "The places of an app at the side of a tablet or a desktop window.",
+        .Tabs => "Views of the same thing, side by side. The arrow keys move between them.",
+        .SearchBar => "A field that offers what it finds while you type.",
+        .Badges => "A dot says that something is new. A number says how much.",
+        .LoadingIndicator => "For a short wait with no known end.",
+        .ProgressIndicators => "How far something has come, or that it is still going on.",
+        .Snackbars => "A short word on what just happened, with a way to undo it.",
+        .Tooltips => "A name for a button that only has an icon, or a few words more.",
+        .Checkboxes => "Any number of things from a list.",
+        .Chips => "Small choices, filters and answers. Some can be removed.",
+        .DatePickers => "A day, or the first and the last one. The dots are days with a meeting.",
+        .Menus => "Choices that stay out of the way until they are asked for.",
+        .RadioButtons => "One choice from a list, all of them in sight.",
+        .Sliders => "A value from a range. Drag it, or use the arrow keys.",
+        .Switches => "On or off, at once. Press it or drag its handle.",
+        .TimePickers => "Drag the hand, or type the time.",
+        .TextFields => "Words and numbers, with a label, a hint and an error when something is wrong.",
+        .Typography => "The fifteen sizes of text, and how each one grows for people who need it larger.",
+    }
+}
+
+pub fn DemoId.api_names(d: DemoId) -> Vec<str> {
+    match d {
+        .Buttons => ["ButtonProps", "ButtonState"],
+        .IconButtons => ["IconButtonProps"],
+        .ButtonGroups => ["ButtonGroupProps", "ButtonGroupItem", "ButtonGroupState"],
+        .SplitButtons => ["SplitButtonProps", "SplitButtonState"],
+        .SegmentedButtons => ["SegmentedButtonsProps", "SegmentItem", "SegmentedButtonsState"],
+        .FloatingActionButtons => ["FabProps", "FabState"],
+        .ExtendedFABs => ["FabProps", "FabState"],
+        .FABMenu => ["FabMenuProps", "FabMenuItem", "FabMenuState"],
+        .Toolbars => ["ToolbarProps", "ToolbarButtonItem", "ToolbarState"],
+        .Cards => ["CardProps", "CardState", "ShapeableImageProps", "ShapeAppearance"],
+        .Carousel => ["CarouselProps", "CarouselItem", "CarouselState"],
+        .Dialogs => ["DialogProps", "DialogChoice", "DialogAction", "DialogState"],
+        .BottomSheets => ["BottomSheetProps", "BottomSheetState"],
+        .SideSheets => ["SideSheetProps", "SideSheetState"],
+        .Dividers => ["DividerProps"],
+        .Lists => ["ListProps", "ListItemProps"],
+        .AppBar => ["AppBarProps", "AppBarAction", "AppBarState"],
+        .BottomAppBar => ["BottomAppBarProps", "BottomAppBarState"],
+        .NavigationBar => ["NavigationBarProps", "NavDestination", "AdaptiveNavigationProps"],
+        .NavigationDrawer => ["NavigationDrawerProps", "DrawerItem", "NavigationDrawerState"],
+        .NavigationRail => ["NavigationRailProps", "NavDestination", "NavigationRailState"],
+        .Tabs => ["TabsProps", "TabItem", "TabsState"],
+        .SearchBar => ["SearchBarProps", "SearchSuggestion", "SearchBarState"],
+        .Badges => ["BadgeProps", "BadgeState"],
+        .LoadingIndicator => ["LoadingIndicatorProps", "LoadingIndicatorState"],
+        .ProgressIndicators => ["ProgressIndicatorProps", "ProgressState"],
+        .Snackbars => ["SnackbarEntry", "SnackbarState"],
+        .Tooltips => ["TooltipProps", "TooltipAction", "TooltipState"],
+        .Checkboxes => ["CheckboxProps", "CheckboxState"],
+        .Chips => ["ChipProps", "ChipGroupProps", "ChipGroupState"],
+        .DatePickers => ["DatePickerProps", "DatePickerState"],
+        .Menus => ["MenuProps", "MenuItemSpec", "MenuState"],
+        .RadioButtons => ["RadioGroupProps", "RadioItem", "RadioGroupState"],
+        .Sliders => ["SliderProps", "SliderState"],
+        .Switches => ["SwitchProps", "SwitchState"],
+        .TimePickers => ["TimePickerProps", "TimePickerState"],
+        .TextFields => ["TextFieldProps", "TextFieldState"],
+        .Typography => ["MaterialTextProps", "TypeStyle", "TextAppearance"],
+    }
+}
+
+pub fn GalleryCategory.title(c: GalleryCategory) -> str {
+    match c {
+        .Buttons => "Actions",
+        .Containment => "Containment",
+        .Navigation => "Navigation",
+        .Feedback => "Feedback",
+        .Selection => "Selection",
+        .Text => "Text",
+    }
+}
+
+pub fn GalleryCategory.icon(c: GalleryCategory) -> zrowui_material.IconId {
+    match c {
+        .Buttons => .MousePointer,
+        .Containment => .Layers,
+        .Navigation => .Compass,
+        .Feedback => .MessageSquare,
+        .Selection => .SlidersHorizontal,
+        .Text => .Keyboard,
+    }
+}
+
+pub fn GalleryCategory.demos(c: GalleryCategory) -> Vec<DemoId> {
+    match c {
+        .Buttons => [.Buttons, .IconButtons, .ButtonGroups, .SplitButtons, .SegmentedButtons, .FloatingActionButtons, .ExtendedFABs, .FABMenu, .Toolbars],
+        .Containment => [.Cards, .Carousel, .Dialogs, .BottomSheets, .SideSheets, .Dividers, .Lists],
+        .Navigation => [.AppBar, .BottomAppBar, .NavigationBar, .NavigationDrawer, .NavigationRail, .Tabs, .SearchBar],
+        .Feedback => [.Badges, .LoadingIndicator, .ProgressIndicators, .Snackbars, .Tooltips],
+        .Selection => [.Checkboxes, .Chips, .DatePickers, .Menus, .RadioButtons, .Sliders, .Switches, .TimePickers],
+        .Text => [.TextFields, .Typography],
+    }
+}
+
+pub struct SearchHit {
+    pub demo: DemoId
+    pub matched_api: str
+    pub is_title_match: bool
+}
+
+/// ASCII lowercase helper for case-insensitive gallery/API search.
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed => s.clone() }
+}
+
+/// Searches demos by title first, then by API type name and API member declarations.
+pub fn search_catalog(query: str, cat_filter: Option<GalleryCategory>) -> Vec<SearchHit> {
+    let q = ascii_lower(query.trim())
+    let title_hits: Vec<SearchHit> = []
+    let api_hits: Vec<SearchHit> = []
+    for i in 0u64..DEMO_COUNT {
+        let d = ALL_DEMOS[i]
+        if cat_filter is .Some(cf) {
+            if d.category() != cf { continue }
+        }
+        if q.is_empty() {
+            title_hits.push(SearchHit { demo: d, matched_api: "", is_title_match: true })
+            continue
+        }
+        if ascii_lower(d.title()).contains(q) {
+            title_hits.push(SearchHit { demo: d, matched_api: "", is_title_match: true })
+            continue
+        }
+        let apis = d.api_names()
+        let found = false
+        for j in 0u64..apis.len() {
+            let an = apis[j]
+            if ascii_lower(an).contains(q) {
+                api_hits.push(SearchHit { demo: d, matched_api: an.clone(), is_title_match: false })
+                found = true
+                break
+            }
+            let sig = api_signature_text(an)
+            let lines = sig.lines()
+            for li in 0u64..lines.len() {
+                let ln = lines[li]
+                let tab: Option<u64> = try ln.find("\t")
+                let member = if tab is .Some(at) { ln[0u64..at].clone() } else { ln.clone() }
+                if !member.is_empty() && ascii_lower(member).contains(q) {
+                    api_hits.push(SearchHit { demo: d, matched_api: "$an.$member", is_title_match: false })
+                    found = true
+                    break
+                }
+            }
+            if found { break }
+        }
+    }
+    for k in 0u64..api_hits.len() {
+        title_hits.push(api_hits[k].clone())
+    }
+    title_hits
+}

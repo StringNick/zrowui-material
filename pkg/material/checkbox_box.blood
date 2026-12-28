@@ -1,0 +1,115 @@
+namespace zrowui_material
+
+// Material 3 CheckboxBox: renders the outer outline and scaled filled box with isolated group opacity,
+// matching `mtrl_ic_checkbox_checked` (outline fixed, fill scales from `mtrl_checkbox_box_scale_from`).
+
+fn checkbox_box_outer_vector(color_rgba: u32) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([7.0f32, 7.0f32, 18.0f32, 18.0f32])
+    zrowui_core_anim.vector_builder_fill(mut vb, color_rgba)
+    zrowui_core_anim.vector_builder_move_to(mut vb, 23.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 9.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 7.9f32, 7.0f32, 7.0f32, 7.9f32, 7.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 7.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 7.0f32, 24.1f32, 7.9f32, 25.0f32, 9.0f32, 25.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 23.0f32, 25.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 24.1f32, 25.0f32, 25.0f32, 24.1f32, 25.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 25.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 25.0f32, 7.9f32, 24.1f32, 7.0f32, 23.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn checkbox_box_border_vector(color_rgba: u32) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([7.0f32, 7.0f32, 18.0f32, 18.0f32])
+    zrowui_core_anim.vector_builder_layer(mut vb, .Fill, color_rgba, 0.0f32, .Butt, .Miter, 4.0f32, .EvenOdd)
+    zrowui_core_anim.vector_builder_move_to(mut vb, 23.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 9.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 7.9f32, 7.0f32, 7.0f32, 7.9f32, 7.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 7.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 7.0f32, 24.1f32, 7.9f32, 25.0f32, 9.0f32, 25.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 23.0f32, 25.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 24.1f32, 25.0f32, 25.0f32, 24.1f32, 25.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 25.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, 25.0f32, 7.9f32, 24.1f32, 7.0f32, 23.0f32, 7.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    // Inner cutout (evenodd rule)
+    zrowui_core_anim.vector_builder_move_to(mut vb, 23.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 9.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 9.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 23.0f32, 9.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 23.0f32, 23.0f32)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn checkbox_mark_vector(indeterminate: bool, color_rgba: u32) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([7.0f32, 7.0f32, 18.0f32, 18.0f32])
+    zrowui_core_anim.vector_builder_fill(mut vb, color_rgba)
+    let pts = if indeterminate { CHECKBOX_MARK_INDETERMINATE } else { CHECKBOX_MARK_CHECKED }
+    zrowui_core_anim.vector_builder_move_to(mut vb, pts[0][0], pts[0][1])
+    for i in 1u64..6u64 {
+        zrowui_core_anim.vector_builder_line_to(mut vb, pts[i][0], pts[i][1])
+    }
+    zrowui_core_anim.vector_builder_close(mut vb)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Renders the animated Material 3 checkbox box + optional check/indeterminate mark.
+pub fn checkbox_box_view<Msg>(
+    th: MaterialTheme,
+    checked: bool,
+    indeterminate: bool,
+    box_paint: zrowui_core_tree.Color,
+    mark_paint: zrowui_core_tree.Color,
+    size: f32,
+) -> zrowui_ui.View<Msg> {
+    let filled = checked || indeterminate
+    let ink = opaque_color(box_paint)
+    let cov = box_paint.a.to_f32() / 255.0f32
+    let collapsed = D_MTRL_CHECKBOX_BOX_SCALE_FROM
+    let fill_scale = if filled { 1.0f32 } else { collapsed }
+    let fill_op = if filled { 1.0f32 } else { 0.0f32 }
+    let trans_in = m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_MEDIUM3.to_u16())
+    let trans_out = m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16())
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if !(filled && cov < 1.0f32) {
+        let border_bytes = checkbox_box_border_vector(0xFFFFFFFFu32)
+        let border_v = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().position(.Absolute).left(0.0f32).top(0.0f32).size(size, size).opacity(cov),
+            [],
+        ).with_key("cb-border").with_vector("m3-cb-border", move border_bytes, .Some(ink))
+        kids.push(move border_v)
+    }
+    let fill_bytes = checkbox_box_outer_vector(0xFFFFFFFFu32)
+    let fill_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute).left(0.0f32).top(0.0f32).size(size, size)
+            .opacity(fill_op * cov)
+            .scale(fill_scale),
+        [],
+    ).with_key("cb-fill")
+        .with_vector("m3-cb-fill", move fill_bytes, .Some(ink))
+    if !th.reduced_motion {
+        fill_v = fill_v.with_transition(if filled { trans_in } else { trans_out })
+    }
+    kids.push(move fill_v)
+    if filled {
+        let mark_bytes = checkbox_mark_vector(indeterminate, 0xFFFFFFFFu32)
+        let mark_key = if indeterminate { "m3-cb-indet" } else { "m3-cb-check" }
+        let mark_v = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().position(.Absolute).left(0.0f32).top(0.0f32).size(size, size),
+            [],
+        ).with_key("cb-mark")
+            .with_vector(mark_key, move mark_bytes, .Some(mark_paint))
+        if !th.reduced_motion {
+            mark_v = mark_v
+                .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16()))
+                .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.6f32))
+        }
+        kids.push(move mark_v)
+    }
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(size, size).flex_shrink(0.0f32),
+        move kids,
+    ).with_key("cb-box-wrap")
+}

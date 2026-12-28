@@ -1,0 +1,261 @@
+namespace zrowui_material
+
+// Material 3 Theme: color scheme selection (light/dark x standard/medium/high contrast),
+// surface color propagation for outlined TextField cutouts, font family/scale, and RTL.
+
+/// Android `ColorContrast` levels: standard (0.0), medium (>= 1/3), high (>= 2/3).
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ContrastLevel {
+    Standard,
+    Medium,
+    High,
+}
+
+pub fn ContrastLevel.next(c: ContrastLevel) -> ContrastLevel {
+    match c {
+        .Standard => .Medium,
+        .Medium => .High,
+        .High => .Standard,
+    }
+}
+
+pub fn ContrastLevel.to_name(c: ContrastLevel) -> str {
+    match c {
+        .Standard => "Standard",
+        .Medium => "Medium",
+        .High => "High",
+    }
+}
+
+pub fn ContrastLevel.to_value(c: ContrastLevel) -> f32 {
+    match c {
+        .Standard => 0.0f32,
+        .Medium => 0.5f32,
+        .High => 1.0f32,
+    }
+}
+
+pub fn ContrastLevel.from_value(v: f32) -> ContrastLevel {
+    if v >= (2.0f32 / 3.0f32) {
+        .High
+    } else if v >= (1.0f32 / 3.0f32) {
+        .Medium
+    } else {
+        .Standard
+    }
+}
+
+/// Complete resolved Material 3 theme passed through view builders (replaces React Context).
+@derive(Eq, Show)
+pub struct MaterialTheme {
+    pub dark: bool
+    pub contrast: ContrastLevel
+    pub colors: ColorScheme
+    pub surface_color: zrowui_core_tree.Color
+    pub font_family: str
+    pub font_scale: f32
+    pub rtl: bool
+    pub reduced_motion: bool
+    pub touch_exploration: bool
+}
+
+pub fn resolve_color_scheme(dark: bool, contrast: ContrastLevel) -> ColorScheme {
+    match contrast {
+        .Standard => if dark { dark_scheme() } else { light_scheme() },
+        .Medium => if dark { dark_medium_scheme() } else { light_medium_scheme() },
+        .High => if dark { dark_high_scheme() } else { light_high_scheme() },
+    }
+}
+
+pub fn MaterialTheme.new(dark: bool, contrast: ContrastLevel) -> MaterialTheme {
+    let cs = resolve_color_scheme(dark, contrast)
+    MaterialTheme {
+        dark: dark,
+        contrast: contrast,
+        colors: cs,
+        surface_color: cs.surface,
+        font_family: "Roboto",
+        font_scale: 1.0f32,
+        rtl: false,
+        reduced_motion: false,
+        touch_exploration: false,
+    }
+}
+
+pub fn MaterialTheme.light() -> MaterialTheme {
+    MaterialTheme.new(false, .Standard)
+}
+
+pub fn MaterialTheme.dark() -> MaterialTheme {
+    MaterialTheme.new(true, .Standard)
+}
+
+/// Returns a copy with `surface_color` overridden (Blood equivalent of `<SurfaceColorProvider>`).
+pub fn MaterialTheme.with_surface(th: MaterialTheme, surface: zrowui_core_tree.Color) -> MaterialTheme {
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: th.colors,
+        surface_color: surface,
+        font_family: th.font_family.clone(),
+        font_scale: th.font_scale,
+        rtl: th.rtl,
+        reduced_motion: th.reduced_motion,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.with_colors(th: MaterialTheme, cs: ColorScheme) -> MaterialTheme {
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: cs,
+        surface_color: cs.surface,
+        font_family: th.font_family.clone(),
+        font_scale: th.font_scale,
+        rtl: th.rtl,
+        reduced_motion: th.reduced_motion,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.with_font_family(th: MaterialTheme, family: str) -> MaterialTheme {
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: th.colors,
+        surface_color: th.surface_color,
+        font_family: family.clone(),
+        font_scale: th.font_scale,
+        rtl: th.rtl,
+        reduced_motion: th.reduced_motion,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.with_font_scale(th: MaterialTheme, scale: f32) -> MaterialTheme {
+    let sc = if scale > 0.0f32 && scale < 10.0f32 { scale } else { 1.0f32 }
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: th.colors,
+        surface_color: th.surface_color,
+        font_family: th.font_family.clone(),
+        font_scale: sc,
+        rtl: th.rtl,
+        reduced_motion: th.reduced_motion,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.with_rtl(th: MaterialTheme, rtl: bool) -> MaterialTheme {
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: th.colors,
+        surface_color: th.surface_color,
+        font_family: th.font_family.clone(),
+        font_scale: th.font_scale,
+        rtl: rtl,
+        reduced_motion: th.reduced_motion,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.with_reduced_motion(th: MaterialTheme, reduced: bool) -> MaterialTheme {
+    MaterialTheme {
+        dark: th.dark,
+        contrast: th.contrast,
+        colors: th.colors,
+        surface_color: th.surface_color,
+        font_family: th.font_family.clone(),
+        font_scale: th.font_scale,
+        rtl: th.rtl,
+        reduced_motion: reduced,
+        touch_exploration: th.touch_exploration,
+    }
+}
+
+pub fn MaterialTheme.type_style(th: MaterialTheme, role: TypeRole) -> TypeStyle {
+    type_style_for(role, th.font_family)
+}
+
+/// Returns a row direction respecting `th.rtl` (`Row` in LTR, `RowReverse` in RTL).
+pub fn MaterialTheme.row_style(th: MaterialTheme, move st: zrowui_ui.Style) -> zrowui_ui.Style {
+    if th.rtl { st.row_reverse() } else { st.flex_row() }
+}
+
+/// Convenience helper returning a `MaterialTheme` scoped to a card/sheet/dialog surface.
+pub fn surface_color_provider<Msg>(th: MaterialTheme, surface: zrowui_core_tree.Color, move child: zrowui_ui.View<Msg>) -> zrowui_ui.View<Msg> {
+    let _ = th
+    child.merge_style(zrowui_ui.Style.new().background_color(surface))
+}
+
+/// Custom text appearance override (mirrors TS `TextAppearance`).
+@derive(Eq, Show)
+pub struct TextAppearance {
+    pub font_size: Option<f32>
+    pub font_weight: Option<u16>
+    pub line_height: Option<f32>
+    pub letter_spacing: Option<f32>
+    pub color: Option<zrowui_core_tree.Color>
+}
+
+pub fn TextAppearance.empty() -> TextAppearance {
+    TextAppearance {
+        font_size: .None,
+        font_weight: .None,
+        line_height: .None,
+        letter_spacing: .None,
+        color: .None,
+    }
+}
+
+pub fn TextAppearance.apply(ap: TextAppearance, move st: zrowui_ui.Style) -> zrowui_ui.Style {
+    if ap.font_size is .Some(v) { st = st.font_size(v) }
+    if ap.font_weight is .Some(w) { st = st.font_weight(w) }
+    if ap.line_height is .Some(lh) { st = st.line_height(lh) }
+    if ap.letter_spacing is .Some(ls) { st = st.letter_spacing(ls) }
+    if ap.color is .Some(c) { st = st.color(c) }
+    st
+}
+
+/// Converts a `TypeRole` + theme font scale into a fluent `zrowui_ui.Style`.
+pub fn type_role_style(th: MaterialTheme, role: TypeRole) -> zrowui_ui.Style {
+    let face = th.type_style(role)
+    let sc = if th.font_scale > 0.0f32 { th.font_scale } else { 1.0f32 }
+    let fs = std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.font_size, sc)))
+    let lh = std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.line_height, sc)))
+    let ls = face.letter_spacing * fs / face.font_size
+    zrowui_ui.Style.new()
+        .font_size(fs)
+        .font_weight(face.font_weight)
+        .line_height(lh)
+        .letter_spacing(ls)
+}
+
+/// Returns a `zrowui_ui.TooltipLook` matching Material 3 inverseSurface plain tooltips.
+pub fn material_tooltip_look(th: MaterialTheme) -> zrowui_ui.TooltipLook {
+    let box_st = zrowui_ui.Style.new()
+        .background_color(th.colors.inverse_surface)
+        .border_radius(D_MTRL_TOOLTIP_CORNERSIZE)
+        .padding_xy(8.0f32, 4.0f32)
+    let text_st = type_role_style(th, .BodySmall).color(th.colors.inverse_on_surface)
+    zrowui_ui.TooltipLook.new(box_st, text_st)
+}
+
+/// Computes `zrowui_ui.Style` text alignment respecting logical start/end and RTL.
+pub fn logical_text_align(th: MaterialTheme, start: bool, center: bool) -> zrowui_ui.TextAlign {
+    if center {
+        .Center
+    } else if start {
+        if th.rtl { .Right } else { .Left }
+    } else {
+        if th.rtl { .Left } else { .Right }
+    }
+}
+
+/// Shared focus ring outline matching Material 3 `mtrl_focus_ring`.
+pub fn m3_focus_ring(th: MaterialTheme) -> zrowui_ui.Style {
+    zrowui_ui.Style.new().outline(D_MTRL_FOCUS_RING_INNER_STROKE_WIDTH, D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, th.colors.secondary)
+}

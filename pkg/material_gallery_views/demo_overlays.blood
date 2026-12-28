@@ -1,0 +1,386 @@
+namespace zrowui_material_gallery_views
+
+// Three demos, each inside a small app window of its own: Dialogs, BottomSheets and SideSheets.
+
+pub struct OverlaysDemosState {
+    pub dlg_kind: u64
+    pub dlg_open: bool
+    pub dlg_note: str
+    pub folder: str
+    pub folder_draft: str
+    pub sheet_open: bool
+    pub sheet_resize: bool
+    pub sheet_folder: str
+    pub sheet_st: zrowui_material.BottomSheetState
+    pub side_edge: zrowui_material.SideSheetEdge
+    pub side_coplanar: bool
+    pub side_st: zrowui_material.SideSheetState
+}
+
+pub fn OverlaysDemosState.init() -> OverlaysDemosState {
+    OverlaysDemosState {
+        dlg_kind: 0u64,
+        dlg_open: true,
+        dlg_note: "",
+        folder: "Inbox",
+        folder_draft: "Inbox",
+        sheet_open: true,
+        sheet_resize: false,
+        sheet_folder: "Inbox",
+        sheet_st: zrowui_material.BottomSheetState.new(.Expanded),
+        side_edge: .End,
+        side_coplanar: false,
+        side_st: zrowui_material.SideSheetState.new(.Expanded),
+    }
+}
+
+pub enum OverlaysDemosMsg {
+    Noop,
+    DlgKind(u64),
+    DlgToggle,
+    DlgConfirm,
+    DlgDismiss,
+    SheetKind(u64),
+    SheetToggle,
+    SideKind(u64),
+    SideEdge(u64),
+    SideToggle,
+    FolderPick(str),
+    SheetDismiss,
+    SheetMove(str),
+    SheetSetDetent(u64),
+    SheetDragStart,
+    SheetDragMove,
+    SheetDragEnd,
+    SheetKeyDown,
+    SideClose,
+}
+
+fn ov_folder_pick(id: str) -> OverlaysDemosMsg { .FolderPick(id.clone()) }
+
+fn ov_sheet_props(resize: bool, open: bool) -> zrowui_material.BottomSheetProps {
+    let p = zrowui_material.BottomSheetProps.new("bottom", "Move message to")
+        .with_open(open)
+        .with_fit_to_contents(!resize)
+        .with_show_drag_handle(true)
+        .with_remove_expanded_corners(false)
+        .with_contained(true)
+    if resize {
+        p = p.with_peek_height(zrowui_material.D_M3_COMP_APP_BAR_LARGE_CONTAINER_HEIGHT)
+    }
+    p
+}
+
+
+pub fn update_overlays_demos(
+    mut st: OverlaysDemosState,
+    move msg: OverlaysDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .DlgKind(i) => {
+            st.dlg_kind = i
+            st.dlg_open = true
+            st.folder_draft = st.folder.clone()
+            true
+        },
+        .DlgToggle => {
+            st.dlg_open = !st.dlg_open
+            st.folder_draft = st.folder.clone()
+            true
+        },
+        .DlgConfirm => {
+            if st.dlg_kind == 1u64 { st.folder = st.folder_draft.clone() }
+            st.dlg_note = if st.dlg_kind == 0u64 { "Archived." } else if st.dlg_kind == 1u64 { "Moved to ${st.folder}." } else { "Event saved." }
+            st.dlg_open = false
+            true
+        },
+        .DlgDismiss => {
+            st.dlg_note = "Nothing changed."
+            st.dlg_open = false
+            true
+        },
+        .SheetKind(i) => {
+            st.sheet_resize = i == 1u64
+            st.sheet_open = true
+            st.sheet_st.set_state(if st.sheet_resize { .HalfExpanded } else { .Expanded })
+            true
+        },
+        .SheetToggle => {
+            st.sheet_open = !st.sheet_open
+            st.sheet_st.set_state(if !st.sheet_open { .Hidden } else if st.sheet_resize { .HalfExpanded } else { .Expanded })
+            true
+        },
+        .SideKind(i) => {
+            st.side_coplanar = i == 1u64
+            st.side_st.expand()
+            true
+        },
+        .SideEdge(i) => {
+            st.side_edge = if i == 0u64 { .End } else { .Start }
+            st.side_st.expand()
+            true
+        },
+        .SideToggle => {
+            if st.side_st.get_state() == .Hidden { st.side_st.expand() } else { st.side_st.hide() }
+            true
+        },
+        .FolderPick(id) => {
+            st.folder_draft = id
+            true
+        },
+        .SheetDismiss => {
+            st.sheet_open = false
+            st.sheet_st.set_state(.Hidden)
+            true
+        },
+        .SheetMove(name) => {
+            st.sheet_folder = name
+            st.sheet_open = false
+            st.sheet_st.set_state(.Hidden)
+            true
+        },
+        .SheetSetDetent(idx) => {
+            if idx == 0u64 {
+                st.sheet_st.set_state(.Collapsed)
+            } else if idx == 1u64 {
+                st.sheet_st.set_state(.HalfExpanded)
+            } else {
+                st.sheet_st.set_state(.Expanded)
+            }
+            true
+        },
+        .SheetDragStart => {
+            st.sheet_st.drag_start(ev.y)
+            true
+        },
+        .SheetDragMove => {
+            let p = ov_sheet_props(st.sheet_resize, st.sheet_open)
+            st.sheet_st.drag_move(p, ev.y, 480.0f32)
+            true
+        },
+        .SheetDragEnd => {
+            let p = ov_sheet_props(st.sheet_resize, st.sheet_open)
+            let next = st.sheet_st.drag_end(p, 0.0f32, 480.0f32, 720.0f32)
+            if next == .Hidden {
+                st.sheet_open = false
+            }
+            true
+        },
+        .SheetKeyDown => {
+            let p = ov_sheet_props(st.sheet_resize, st.sheet_open)
+            let handled = false
+            if ev.key == "ArrowUp" {
+                let _ = st.sheet_st.step_up(p)
+                handled = true
+            } else if ev.key == "ArrowDown" {
+                let next = st.sheet_st.step_down(p)
+                if next == .Hidden { st.sheet_open = false }
+                handled = true
+            } else if ev.key == "Home" {
+                st.sheet_st.expand_full()
+                handled = true
+            } else if ev.key == "End" {
+                st.sheet_st.collapse_end(p)
+                if st.sheet_st.state == .Hidden { st.sheet_open = false }
+                handled = true
+            } else if ev.key == "Escape" {
+                let next = st.sheet_st.handle_back_invoked(p)
+                if next == .Hidden { st.sheet_open = false }
+                handled = true
+            }
+            handled
+        },
+        .SideClose => {
+            st.side_st.hide()
+            true
+        },
+    }
+}
+
+fn ov_dlg_line(th: zrowui_material.MaterialTheme, label: str, value: str) -> zrowui_ui.View<OverlaysDemosMsg> {
+    zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().gap(2.0f32), [
+        zrowui_material.m3_text<OverlaysDemosMsg>(th, label, .BodySmall, th.colors.on_surface_variant),
+        zrowui_material.m3_text<OverlaysDemosMsg>(th, value, .BodyLarge, th.colors.on_surface),
+    ]).with_key("fs-$label")
+}
+
+fn view_demo_dialogs(th: zrowui_material.MaterialTheme, st: OverlaysDemosState) -> zrowui_ui.View<OverlaysDemosMsg> {
+    let body: Option<zrowui_ui.View<OverlaysDemosMsg>> = .None
+    let props = if st.dlg_kind == 0u64 {
+        zrowui_material.DialogProps.new("dialog", "Archive this message?")
+            .with_message("You can still find it in All mail.")
+            .with_dismiss("Cancel")
+            .with_confirm("Archive")
+    } else if st.dlg_kind == 1u64 {
+        zrowui_material.DialogProps.new("dialog", "Move to")
+            .with_centered(true)
+            .with_icon(.Inbox)
+            .with_choice_mode(.Single)
+            .with_choices([
+                zrowui_material.DialogChoice.new("Inbox", "Inbox").with_selected(st.folder_draft == "Inbox"),
+                zrowui_material.DialogChoice.new("Work", "Work").with_selected(st.folder_draft == "Work"),
+                zrowui_material.DialogChoice.new("Travel", "Travel").with_selected(st.folder_draft == "Travel"),
+            ])
+            .with_dismiss("Cancel")
+            .with_confirm("Move")
+    } else {
+        body = .Some(zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().gap(20.0f32), [
+            ov_dlg_line(th, "What", "Weekend at the lake"),
+            ov_dlg_line(th, "When", "Friday, 9:15 to Sunday, 18:00"),
+            ov_dlg_line(th, "With", "Maya, Luca and Ana"),
+        ]).with_key("fs-body"))
+        zrowui_material.DialogProps.new("dialog", "New event").with_full_screen(true).with_confirm("Save")
+    }
+    demo_frame<OverlaysDemosMsg>(
+        th,
+        "demo-dialogs",
+        [
+            demo_window<OverlaysDemosMsg>(th, "dialog-window", 640.0f32, 460.0f32, [
+                ov_mail_page(th, st.folder, st.dlg_open),
+                zrowui_material.material_dialog<OverlaysDemosMsg>(
+                    th, props.with_open(st.dlg_open).with_contained(true), move body,
+                    .DlgConfirm, .DlgDismiss, ov_folder_pick,
+                ),
+            ]),
+            demo_caption<OverlaysDemosMsg>(th, "dialog-status", if st.dlg_open || st.dlg_note.is_empty() { "A dialog asks before the work goes on." } else { st.dlg_note.clone() }),
+        ],
+        [
+            demo_choice<OverlaysDemosMsg>(
+                th, "dialog-kind", "Kind",
+                [zrowui_material.SegmentItem.new("0", "Alert"), zrowui_material.SegmentItem.new("1", "Choice"), zrowui_material.SegmentItem.new("2", "Full screen")],
+                "${st.dlg_kind}", ov_dlg_kind,
+            ),
+            demo_toggle<OverlaysDemosMsg>(th, "dialog-open", "Open", st.dlg_open, .DlgToggle),
+        ],
+    )
+}
+
+fn view_demo_bottom_sheets(th: zrowui_material.MaterialTheme, st: OverlaysDemosState) -> zrowui_ui.View<OverlaysDemosMsg> {
+    let cs = th.colors
+    let folders: [str; 3] = ["Inbox", "Work", "Travel"]
+    let icons: [zrowui_material.IconId; 3] = [.Inbox, .File, .Plane]
+    let rows: Vec<zrowui_ui.View<OverlaysDemosMsg>> = []
+    for i in 0u64..3u64 {
+        let here = st.sheet_folder == folders[i]
+        let grp = "sheet-row-$i"
+        rows.push(
+            zrowui_ui.box_view<OverlaysDemosMsg>(
+                th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).min_height(56.0f32).padding_xy(12.0f32, 0.0f32).gap(16.0f32).align_items(.Center).border_radius(16.0f32).clip(true).cursor(.Pointer)),
+                [
+                    zrowui_material.m3_state_layer<OverlaysDemosMsg>(grp, cs.on_surface, 16.0f32, false, true),
+                    zrowui_material.material_icon<OverlaysDemosMsg>(icons[i], 24.0f32, if here { cs.primary } else { cs.on_surface_variant }),
+                    zrowui_material.m3_text<OverlaysDemosMsg>(th, folders[i], .BodyLarge, cs.on_surface).merge_style(zrowui_ui.Style.new().flex_grow(1.0f32)),
+                    if here { zrowui_material.material_icon<OverlaysDemosMsg>(.Check, 24.0f32, cs.primary) } else { zrowui_ui.box_view<OverlaysDemosMsg>(zrowui_ui.Style.new().size(24.0f32, 24.0f32), []) },
+                ],
+            ).with_key(grp).with_test_id("bottom-${folders[i]}").with_role("button").with_ax_label("Move to ${folders[i]}")
+            .group(grp).with_focusable(true).when(.FocusVisible, zrowui_material.m3_focus_ring(th)).with_cue("pick")
+            .on_click(.SheetMove(folders[i].clone())),
+        )
+    }
+    demo_frame<OverlaysDemosMsg>(
+        th,
+        "demo-bottom-sheets",
+        [
+            demo_window<OverlaysDemosMsg>(th, "sheet-window", 420.0f32, 480.0f32, [
+                ov_mail_page(th, st.sheet_folder, st.sheet_open),
+                zrowui_material.bottom_sheet<OverlaysDemosMsg>(
+                    th, ov_sheet_props(st.sheet_resize, st.sheet_open), st.sheet_st,
+                    zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32), move rows).with_key("sheet-rows"),
+                    [],
+                    .SheetDismiss, .SheetDragStart, .SheetDragMove, .SheetDragEnd, .SheetKeyDown,
+                ),
+            ]),
+            demo_caption<OverlaysDemosMsg>(th, "bottom-status", if st.sheet_resize { "Drag the handle, or use the arrow keys on it." } else { "As high as what is in it. Drag it down to close." }),
+        ],
+        [
+            demo_choice<OverlaysDemosMsg>(
+                th, "sheet-kind", "Height",
+                [zrowui_material.SegmentItem.new("0", "Of its content"), zrowui_material.SegmentItem.new("1", "Resizable")],
+                if st.sheet_resize { "1" } else { "0" }, ov_sheet_kind,
+            ),
+            demo_toggle<OverlaysDemosMsg>(th, "bottom-open", "Open", st.sheet_open, .SheetToggle),
+        ],
+    )
+}
+
+fn ov_side_line(th: zrowui_material.MaterialTheme, label: str, value: str) -> zrowui_ui.View<OverlaysDemosMsg> {
+    zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().gap(2.0f32), [
+        zrowui_material.m3_text<OverlaysDemosMsg>(th, label, .BodySmall, th.colors.on_surface_variant),
+        zrowui_material.m3_text<OverlaysDemosMsg>(th, value, .BodyMedium, th.colors.on_surface),
+    ]).with_key("side-$label")
+}
+
+fn view_demo_side_sheets(th: zrowui_material.MaterialTheme, st: OverlaysDemosState) -> zrowui_ui.View<OverlaysDemosMsg> {
+    let open = st.side_st.get_state() != .Hidden
+    let content = zrowui_ui.col<OverlaysDemosMsg>(zrowui_ui.Style.new().gap(16.0f32), [
+        ov_side_line(th, "From", "Maya Patel"),
+        ov_side_line(th, "Sent", "Friday, 9:15"),
+        ov_side_line(th, "Files", "Itinerary, two pages"),
+    ]).with_key("side-content")
+    let props = zrowui_material.SideSheetProps.new("side", "Details")
+        .with_open(open)
+        .with_edge(st.side_edge)
+        .with_coplanar(st.side_coplanar)
+        .with_show_divider(st.side_coplanar)
+        .with_width(256.0f32)
+        .with_contained(true)
+    let kids: Vec<zrowui_ui.View<OverlaysDemosMsg>> = if st.side_coplanar {
+        [zrowui_material.coplanar_side_sheet_layout<OverlaysDemosMsg>(th, props, st.side_st, ov_mail_page(th, "Inbox", false), move content, [], .SideClose)]
+    } else {
+        [ov_mail_page(th, "Inbox", open), zrowui_material.side_sheet<OverlaysDemosMsg>(th, props, st.side_st, move content, [], .SideClose)]
+    }
+    demo_frame<OverlaysDemosMsg>(
+        th,
+        "demo-side-sheets",
+        [demo_window<OverlaysDemosMsg>(th, "side-window", 680.0f32, 440.0f32, move kids)],
+        [
+            demo_choice<OverlaysDemosMsg>(
+                th, "side-kind", "Kind",
+                [zrowui_material.SegmentItem.new("0", "Over the page"), zrowui_material.SegmentItem.new("1", "Beside it")],
+                if st.side_coplanar { "1" } else { "0" }, ov_side_kind,
+            ),
+            demo_choice<OverlaysDemosMsg>(
+                th, "side-edge", "Edge",
+                [zrowui_material.SegmentItem.new("0", "End"), zrowui_material.SegmentItem.new("1", "Start")],
+                if st.side_edge == .Start { "1" } else { "0" }, ov_side_edge,
+            ),
+            demo_toggle<OverlaysDemosMsg>(th, "side-open", "Open", open, .SideToggle),
+        ],
+    )
+}
+
+fn ov_dlg_kind(i: u64) -> OverlaysDemosMsg { .DlgKind(i) }
+
+fn ov_sheet_kind(i: u64) -> OverlaysDemosMsg { .SheetKind(i) }
+
+fn ov_side_kind(i: u64) -> OverlaysDemosMsg { .SideKind(i) }
+
+fn ov_side_edge(i: u64) -> OverlaysDemosMsg { .SideEdge(i) }
+
+/// The page under a dialog or a sheet: a mail app that cannot be used while `covered`.
+fn ov_mail_page(th: zrowui_material.MaterialTheme, title: str, covered: bool) -> zrowui_ui.View<OverlaysDemosMsg> {
+    zrowui_ui.col<OverlaysDemosMsg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).height_pct(100.0f32),
+        [
+            zrowui_ui.box_view<OverlaysDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).padding_tblr(20.0f32, 16.0f32, 4.0f32, 16.0f32), [
+                zrowui_material.m3_text<OverlaysDemosMsg>(th, title, .TitleLarge, th.colors.on_surface),
+            ]).with_key("ov-page-title"),
+            demo_mail_list<OverlaysDemosMsg>(th),
+        ],
+    ).with_key("ov-page").inert(covered)
+}
+
+pub fn view_demo_overlays(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: OverlaysDemosState,
+) -> zrowui_ui.View<OverlaysDemosMsg> {
+    match demo {
+        .Dialogs => view_demo_dialogs(th, st),
+        .BottomSheets => view_demo_bottom_sheets(th, st),
+        .SideSheets => view_demo_side_sheets(th, st),
+        _ => view_demo_dialogs(th, st),
+    }
+}

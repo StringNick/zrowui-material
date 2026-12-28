@@ -1,0 +1,22 @@
+Package {
+    name: "zrowui_material_gallery_views"
+    version: "0.1.1"
+    deps: [
+        Dep { name: "zrowui_material", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio] },
+        Dep { name: "zrowui_abi", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/abi" } },
+        Dep { name: "zrowui_core_wire", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/core_wire" }, allow_ffi: true },
+        Dep { name: "zrowui_core_tree", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/core_tree" }, allow_ffi: true },
+        Dep { name: "zrowui_core_anim", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/core_anim" } },
+        Dep { name: "zrowui_core_ax", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/core_ax" }, allow_ffi: true },
+        Dep { name: "zrowui_core_input", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/core_input" }, allow_ffi: true },
+        Dep { name: "zrowui_engine", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/engine" }, allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "zrowui_render", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/render" }, allow_ffi: true, caps: [.Fs] },
+        Dep { name: "zrowui_text_engine", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/text_engine" }, allow_ffi: true },
+        Dep { name: "zrowui_gpu_core", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/gpu_core" }, allow_ffi: true },
+        Dep { name: "zrowui_ffi_shims", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/ffi_shims" }, allow_ffi: true },
+        Dep { name: "zrowui_ui", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/zrowui_ui" }, allow_ffi: true, caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio] },
+        Dep { name: "zrowui_ai_harness", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/ai_harness" }, allow_ffi: true, caps: [.Clock, .Env, .Fs, .Random, .Scheduler] },
+        Dep { name: "zrowui_image", source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.2.4", path: "pkg/image" } },
+    ]
+    ffi: Ffi {}
+}

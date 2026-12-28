@@ -1,0 +1,1232 @@
+namespace zrowui_material
+
+// Material 3 Selection Controls: MaterialSwitch, Checkbox, RadioButton, and RadioGroup.
+// Faithful Blood 0.0.25 port of selection.tsx with quadratic fling VelocityTracker,
+// 52x32 switch track + 16->24->28 thumb morph, checkbox_box_view integration,
+// animated radio inner dot, roving arrow navigation, M3 focus rings, ripples, and feel cues.
+
+const SEL_TOUCH: f32 = D_MTRL_MIN_TOUCH_TARGET_SIZE
+const SEL_HALO: f32 = D_MTRL_MIN_TOUCH_TARGET_SIZE - D_M3_SYS_SHAPE_CORNER_VALUE_SMALL
+const SEL_STROKE: f32 = D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH
+const SEL_RADIO_SIZE: f32 = 32.0f32
+const SEL_SWITCH_WIDTH: f32 = D_M3_COMP_SWITCH_TRACK_WIDTH
+const SEL_SWITCH_HEIGHT: f32 = D_M3_COMP_SWITCH_TRACK_HEIGHT
+const SEL_SWITCH_DISTANCE: f32 = D_M3_COMP_SWITCH_TRACK_WIDTH - D_M3_COMP_SWITCH_TRACK_HEIGHT
+const SEL_VELOCITY_STOPPED_MS: f32 = 40.0f32
+
+fn sel_disabled_ink(c: zrowui_core_tree.Color) -> zrowui_core_tree.Color {
+    alpha(c, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY)
+}
+
+fn sel_motion(th: MaterialTheme, ms: u16) -> zrowui_engine.Transition {
+    if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else {
+        m3_standard(ms)
+    }
+}
+
+fn sel_look_motion(th: MaterialTheme, ms: u16) -> zrowui_engine.Transition {
+    if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else {
+        m3_look_transition(ms)
+    }
+}
+
+fn sel_capsule_motion(th: MaterialTheme, turning_on: bool) -> zrowui_engine.Transition {
+    if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else if turning_on {
+        // 150ms post-morph phase when checking on.
+        m3_emphasized_decel(D_MTRL_SWITCH_THUMB_POST_MORPHING_DURATION.to_u16())
+    } else {
+        // 100ms pre-morph phase when checking off.
+        m3_emphasized_accel(D_MTRL_SWITCH_THUMB_PRE_MORPHING_DURATION.to_u16())
+    }
+}
+
+/// M3 dual-ring focus indicator (`ThemeOverlay.Material3.MaterialSwitch`).
+fn sel_focus_ring_overlay<Msg>(
+    th: MaterialTheme,
+    group_name: str,
+    radius: f32,
+    inset: f32,
+    disabled: bool,
+) -> zrowui_ui.View<Msg> {
+    let inner_inset = D_MTRL_FOCUS_RING_INNER_STROKE_INSET
+    let inner_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(inner_inset)
+        .border_radius(std.f32.max(0.0f32, radius - inset - inner_inset))
+        .border(D_MTRL_FOCUS_RING_INNER_STROKE_WIDTH, th.colors.on_secondary)
+        .pointer_events(.None)
+    let outer_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .border_radius(std.f32.max(0.0f32, radius - inset))
+        .border(SEL_STROKE, th.colors.secondary)
+        .pointer_events(.None)
+    let wrap_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(inset)
+        .opacity(0.0f32)
+        .pointer_events(.None)
+    let kids: Vec<zrowui_ui.View<Msg>> = [
+        zrowui_ui.box_view<Msg>(inner_st, []).with_key("$group_name-fi"),
+        zrowui_ui.box_view<Msg>(outer_st, []).with_key("$group_name-fo"),
+    ]
+    let v = zrowui_ui.box_view<Msg>(wrap_st, move kids).with_key("$group_name-fring")
+    if !disabled {
+        v = v.when_group(group_name, .FocusVisible, zrowui_ui.Style.new().opacity(1.0f32))
+    }
+    v
+}
+
+/// Quadratic least-squares velocity fit over the newest up to 20 samples within 100 ms.
+/// Mirrors AOSP `libs/input/VelocityTracker.cpp`: with t = 0 at the newest sample,
+/// the coefficient of t in x(t) = a + b*t + c*t^2 is the release velocity in dp/s.
+pub fn switch_quadratic_velocity_x(vt: VelocityTracker) -> f32 {
+    let n = vt.samples.len()
+    if n < 2u64 { return 0.0f32 }
+    if n == 2u64 {
+        let first = vt.samples[0]
+        let last = vt.samples[1]
+        let dt = (last.t_ms - first.t_ms) * 0.001f32
+        return if dt <= 0.0001f32 { 0.0f32 } else { (last.x - first.x) / dt }
+    }
+    let t_ref = vt.samples[n - 1u64].t_ms.to_f64()
+    let nf = n.to_f64()
+    let mean_t = 0.0f64
+    let mean_t2 = 0.0f64
+    let mean_x = 0.0f64
+    for i in 0u64..n {
+        let s = vt.samples[i].t_ms.to_f64() - t_ref
+        mean_t += s / nf
+        mean_t2 += (s * s) / nf
+        mean_x += vt.samples[i].x.to_f64() / nf
+    }
+    let tt = 0.0f64
+    let tq = 0.0f64
+    let qq = 0.0f64
+    let tx = 0.0f64
+    let qx = 0.0f64
+    for i in 0u64..n {
+        let s = vt.samples[i].t_ms.to_f64() - t_ref
+        let t = s - mean_t
+        let q = s * s - mean_t2
+        let x = vt.samples[i].x.to_f64() - mean_x
+        tt += t * t
+        tq += t * q
+        qq += q * q
+        tx += t * x
+        qx += q * x
+    }
+    let det = tt * qq - tq * tq
+    if det > 0.000001f64 {
+        (((tx * qq - qx * tq) / det) * 1000.0f64).to_f32()
+    } else {
+        vt.velocity_x()
+    }
+}
+
+// --- MaterialSwitch ---
+
+@derive(Eq, Show)
+pub struct SwitchProps {
+    pub test_id: str
+    pub label: str
+    pub hide_label: bool
+    pub checked: bool
+    pub disabled: bool
+    pub icon_on: Option<IconId>
+    pub icon_off: Option<IconId>
+    pub show_icon_on_unchecked: bool
+    pub track_color_override: Option<zrowui_core_tree.Color>
+    pub thumb_color_override: Option<zrowui_core_tree.Color>
+    pub state_description: str
+    pub switch_padding: f32
+}
+
+pub fn SwitchProps.new(test_id: str, label: str, checked: bool) -> SwitchProps {
+    SwitchProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        hide_label: false,
+        checked: checked,
+        disabled: false,
+        icon_on: .None,
+        icon_off: .None,
+        show_icon_on_unchecked: false,
+        track_color_override: .None,
+        thumb_color_override: .None,
+        state_description: "",
+        switch_padding: D_MTRL_SWITCH_TEXT_PADDING,
+    }
+}
+
+pub fn SwitchProps.with_disabled(move p: SwitchProps, d: bool) -> SwitchProps {
+    p.disabled = d
+    p
+}
+
+pub fn SwitchProps.with_hide_label(move p: SwitchProps, hide: bool) -> SwitchProps {
+    p.hide_label = hide
+    p
+}
+
+pub fn SwitchProps.with_icons(move p: SwitchProps, on: Option<IconId>, off: Option<IconId>) -> SwitchProps {
+    p.icon_on = on
+    p.icon_off = off
+    p
+}
+
+pub fn SwitchProps.with_show_icon_on_unchecked(move p: SwitchProps, show: bool) -> SwitchProps {
+    p.show_icon_on_unchecked = show
+    p
+}
+
+pub fn SwitchProps.with_track_color(move p: SwitchProps, c: zrowui_core_tree.Color) -> SwitchProps {
+    p.track_color_override = .Some(c)
+    p
+}
+
+pub fn SwitchProps.with_thumb_color(move p: SwitchProps, c: zrowui_core_tree.Color) -> SwitchProps {
+    p.thumb_color_override = .Some(c)
+    p
+}
+
+pub fn SwitchProps.with_state_description(move p: SwitchProps, desc: str) -> SwitchProps {
+    p.state_description = desc.clone()
+    p
+}
+
+pub fn SwitchProps.with_padding(move p: SwitchProps, px: f32) -> SwitchProps {
+    p.switch_padding = std.f32.max(0.0f32, px)
+    p
+}
+
+/// Interactive state for `material_switch`, including drag offset and quadratic fling velocity tracking.
+pub struct SwitchState {
+    pub checked: bool
+    pub dragging: bool
+    pub drag_x: f32
+    pub drag_start_x: f32
+    pub drag_start_y: f32
+    pub pointer_down: bool
+    pub moved_past_slop: bool
+    pub suppress_next_click: bool
+    pub velocity: VelocityTracker
+    pub ripple: RippleState
+}
+
+pub fn SwitchState.new(checked: bool) -> SwitchState {
+    let init_x = if checked { SEL_SWITCH_DISTANCE } else { 0.0f32 }
+    SwitchState {
+        checked: checked,
+        dragging: false,
+        drag_x: init_x,
+        drag_start_x: 0.0f32,
+        drag_start_y: 0.0f32,
+        pointer_down: false,
+        moved_past_slop: false,
+        suppress_next_click: false,
+        velocity: VelocityTracker.new(),
+        ripple: RippleState.new(),
+    }
+}
+
+pub fn SwitchState.set_checked(mut st: SwitchState, checked: bool) {
+    st.checked = checked
+    st.dragging = false
+    st.pointer_down = false
+    st.moved_past_slop = false
+    st.suppress_next_click = false
+    st.drag_x = if checked { SEL_SWITCH_DISTANCE } else { 0.0f32 }
+    st.velocity.clear()
+}
+
+pub fn SwitchState.toggle(mut st: SwitchState) -> bool {
+    if st.suppress_next_click {
+        st.suppress_next_click = false
+        return st.checked
+    }
+    let next = !st.checked
+    st.set_checked(next)
+    next
+}
+
+pub fn SwitchState.position(st: SwitchState) -> f32 {
+    if st.dragging {
+        std.f32.clamp(st.drag_x / SEL_SWITCH_DISTANCE, 0.0f32, 1.0f32)
+    } else if st.checked {
+        1.0f32
+    } else {
+        0.0f32
+    }
+}
+
+pub fn SwitchState.drag_start(mut st: SwitchState, local_x: f32, local_y: f32, t_ms: f32, rtl: bool) {
+    let _ = rtl
+    st.pointer_down = true
+    st.dragging = false
+    st.moved_past_slop = false
+    st.suppress_next_click = false
+    st.drag_start_x = local_x
+    st.drag_start_y = local_y
+    st.drag_x = if st.checked { SEL_SWITCH_DISTANCE } else { 0.0f32 }
+    st.velocity.clear()
+    st.velocity.add(local_x, t_ms)
+    st.ripple.press_down(local_x, local_y)
+}
+
+pub fn SwitchState.drag_move(mut st: SwitchState, local_x: f32, local_y: f32, t_ms: f32, rtl: bool) -> bool {
+    if !st.pointer_down { return false }
+    st.velocity.add(local_x, t_ms)
+    let sign = if rtl { -1.0f32 } else { 1.0f32 }
+    let delta = (local_x - st.drag_start_x) * sign
+    let dy = std.f32.abs(local_y - st.drag_start_y)
+    if !st.moved_past_slop {
+        if dy > TOUCH_SLOP && dy > std.f32.abs(delta) {
+            st.pointer_down = false
+            st.velocity.clear()
+            st.ripple.press_up()
+            return false
+        }
+        if std.f32.abs(delta) <= TOUCH_SLOP {
+            return false
+        }
+        st.moved_past_slop = true
+        st.dragging = true
+    }
+    // Rebase at the clamped edge so reversing an overshoot moves the thumb immediately.
+    st.drag_x = std.f32.clamp(st.drag_x + delta, 0.0f32, SEL_SWITCH_DISTANCE)
+    st.drag_start_x = local_x
+    true
+}
+
+pub fn SwitchState.quadratic_velocity(st: SwitchState) -> f32 {
+    switch_quadratic_velocity_x(st.velocity)
+}
+
+/// Completes a switch drag gesture, committing by fling direction (quadratic fit over last 100 ms / 20 samples)
+/// before testing the half-track midpoint. Returns `true` when `st.checked` changed.
+pub fn SwitchState.drag_end(mut st: SwitchState, t_ms: f32, cancelled: bool, rtl: bool) -> bool {
+    let was_dragging = st.dragging && st.moved_past_slop
+    let pos = st.position()
+    let raw_vel = 0.0f32
+    let n = st.velocity.samples.len()
+    if n >= 2u64 && (t_ms - st.velocity.samples[n - 1u64].t_ms) <= SEL_VELOCITY_STOPPED_MS {
+        raw_vel = switch_quadratic_velocity_x(st.velocity)
+    }
+    let sign = if rtl { -1.0f32 } else { 1.0f32 }
+    let vel = raw_vel * sign
+    st.pointer_down = false
+    st.dragging = false
+    st.moved_past_slop = false
+    st.velocity.clear()
+    st.ripple.press_up()
+    if cancelled || !was_dragging {
+        st.drag_x = if st.checked { SEL_SWITCH_DISTANCE } else { 0.0f32 }
+        st.suppress_next_click = false
+        return false
+    }
+    st.suppress_next_click = true
+    let next = if std.f32.abs(vel) > MINIMUM_FLING_VELOCITY {
+        vel > 0.0f32
+    } else {
+        pos > 0.5f32
+    }
+    let changed = next != st.checked
+    st.checked = next
+    st.drag_x = if next { SEL_SWITCH_DISTANCE } else { 0.0f32 }
+    changed
+}
+
+/// Renders an authentic Material 3 Switch (52x32 track, 16->24->28 thumb morph, capsule timing,
+/// optional thumb icon, hover/press halo, dual focus ring, and `switch-on`/`switch-off` feel cue).
+pub fn material_switch<Msg>(
+    th: MaterialTheme,
+    props: SwitchProps,
+    st: SwitchState,
+    move on_toggle: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    let tid = if !props.test_id.is_empty() { props.test_id.clone() } else { props.label.clone() }
+    let group_name = if !props.test_id.is_empty() {
+        "m3-sw-id-${props.test_id}"
+    } else if !props.label.is_empty() {
+        "m3-sw-lbl-${props.label}"
+    } else if !props.state_description.is_empty() {
+        "m3-sw-desc-${props.state_description}"
+    } else {
+        "m3-sw-anon"
+    }
+    let checked = st.checked
+    let pos = st.position()
+    let active = !props.disabled && (st.dragging || st.pointer_down)
+    let opt_icon: Option<IconId> = if checked {
+        props.icon_on
+    } else if props.show_icon_on_unchecked {
+        props.icon_off
+    } else {
+        .None
+    }
+    let has_icon = opt_icon.is_some()
+    let track_bg = if props.disabled {
+        alpha(
+            if checked { th.colors.on_surface } else { th.colors.surface_container_highest },
+            D_M3_COMP_SWITCH_DISABLED_TRACK_OPACITY,
+        )
+    } else if props.track_color_override is .Some(ov) {
+        interpolate_color(th.colors.surface_container_highest, ov, pos)
+    } else {
+        interpolate_color(th.colors.surface_container_highest, th.colors.primary, pos)
+    }
+    let outline_c = if props.disabled {
+        if checked { zrowui_ui.transparent() } else { alpha(th.colors.on_surface, D_M3_COMP_SWITCH_DISABLED_TRACK_OPACITY) }
+    } else if props.track_color_override.is_some() && checked {
+        zrowui_ui.transparent()
+    } else {
+        interpolate_color(th.colors.outline, alpha(th.colors.outline, 0.0f32), pos)
+    }
+    let thumb_c = if props.disabled {
+        if checked {
+            th.colors.surface
+        } else {
+            alpha(th.colors.on_surface, D_M3_COMP_SWITCH_DISABLED_UNSELECTED_HANDLE_OPACITY)
+        }
+    } else if props.thumb_color_override is .Some(ov) {
+        interpolate_color(th.colors.outline, ov, pos)
+    } else if active {
+        interpolate_color(th.colors.on_surface_variant, th.colors.primary_container, pos)
+    } else {
+        interpolate_color(th.colors.outline, th.colors.on_primary, pos)
+    }
+    let icon_c = if props.disabled {
+        if checked {
+            alpha(th.colors.on_surface, D_M3_COMP_SWITCH_DISABLED_SELECTED_ICON_OPACITY)
+        } else {
+            alpha(th.colors.surface_container_highest, D_M3_COMP_SWITCH_DISABLED_UNSELECTED_ICON_OPACITY)
+        }
+    } else {
+        interpolate_color(th.colors.surface_container_highest, th.colors.primary, pos)
+    }
+    let ripple_ink = if checked { th.colors.primary } else { th.colors.on_surface }
+
+    // M3 thumb morph dimensions: 16 (unchecked) -> 24 (checked or icon) -> 28 (pressed/dragged)
+    // with a 32x22 capsule stretch envelope on direct off <-> on transitions.
+    let thumb_w = if active {
+        D_MTRL_SWITCH_THUMB_PATH_PRESSED_WIDTH
+    } else if checked || has_icon {
+        D_MTRL_SWITCH_THUMB_PATH_CHECKED_WIDTH
+    } else {
+        D_MTRL_SWITCH_THUMB_PATH_UNCHECKED_WIDTH
+    }
+    let thumb_h = if active {
+        D_MTRL_SWITCH_THUMB_PATH_PRESSED_HEIGHT
+    } else if checked || has_icon {
+        D_MTRL_SWITCH_THUMB_PATH_CHECKED_HEIGHT
+    } else {
+        D_MTRL_SWITCH_THUMB_PATH_UNCHECKED_HEIGHT
+    }
+    let capsule_t = if st.dragging || th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else {
+        sel_capsule_motion(th, checked)
+    }
+    let travel_t = if st.dragging || th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else {
+        sel_look_motion(th, D_MTRL_SWITCH_THUMB_MOTION_DURATION.to_u16())
+    }
+    let sign = if th.rtl { -1.0f32 } else { 1.0f32 }
+    let thumb_tx = (pos - 0.5f32) * SEL_SWITCH_DISTANCE * sign
+
+    // Track fill and separate outline stroke (`mtrl_switch_track_decoration.xml`).
+    let track_fill = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .border_radius(SEL_SWITCH_HEIGHT * 0.5f32)
+            .background_color(track_bg)
+            .pointer_events(.None),
+        [],
+    ).with_key("$tid-track-fill").with_transition(travel_t)
+    let track_border = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .border_radius(SEL_SWITCH_HEIGHT * 0.5f32)
+            .border(SEL_STROKE, outline_c)
+            .pointer_events(.None),
+        [],
+    ).with_key("$tid-track-border").with_transition(travel_t)
+
+    // Thumb circle + optional icon + 40x40 hover/press ripple halo.
+    let thumb_kids: Vec<zrowui_ui.View<Msg>> = []
+    if opt_icon is .Some(ic) {
+        thumb_kids.push(
+            material_icon<Msg>(ic, D_MTRL_SWITCH_THUMB_ICON_SIZE, icon_c)
+                .with_key("$tid-thumb-icon"),
+        )
+    }
+    let thumb_box = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(thumb_w, thumb_h)
+            .border_radius(D_MTRL_SWITCH_THUMB_SIZE * 0.5f32)
+            .background_color(thumb_c)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .pointer_events(.None),
+        move thumb_kids,
+    ).with_key("$tid-thumb").with_test_id("$tid-thumb").with_transition(capsule_t)
+
+    let halo_kids: Vec<zrowui_ui.View<Msg>> = [
+        ripple_overlay<Msg>(
+            group_name,
+            ripple_ink,
+            SEL_HALO * 0.5f32,
+            props.disabled,
+            true,
+            .Some(st.ripple),
+            default_sparkle_color(th.dark),
+        ),
+        move thumb_box,
+    ]
+    let halo_wrap = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_HALO, SEL_HALO)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .translate(thumb_tx, 0.0f32)
+            .pointer_events(.None),
+        move halo_kids,
+    ).with_key("$tid-halo").with_transition(travel_t)
+
+    let track_kids: Vec<zrowui_ui.View<Msg>> = [
+        sel_focus_ring_overlay<Msg>(th, group_name, SEL_SWITCH_HEIGHT * 0.5f32, -4.0f32, props.disabled),
+        move track_fill,
+        move track_border,
+        move halo_wrap,
+    ]
+    let track_wrap = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_SWITCH_WIDTH, SEL_SWITCH_HEIGHT)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .flex_shrink(0.0f32),
+        move track_kids,
+    ).with_key("$tid-track")
+
+    let row_kids: Vec<zrowui_ui.View<Msg>> = [move track_wrap]
+    if !props.hide_label && !props.label.is_empty() {
+        let lbl_c = if props.disabled { sel_disabled_ink(th.colors.on_surface) } else { th.colors.on_surface }
+        row_kids.push(
+            m3_text<Msg>(th, props.label, .BodyMedium, lbl_c)
+                .merge_style(zrowui_ui.Style.new().flex_shrink(1.0f32))
+                .with_key("$tid-label"),
+        )
+    }
+    let root_st = th.row_style(
+        zrowui_ui.Style.new()
+            .align_items(.Center)
+            .min_height(SEL_TOUCH)
+            .col_gap(props.switch_padding)
+            .cursor(if props.disabled { .Default } else { .Pointer }),
+    )
+    let ax_desc = if !props.state_description.is_empty() {
+        "${props.label}, ${props.state_description}"
+    } else if checked {
+        "${props.label}, On"
+    } else {
+        "${props.label}, Off"
+    }
+    let cue = if checked { "switch-off" } else { "switch-on" }
+    let root = zrowui_ui.box_view<Msg>(root_st, move row_kids)
+        .with_key("sw-$tid")
+        .with_test_id(tid)
+        .group(group_name)
+        .with_role("switch")
+        .with_ax_label(ax_desc)
+        .with_state(.Checked, checked)
+        .with_state(.Disabled, props.disabled)
+        .with_disabled(props.disabled)
+        .with_focusable(!props.disabled)
+        .with_cue(cue)
+    if !props.disabled {
+        root = root
+            .on_click(move on_toggle)
+            .on_pointer_down(move on_drag_start)
+            .on_pointer_move(move on_drag_move)
+            .on_pointer_up(move on_drag_end)
+    } else {
+        let _ = on_toggle
+        let _ = on_drag_start
+        let _ = on_drag_move
+        let _ = on_drag_end
+    }
+    root
+}
+
+// --- Checkbox ---
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CheckedState {
+    Unchecked,
+    Checked,
+    Indeterminate,
+}
+
+pub fn CheckedState.is_checked(s: CheckedState) -> bool {
+    match s {
+        .Checked => true,
+        _ => false,
+    }
+}
+
+pub fn CheckedState.is_indeterminate(s: CheckedState) -> bool {
+    match s {
+        .Indeterminate => true,
+        _ => false,
+    }
+}
+
+/// Cycles checkbox state: Indeterminate -> Checked, Unchecked -> Checked, Checked -> Unchecked.
+pub fn CheckedState.toggle(s: CheckedState) -> CheckedState {
+    match s {
+        .Checked => .Unchecked,
+        .Unchecked => .Checked,
+        .Indeterminate => .Checked,
+    }
+}
+
+pub fn CheckedState.description(s: CheckedState) -> str {
+    match s {
+        .Unchecked => "Not checked",
+        .Checked => "Checked",
+        .Indeterminate => "Partially checked",
+    }
+}
+
+@derive(Eq, Show)
+pub struct CheckboxProps {
+    pub test_id: str
+    pub label: str
+    pub hide_label: bool
+    pub state: CheckedState
+    pub error: bool
+    pub error_label: str
+    pub state_description: str
+    pub disabled: bool
+    pub use_theme_colors: bool
+    pub center_if_no_text: bool
+    pub ripple_color: Option<zrowui_core_tree.Color>
+}
+
+pub fn CheckboxProps.new(test_id: str, label: str, state: CheckedState) -> CheckboxProps {
+    CheckboxProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        hide_label: false,
+        state: state,
+        error: false,
+        error_label: "",
+        state_description: "",
+        disabled: false,
+        use_theme_colors: false,
+        center_if_no_text: true,
+        ripple_color: .None,
+    }
+}
+
+pub fn CheckboxProps.with_error(move p: CheckboxProps, error: bool, error_label: str) -> CheckboxProps {
+    p.error = error
+    p.error_label = error_label.clone()
+    p
+}
+
+pub fn CheckboxProps.with_disabled(move p: CheckboxProps, d: bool) -> CheckboxProps {
+    p.disabled = d
+    p
+}
+
+pub fn CheckboxProps.with_hide_label(move p: CheckboxProps, hide: bool) -> CheckboxProps {
+    p.hide_label = hide
+    p
+}
+
+pub fn CheckboxProps.with_use_theme_colors(move p: CheckboxProps, use_theme: bool) -> CheckboxProps {
+    p.use_theme_colors = use_theme
+    p
+}
+
+pub fn CheckboxProps.with_state_description(move p: CheckboxProps, desc: str) -> CheckboxProps {
+    p.state_description = desc.clone()
+    p
+}
+
+pub fn CheckboxProps.with_center_if_no_text(move p: CheckboxProps, center: bool) -> CheckboxProps {
+    p.center_if_no_text = center
+    p
+}
+
+pub fn CheckboxProps.with_ripple_color(move p: CheckboxProps, c: zrowui_core_tree.Color) -> CheckboxProps {
+    p.ripple_color = .Some(c)
+    p
+}
+
+@derive(Eq, Show)
+pub struct CheckboxState {
+    pub state: CheckedState
+    pub error: bool
+    pub error_label: str
+    pub custom_description: str
+    pub use_theme_colors: bool
+    pub ripple: RippleState
+}
+
+pub fn CheckboxState.new(state: CheckedState) -> CheckboxState {
+    CheckboxState {
+        state: state,
+        error: false,
+        error_label: "",
+        custom_description: "",
+        use_theme_colors: false,
+        ripple: RippleState.new(),
+    }
+}
+
+/// Toggles state: from `.Indeterminate` transitions to `.Checked`.
+pub fn CheckboxState.toggle(mut st: CheckboxState) -> CheckedState {
+    st.state = st.state.toggle()
+    st.state
+}
+
+pub fn CheckboxState.set_state(mut st: CheckboxState, next: CheckedState) {
+    st.state = next
+}
+
+pub fn CheckboxState.set_error(mut st: CheckboxState, error: bool, error_label: str) {
+    st.error = error
+    st.error_label = error_label.clone()
+}
+
+pub fn CheckboxState.set_description(mut st: CheckboxState, desc: str) {
+    st.custom_description = desc.clone()
+}
+
+pub fn CheckboxState.is_checked(st: CheckboxState) -> bool {
+    st.state.is_checked()
+}
+
+pub fn CheckboxState.state_description(st: CheckboxState) -> str {
+    if !st.custom_description.is_empty() {
+        st.custom_description.clone()
+    } else {
+        st.state.description()
+    }
+}
+
+/// Material 3 Checkbox using `checkbox_box_view`, 40x40 ripple halo, error tint, and accessible state label.
+pub fn checkbox<Msg>(
+    th: MaterialTheme,
+    props: CheckboxProps,
+    st: CheckboxState,
+    move on_toggle: Msg,
+) -> zrowui_ui.View<Msg> {
+    let tid = if !props.test_id.is_empty() { props.test_id.clone() } else { props.label.clone() }
+    let group_name = "m3-cb-$tid"
+    let cur = st.state
+    let is_checked = cur.is_checked()
+    let is_indet = cur.is_indeterminate()
+    let filled = is_checked || is_indet
+    let is_err = props.error || st.error
+    let err_lbl = if !props.error_label.is_empty() {
+        props.error_label.clone()
+    } else {
+        st.error_label.clone()
+    }
+    let desc = if !props.state_description.is_empty() {
+        props.state_description.clone()
+    } else {
+        st.state_description()
+    }
+    let themed = props.use_theme_colors || st.use_theme_colors
+
+    let box_paint = if props.disabled {
+        if themed {
+            composite_over(alpha(th.colors.on_surface, 0.38f32), th.colors.surface)
+        } else {
+            alpha(th.colors.on_surface, D_M3_COMP_CHECKBOX_SELECTED_DISABLED_CONTAINER_OPACITY)
+        }
+    } else if is_err {
+        th.colors.error
+    } else if filled {
+        th.colors.primary
+    } else if themed {
+        composite_over(alpha(th.colors.on_surface, 0.54f32), th.colors.surface)
+    } else {
+        th.colors.on_surface_variant
+    }
+    let mark_paint = if props.disabled {
+        th.colors.surface
+    } else if is_err {
+        th.colors.on_error
+    } else {
+        th.colors.on_primary
+    }
+    let ripple_ink = if props.ripple_color is .Some(rc) {
+        rc
+    } else if is_err && !props.disabled {
+        th.colors.error
+    } else if filled && !props.disabled {
+        th.colors.primary
+    } else {
+        th.colors.on_surface_variant
+    }
+    let no_text = props.hide_label || props.label.is_empty()
+    let offset_x = if !props.center_if_no_text && no_text {
+        let sign = if th.rtl { -1.0f32 } else { 1.0f32 }
+        (SEL_RADIO_SIZE - SEL_TOUCH) * 0.5f32 * sign
+    } else {
+        0.0f32
+    }
+    let box_size = 18.0f32
+    let halo_kids: Vec<zrowui_ui.View<Msg>> = [
+        ripple_overlay<Msg>(
+            group_name,
+            ripple_ink,
+            SEL_HALO * 0.5f32,
+            props.disabled,
+            true,
+            .Some(st.ripple),
+            default_sparkle_color(th.dark),
+        ),
+        checkbox_box_view<Msg>(th, is_checked, is_indet, box_paint, mark_paint, box_size),
+    ]
+    let halo = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_HALO, SEL_HALO)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .translate(offset_x, 0.0f32)
+            .pointer_events(.None),
+        move halo_kids,
+    ).with_key("$tid-halo")
+    let target = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_TOUCH, SEL_TOUCH)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .flex_shrink(0.0f32),
+        [move halo],
+    ).with_key("$tid-target")
+
+    let row_kids: Vec<zrowui_ui.View<Msg>> = [move target]
+    if !no_text {
+        let lbl_c = if props.disabled { sel_disabled_ink(th.colors.on_surface) } else { th.colors.on_surface }
+        let text_kids: Vec<zrowui_ui.View<Msg>> = [
+            m3_text<Msg>(th, props.label, .BodyMedium, lbl_c)
+                .merge_style(zrowui_ui.Style.new().flex_shrink(1.0f32))
+                .with_key("$tid-label"),
+        ]
+        if is_err && !err_lbl.is_empty() {
+            text_kids.push(
+                m3_text<Msg>(th, err_lbl, .BodySmall, if props.disabled { sel_disabled_ink(th.colors.error) } else { th.colors.error })
+                    .with_key("$tid-error-label"),
+            )
+        }
+        row_kids.push(
+            zrowui_ui.col<Msg>(
+                zrowui_ui.Style.new().flex_shrink(1.0f32).justify_content(.Center),
+                move text_kids,
+            ).with_key("$tid-text-col"),
+        )
+    }
+
+    let row_st = th.row_style(
+        zrowui_ui.Style.new()
+            .align_items(.Center)
+            .min_height(SEL_TOUCH)
+            .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_SMALL)
+            .cursor(if props.disabled { .Default } else { .Pointer }),
+    )
+    if no_text && props.center_if_no_text {
+        row_st = row_st.justify_content(.Center)
+    }
+    let ax_label = if is_err && !err_lbl.is_empty() {
+        "${props.label}, $err_lbl, $desc"
+    } else if is_err {
+        "${props.label}, Error: invalid, $desc"
+    } else {
+        "${props.label}, $desc"
+    }
+    let root = zrowui_ui.box_view<Msg>(row_st, move row_kids)
+        .with_key("cb-$tid")
+        .with_test_id(tid)
+        .group(group_name)
+        .with_role("checkBox")
+        .with_ax_label(ax_label)
+        .with_state(.Checked, is_checked)
+        .with_state(.Mixed, is_indet)
+        .with_state(.Invalid, is_err)
+        .with_state(.Disabled, props.disabled)
+        .with_disabled(props.disabled)
+        .with_focusable(!props.disabled)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue(if is_checked { "check-off" } else { "check-on" })
+    if !props.disabled {
+        root = root.on_click(move on_toggle)
+    } else {
+        let _ = on_toggle
+    }
+    root
+}
+
+// --- RadioButton & RadioGroup ---
+
+fn radio_circle_cubic(mut vb: zrowui_core_anim.VectorBuilder, r: f32, k: f32) {
+    zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, -r)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, k, -r, r, -k, r, 0.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, r, k, k, r, 0.0f32, r)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, -k, r, -r, k, -r, 0.0f32)
+    zrowui_core_anim.vector_builder_cubic_to(mut vb, -r, -k, -k, -r, 0.0f32, -r)
+    zrowui_core_anim.vector_builder_close(mut vb)
+}
+
+fn radio_ring_vector(stroke_width: f32, rgba: u32) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([-16.0f32, -16.0f32, SEL_RADIO_SIZE, SEL_RADIO_SIZE])
+    zrowui_core_anim.vector_builder_layer(mut vb, .Stroke, rgba, stroke_width, .Butt, .Miter, 4.0f32, .Nonzero)
+    radio_circle_cubic(mut vb, 9.0f32, 4.9705627482f32)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn radio_dot_vector(rgba: u32) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([-16.0f32, -16.0f32, SEL_RADIO_SIZE, SEL_RADIO_SIZE])
+    zrowui_core_anim.vector_builder_fill(mut vb, rgba)
+    radio_circle_cubic(mut vb, 5.0f32, 2.7619934082f32)
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+@derive(Eq, Show)
+pub struct RadioItem {
+    pub id: str
+    pub label: str
+    pub hide_label: bool
+    pub disabled: bool
+    pub state_description: str
+    pub use_theme_colors: bool
+    pub button_tint: Option<zrowui_core_tree.Color>
+    pub ripple_color: Option<zrowui_core_tree.Color>
+}
+
+pub fn RadioItem.new(id: str, label: str) -> RadioItem {
+    RadioItem {
+        id: id.clone(),
+        label: label.clone(),
+        hide_label: false,
+        disabled: false,
+        state_description: "",
+        use_theme_colors: false,
+        button_tint: .None,
+        ripple_color: .None,
+    }
+}
+
+pub fn RadioItem.with_disabled(move item: RadioItem, d: bool) -> RadioItem {
+    item.disabled = d
+    item
+}
+
+pub fn RadioItem.with_hide_label(move item: RadioItem, hide: bool) -> RadioItem {
+    item.hide_label = hide
+    item
+}
+
+pub fn RadioItem.with_state_description(move item: RadioItem, desc: str) -> RadioItem {
+    item.state_description = desc.clone()
+    item
+}
+
+pub fn RadioItem.with_use_theme_colors(move item: RadioItem, on: bool) -> RadioItem {
+    item.use_theme_colors = on
+    item
+}
+
+pub fn RadioItem.with_tint(move item: RadioItem, c: zrowui_core_tree.Color) -> RadioItem {
+    item.button_tint = .Some(c)
+    item
+}
+
+pub fn RadioItem.with_ripple_color(move item: RadioItem, c: zrowui_core_tree.Color) -> RadioItem {
+    item.ripple_color = .Some(c)
+    item
+}
+
+@derive(Eq, Show)
+pub struct RadioGroupProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<RadioItem>
+    pub horizontal: bool
+    pub disabled: bool
+    pub gap: f32
+}
+
+pub fn RadioGroupProps.new(test_id: str, label: str, move items: Vec<RadioItem>) -> RadioGroupProps {
+    RadioGroupProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        horizontal: false,
+        disabled: false,
+        gap: 0.0f32,
+    }
+}
+
+pub fn RadioGroupProps.with_horizontal(move p: RadioGroupProps, horiz: bool) -> RadioGroupProps {
+    p.horizontal = horiz
+    p
+}
+
+pub fn RadioGroupProps.with_disabled(move p: RadioGroupProps, d: bool) -> RadioGroupProps {
+    p.disabled = d
+    p
+}
+
+pub fn RadioGroupProps.with_gap(move p: RadioGroupProps, gap: f32) -> RadioGroupProps {
+    p.gap = std.f32.max(0.0f32, gap)
+    p
+}
+
+@derive(Eq, Show)
+pub struct RadioGroupState {
+    pub checked_id: Option<str>
+    pub enabled: bool
+}
+
+pub fn RadioGroupState.new(checked_id: Option<str>) -> RadioGroupState {
+    RadioGroupState {
+        checked_id: checked_id.clone(),
+        enabled: true,
+    }
+}
+
+pub fn RadioGroupState.check(mut st: RadioGroupState, id: str, items: Vec<RadioItem>) -> bool {
+    if !st.enabled { return false }
+    let found = false
+    for i in 0u64..items.len() {
+        if items[i].id == id {
+            if items[i].disabled { return false }
+            found = true
+            break
+        }
+    }
+    if !found { return false }
+    if st.checked_id is .Some(cur) {
+        if cur == id { return false }
+    }
+    st.checked_id = .Some(id.clone())
+    true
+}
+
+pub fn RadioGroupState.clear_check(mut st: RadioGroupState) -> bool {
+    if st.checked_id.is_none() { return false }
+    st.checked_id = .None
+    true
+}
+
+pub fn RadioGroupState.get_checked_id(st: RadioGroupState) -> Option<str> {
+    st.checked_id.clone()
+}
+
+pub fn RadioGroupState.set_enabled(mut st: RadioGroupState, enabled: bool) {
+    st.enabled = enabled
+}
+
+/// Renders a single Material 3 RadioButton with animated inner dot scale and circular ripple halo.
+pub fn radio_button<Msg>(
+    th: MaterialTheme,
+    item: RadioItem,
+    selected: bool,
+    disabled: bool,
+    ripple_opt: Option<RippleState>,
+    move on_select: Msg,
+) -> zrowui_ui.View<Msg> {
+    let tid = item.id.clone()
+    let group_name = "m3-radio-$tid"
+    let eff_disabled = disabled || item.disabled
+    let dis_op = D_M3_COMP_RADIO_BUTTON_DISABLED_UNSELECTED_ICON_OPACITY
+    let tint = if item.button_tint is .Some(custom) {
+        if eff_disabled { alpha(custom, dis_op) } else { custom }
+    } else if item.use_theme_colors {
+        if !eff_disabled && selected {
+            th.colors.primary
+        } else {
+            composite_over(alpha(th.colors.on_surface, if eff_disabled { dis_op } else { 0.54f32 }), th.colors.surface)
+        }
+    } else if eff_disabled {
+        alpha(th.colors.on_surface, dis_op)
+    } else if selected {
+        th.colors.primary
+    } else {
+        th.colors.on_surface_variant
+    }
+    let ripple_ink = if item.ripple_color is .Some(rc) {
+        rc
+    } else if selected {
+        th.colors.primary
+    } else {
+        th.colors.on_surface
+    }
+    let ring_bytes = radio_ring_vector(2.0f32, 0xFFFFFFFFu32)
+    let dot_bytes = radio_dot_vector(0xFFFFFFFFu32)
+    let ring_t = sel_motion(th, 180u16)
+    let dot_t = if th.reduced_motion {
+        zrowui_engine.Transition.none()
+    } else if selected {
+        m3_emphasized_decel(190u16)
+    } else {
+        m3_emphasized_accel(150u16)
+    }
+    let ring_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .size(SEL_RADIO_SIZE, SEL_RADIO_SIZE)
+            .pointer_events(.None),
+        [],
+    ).with_key("$tid-ring")
+        .with_vector("m3-radio-ring", move ring_bytes, .Some(tint))
+        .with_transition(ring_t)
+    let dot_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .size(SEL_RADIO_SIZE, SEL_RADIO_SIZE)
+            .scale(if selected { 1.0f32 } else { 0.0f32 })
+            .opacity(if selected { 1.0f32 } else { 0.0f32 })
+            .pointer_events(.None),
+        [],
+    ).with_key("$tid-dot")
+        .with_vector("m3-radio-dot", move dot_bytes, .Some(tint))
+        .with_transition(dot_t)
+
+    let no_text = item.hide_label || item.label.is_empty()
+    let offset_x = if no_text {
+        let sign = if th.rtl { -1.0f32 } else { 1.0f32 }
+        (SEL_RADIO_SIZE - SEL_TOUCH) * 0.5f32 * sign
+    } else {
+        0.0f32
+    }
+    let halo_kids: Vec<zrowui_ui.View<Msg>> = [
+        ripple_overlay<Msg>(
+            group_name,
+            ripple_ink,
+            SEL_HALO * 0.5f32,
+            eff_disabled,
+            true,
+            ripple_opt,
+            default_sparkle_color(th.dark),
+        ),
+        move ring_v,
+        move dot_v,
+    ]
+    let halo = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_HALO, SEL_HALO)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .translate(offset_x, 0.0f32)
+            .pointer_events(.None),
+        move halo_kids,
+    ).with_key("$tid-halo")
+    let target = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(SEL_TOUCH, SEL_TOUCH)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .flex_shrink(0.0f32),
+        [move halo],
+    ).with_key("$tid-target")
+
+    let row_kids: Vec<zrowui_ui.View<Msg>> = [move target]
+    if !no_text {
+        let lbl_c = if eff_disabled { sel_disabled_ink(th.colors.on_surface) } else { th.colors.on_surface }
+        row_kids.push(
+            m3_text<Msg>(th, item.label, .BodyMedium, lbl_c)
+                .merge_style(zrowui_ui.Style.new().flex_shrink(1.0f32))
+                .with_key("$tid-label"),
+        )
+    }
+    let row_st = th.row_style(
+        zrowui_ui.Style.new()
+            .align_items(.Center)
+            .min_height(SEL_TOUCH)
+            .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_SMALL)
+            .cursor(if eff_disabled { .Default } else { .Pointer }),
+    )
+    let ax_label = if !item.state_description.is_empty() {
+        "${item.label}, ${item.state_description}"
+    } else if selected {
+        "${item.label}, Selected"
+    } else {
+        item.label.clone()
+    }
+    let root = zrowui_ui.box_view<Msg>(row_st, move row_kids)
+        .with_key("radio-$tid")
+        .with_test_id(tid)
+        .group(group_name)
+        .with_role("radio")
+        .with_ax_label(ax_label)
+        .with_state(.Checked, selected)
+        .with_state(.Selected, selected)
+        .with_state(.Disabled, eff_disabled)
+        .with_disabled(eff_disabled)
+        .with_focusable(!eff_disabled)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue(if selected { "none" } else { "radio-select" })
+    if !eff_disabled && !selected {
+        root = root.on_click(move on_select)
+    } else {
+        let _ = on_select
+    }
+    root
+}
+
+/// Renders a Material 3 RadioGroup with engine-owned roving vertical or horizontal arrow navigation.
+pub fn radio_group<Msg>(
+    th: MaterialTheme,
+    props: RadioGroupProps,
+    st: RadioGroupState,
+    on_select_index: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let group_disabled = props.disabled || !st.enabled
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..props.items.len() {
+        let item = props.items[i].clone()
+        let selected = match st.checked_id {
+            .Some(cid) => cid == item.id,
+            Option.None => false,
+        }
+        let msg = on_select_index(i)
+        kids.push(
+            radio_button<Msg>(th, item, selected, group_disabled, .None, move msg),
+        )
+    }
+    let container_st = if props.horizontal {
+        th.row_style(zrowui_ui.Style.new().flex_wrap(.Wrap).col_gap(props.gap).align_items(.Center))
+    } else {
+        zrowui_ui.Style.new().flex_col().row_gap(props.gap).align_items(.Stretch)
+    }
+    let axis: zrowui_ui.RovingAxis = if props.horizontal { .Horizontal } else { .Vertical }
+    let tid = if !props.test_id.is_empty() { props.test_id.clone() } else { props.label.clone() }
+    zrowui_ui.box_view<Msg>(container_st, move kids)
+        .with_key("rg-$tid")
+        .with_test_id(tid)
+        .with_role("radioGroup")
+        .with_ax_label(props.label)
+        .with_state(.Disabled, group_disabled)
+        .roving(axis)
+}

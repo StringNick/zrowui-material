@@ -1,0 +1,335 @@
+namespace zrowui_material
+
+// Material 3 Ripple: hover/focus/pressed state layers driven natively by `when_group` +
+// optional live GPU sparkle-ripple fragment shader (`register_material_shaders` + `LiveEffect`)
+// implementing Android 35 RippleShader triangle noise and expanding soft-circle ring with zero per-frame rebuilds.
+
+pub const MATERIAL_RIPPLE_SHADER_NAME: str = "m3-ripple-sparkle"
+
+/// Portable GLSL ES 3.00 body for `AppSession.register_shader_body` (Metal + WebGL 2).
+/// Word 0: (origin_x, origin_y, enter_progress_0_to_1, phase)
+/// Word 1: (ink_r, ink_g, ink_b, ink_a)
+/// Word 2: (sparkle_r, sparkle_g, sparkle_b, sparkle_a)
+/// Word 3: (exit_progress_0_to_1, 0, 0, 0) (optional; defaults to 0 for 12-word blocks)
+pub const MATERIAL_RIPPLE_SHADER_BODY: str = """
+float m3_fract(float x) { return x - floor(x); }
+float m3_clamp01(float x) { return clamp(x, 0.0, 1.0); }
+float m3_triangle_noise(vec2 uv) {
+    float x = m3_fract(uv.x * 5.3987);
+    float y = m3_fract(uv.y * 5.4421);
+    float d = y * (x + 21.5351) + x * (y + 14.3137);
+    float xy = (x + d) * (y + d);
+    return m3_fract(xy * 95.4307) + m3_fract(xy * 75.04961) - 1.0;
+}
+float m3_soft_circle(float dist, float radius, float blur) {
+    if (radius <= 0.0001) return 0.0;
+    float t = m3_clamp01(0.5 + (dist / radius - 1.0) / blur);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+float m3_grid(vec2 uv, float angle, float center, float shift, float rot, float diam) {
+    float x = center + shift * cos(angle);
+    float y = center + shift * sin(angle);
+    float cs = cos(rot);
+    float sn = sin(rot);
+    float half_d = diam / 0.8 * 0.5;
+    float r = 0.65 * half_d;
+    float dx = x - uv.x * 0.8;
+    float dy = y - uv.y * 0.8;
+    float px = m3_fract((cs * dx + sn * dy + x) / diam);
+    float py = m3_fract((cs * dy - sn * dx + y) / diam);
+    float dist = length(vec2(2.0 * px - 1.0, 2.0 * py - 1.0)) * half_d;
+    return m3_soft_circle(dist, r, max(0.01, r * 50.0));
+}
+vec4 effect(vec2 p) {
+    vec4 w0 = zr_word(0);
+    vec4 ink = zr_word(1);
+    vec4 sp = zr_word(2);
+    vec4 w3 = zr_word(3);
+    float enter_p = m3_clamp01(w0.z);
+    float exit_p = m3_clamp01(w3.x);
+    float progress = m3_clamp01(enter_p + exit_p * (1.0 - enter_p));
+    vec4 under = zr_backdrop(p);
+    if (progress <= 0.0 || progress >= 1.0) return under;
+    vec2 sz = max(zr_size, vec2(1.0));
+    float max_r = floor(length(sz) * 0.5) * 2.3;
+    float cx = mix(w0.x, sz.x * 0.5, progress);
+    float cy = mix(w0.y, sz.y * 0.5, progress);
+    float dist = length(p - vec2(cx, cy));
+    float fade_in = m3_clamp01(progress / 0.13);
+    float fade_out = m3_clamp01((1.0 - progress) / 0.45);
+    float body_mask = m3_soft_circle(dist, max_r * min(0.85, progress + 0.08), 0.7);
+    float body_a = ink.a * body_mask * fade_in * fade_out;
+    float ring = max(0.0, m3_soft_circle(dist, max_r * (progress + 0.05), 1.0) - m3_soft_circle(dist, max_r * (progress - 0.05), 1.0));
+    float phase = w0.w + zr_time * 4.57;
+    vec2 uv = p / sz;
+    float n = m3_triangle_noise(uv);
+    float glint = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float low = float(i) * 0.1 - sin(3.1415926 * (phase * 0.001 + 0.35 * float(i)));
+        if (n >= low && n < low + 0.05) { glint = 1.0; }
+    }
+    float rot = phase * 3.1415926 / 128.0;
+    float ga = m3_grid(uv, 0.825, 0.75, phase * 0.01, rot + 5.3407, 0.17);
+    float gb = m3_grid(uv, 0.675, 0.30, phase * -0.0066, -rot + 6.28318, 0.20);
+    float gc = m3_grid(uv, 0.525, 1.50, phase * -0.0066, rot + 8.63938, 0.275);
+    float turb = m3_clamp01(0.45 + 0.4 * (ga * ga + gb - gc));
+    float sp_a = sp.a * ring * fade_in * m3_clamp01((0.5 - progress * 0.5) / 0.1) * glint * turb;
+    vec3 col = sp.rgb * sp_a + ink.rgb * body_a * (1.0 - sp_a);
+    float a = clamp(sp_a + body_a * (1.0 - sp_a), 0.0, 1.0);
+    return vec4(col, a) + under * (1.0 - a);
+}
+"""
+
+/// Registers all Material 3 GPU fragment shaders on `sess`. Call once after creating the session.
+pub fn register_material_shaders<Msg>(mut sess: zrowui_ui.AppSession<Msg>) {
+    sess.register_shader_body(MATERIAL_RIPPLE_SHADER_NAME, MATERIAL_RIPPLE_SHADER_BODY)
+}
+
+/// Computes `RippleDrawable.getComputedRadius`: truncated half-diagonal in dp.
+pub fn ripple_radius(width: f32, height: f32) -> f32 {
+    std.f32.floor(std.f32.sqrt(width * width + height * height) * 0.5f32)
+}
+
+/// Lightweight ripple controller state for interactive Material controls.
+@derive(Copy, Eq, Show)
+pub struct RippleState {
+    pub active: bool
+    pub releasing: bool
+    pub press_x: f32
+    pub press_y: f32
+    pub seq: u32
+    pub hover_enabled: bool
+}
+
+pub fn RippleState.new() -> RippleState {
+    RippleState {
+        active: false,
+        releasing: false,
+        press_x: 0.0f32,
+        press_y: 0.0f32,
+        seq: 0u32,
+        hover_enabled: true,
+    }
+}
+
+pub fn RippleState.press_down(mut rs: RippleState, local_x: f32, local_y: f32) {
+    rs.active = true
+    rs.releasing = false
+    rs.press_x = local_x
+    rs.press_y = local_y
+    rs.seq = rs.seq + 1u32
+}
+
+pub fn RippleState.press_up(mut rs: RippleState) {
+    if rs.active && rs.seq > 0u32 {
+        rs.active = false
+        rs.releasing = true
+    } else {
+        rs.active = false
+    }
+}
+
+pub fn RippleState.finish_exit(mut rs: RippleState) {
+    rs.releasing = false
+}
+
+/// Packs uniform words for the `m3-ripple-sparkle` shader (12 words = 3 vec4s).
+pub fn ripple_shader_words(
+    origin_x: f32,
+    origin_y: f32,
+    progress: f32,
+    phase: f32,
+    ink: zrowui_core_tree.Color,
+    sparkle: zrowui_core_tree.Color,
+) -> Vec<u32> {
+    let w: Vec<u32> = Vec.with_capacity(12u64)
+    w.push(std.f32.to_bits(origin_x))
+    w.push(std.f32.to_bits(origin_y))
+    w.push(std.f32.to_bits(progress))
+    w.push(std.f32.to_bits(phase))
+    w.push(std.f32.to_bits(ink.r.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(ink.g.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(ink.b.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(ink.a.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(sparkle.r.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(sparkle.g.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(sparkle.b.to_f32() / 255.0f32))
+    w.push(std.f32.to_bits(sparkle.a.to_f32() / 255.0f32))
+    w
+}
+
+/// Packs uniform words for the `m3-ripple-sparkle` shader including the exit progress word (16 words = 4 vec4s).
+pub fn ripple_shader_words_ex(
+    origin_x: f32,
+    origin_y: f32,
+    progress: f32,
+    phase: f32,
+    ink: zrowui_core_tree.Color,
+    sparkle: zrowui_core_tree.Color,
+    exit_progress: f32,
+) -> Vec<u32> {
+    let w = ripple_shader_words(origin_x, origin_y, progress, phase, ink, sparkle)
+    w.push(std.f32.to_bits(exit_progress))
+    w.push(std.f32.to_bits(0.0f32))
+    w.push(std.f32.to_bits(0.0f32))
+    w.push(std.f32.to_bits(0.0f32))
+    w
+}
+
+/// Renders the Material 3 state layer with per-corner radii, reduced-motion gating,
+/// and optional `.Pressed` suppression while a live GPU ripple is active.
+pub fn m3_state_layer_corners<Msg>(
+    group_name: str,
+    ink: zrowui_core_tree.Color,
+    tl: f32,
+    tr: f32,
+    br: f32,
+    bl: f32,
+    disabled: bool,
+    hover_enabled: bool,
+    reduced_motion: bool,
+    suppress_pressed: bool,
+) -> zrowui_ui.View<Msg> {
+    let base_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .border_radius_each(tl, tr, br, bl)
+        .background_color(ink)
+        .opacity(0.0f32)
+        .pointer_events(.None)
+    let layer = zrowui_ui.box_view<Msg>(base_st, [])
+        .with_key("m3-state-layer-$group_name")
+    if !reduced_motion {
+        layer = layer.with_transition(m3_color_transition(80u16))
+    }
+    if !disabled {
+        if hover_enabled {
+            layer = layer.when_group(
+                group_name,
+                .Hovered,
+                zrowui_ui.Style.new().opacity(D_M3_SYS_STATE_HOVER_STATE_LAYER_OPACITY),
+            )
+        }
+        layer = layer.when_group(
+            group_name,
+            .FocusVisible,
+            zrowui_ui.Style.new().opacity(D_M3_SYS_STATE_FOCUS_STATE_LAYER_OPACITY),
+        )
+        if !suppress_pressed {
+            layer = layer.when_group(
+                group_name,
+                .Pressed,
+                zrowui_ui.Style.new().opacity(D_M3_SYS_STATE_PRESSED_STATE_LAYER_OPACITY),
+            )
+        }
+    }
+    layer
+}
+
+/// Renders the Material 3 state layer (hover, focus-visible, pressed) inside a clipped absolute overlay
+/// bound to `group_name`. Uses pure engine `when_group` transitions — zero rebuilds on hover/focus/press!
+pub fn m3_state_layer<Msg>(
+    group_name: str,
+    ink: zrowui_core_tree.Color,
+    radius: f32,
+    disabled: bool,
+    hover_enabled: bool,
+) -> zrowui_ui.View<Msg> {
+    m3_state_layer_corners<Msg>(group_name, ink, radius, radius, radius, radius, disabled, hover_enabled, false, false)
+}
+
+/// Renders a full Material 3 ripple overlay with per-corner clipping, reduced-motion gating,
+/// native state layer (`.Pressed` suppressed during active live ripple), and GPU sparkle wave.
+pub fn ripple_overlay_corners<Msg>(
+    group_name: str,
+    ink: zrowui_core_tree.Color,
+    tl: f32,
+    tr: f32,
+    br: f32,
+    bl: f32,
+    disabled: bool,
+    hover_enabled: bool,
+    reduced_motion: bool,
+    ripple_opt: Option<RippleState>,
+    effect_color: zrowui_core_tree.Color,
+) -> zrowui_ui.View<Msg> {
+    let live_active = if !disabled && !reduced_motion {
+        if ripple_opt is .Some(rs) { rs.active && rs.seq > 0u32 } else { false }
+    } else {
+        false
+    }
+    let kids: Vec<zrowui_ui.View<Msg>> = [
+        m3_state_layer_corners<Msg>(group_name, ink, tl, tr, br, bl, disabled, hover_enabled, reduced_motion, live_active),
+    ]
+    if !disabled && !reduced_motion {
+        if ripple_opt is .Some(rs) {
+            if (rs.active || rs.releasing) && rs.seq > 0u32 {
+                let exit_target = if rs.active { 0.0f32 } else { 1.0f32 }
+                let words = ripple_shader_words_ex(
+                    rs.press_x,
+                    rs.press_y,
+                    0.5f32,
+                    (rs.seq % 64u32).to_f32(),
+                    alpha(ink, D_M3_RIPPLE_PRESSED_ALPHA),
+                    effect_color,
+                    exit_target,
+                )
+                let fx = zrowui_ui.LiveEffect.new(MATERIAL_RIPPLE_SHADER_NAME, move words)
+                    .revealed(2u32, 0.02f32, 450.0f32)
+                    .eased(12u32, 375.0f32)
+                if rs.active {
+                    fx = fx.clocked(0.0f32)
+                }
+                kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .position(.Absolute)
+                            .inset(0.0f32)
+                            .border_radius_each(tl, tr, br, bl)
+                            .pointer_events(.None),
+                        [],
+                    ).with_key("m3-ripple-fx-${rs.seq}").with_live_effect(move fx),
+                )
+            }
+        }
+    }
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .border_radius_each(tl, tr, br, bl)
+            .clip(true)
+            .pointer_events(.None),
+        move kids,
+    ).with_key("m3-ripple-wrap-$group_name")
+}
+
+/// Renders a full Material 3 ripple overlay: native state layer + optional live GPU sparkle shader wave.
+pub fn ripple_overlay<Msg>(
+    group_name: str,
+    ink: zrowui_core_tree.Color,
+    radius: f32,
+    disabled: bool,
+    hover_enabled: bool,
+    ripple_opt: Option<RippleState>,
+    effect_color: zrowui_core_tree.Color,
+) -> zrowui_ui.View<Msg> {
+    ripple_overlay_corners<Msg>(
+        group_name,
+        ink,
+        radius,
+        radius,
+        radius,
+        radius,
+        disabled,
+        hover_enabled,
+        false,
+        ripple_opt,
+        effect_color,
+    )
+}
+
+/// Convenience helper: white semi-transparent sparkle color matching Android M3 default `#ffffff8d`.
+pub fn default_sparkle_color(is_dark: bool) -> zrowui_core_tree.Color {
+    if is_dark { zrowui_ui.rgba(255u8, 255u8, 255u8, 120u8) } else { zrowui_ui.rgba(255u8, 255u8, 255u8, 141u8) }
+}

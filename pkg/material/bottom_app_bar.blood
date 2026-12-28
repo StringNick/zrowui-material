@@ -1,0 +1,622 @@
+namespace zrowui_material
+
+// Material 3 BottomAppBar: embedded, cradled (smooth elliptical Bezier notch cutout matching
+// BottomAppBarTopEdgeTreatment), and extended FAB styles; center/end alignment animation;
+// elevation shadow; action buttons with overflow; and hide-on-scroll slide transition.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum FabAlignmentMode {
+    Center,
+    End,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum BottomAppBarStyle {
+    Embedded,
+    Cradle,
+    Extended,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum BottomAppBarAnimationMode {
+    Slide,
+    Scale,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum BottomAppBarMenuAlignment {
+    Start,
+    Auto,
+}
+
+@derive(Eq, Show)
+pub struct BottomAppBarProps {
+    pub test_id: str
+    pub label: str
+    pub style: BottomAppBarStyle
+    pub leading: Option<AppBarAction>
+    pub fab_icon: IconId
+    pub fab_label: str
+    pub fab_size: FabSize
+    pub fab_corner_radius: Option<f32>
+    pub fab_visible: bool
+    pub fab_animation_mode: BottomAppBarAnimationMode
+    pub fab_end_margin: f32
+    pub cradle_margin: f32
+    pub cradle_rounded_corner_radius: f32
+    pub cradle_vertical_offset: f32
+    pub menu_alignment: BottomAppBarMenuAlignment
+    pub max_visible_actions: u64
+    pub overflow_label: str
+    pub background_color: Option<zrowui_core_tree.Color>
+    pub navigation_icon_tint: Option<zrowui_core_tree.Color>
+    pub action_icon_tint: Option<zrowui_core_tree.Color>
+    pub fab_background_color: Option<zrowui_core_tree.Color>
+    pub fab_icon_tint: Option<zrowui_core_tree.Color>
+    pub elevation: u32
+    pub add_elevation_shadow: bool
+    pub remove_embedded_fab_elevation: bool
+    pub hide_on_scroll: bool
+}
+
+pub fn BottomAppBarProps.new(test_id: str, label: str, style: BottomAppBarStyle) -> BottomAppBarProps {
+    BottomAppBarProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        style: style,
+        leading: .None,
+        fab_icon: .Plus,
+        fab_label: "Create",
+        fab_size: .Default,
+        fab_corner_radius: .None,
+        fab_visible: true,
+        fab_animation_mode: .Slide,
+        fab_end_margin: D_M3_BOTTOMAPPBAR_FAB_END_MARGIN,
+        cradle_margin: D_M3_BOTTOMAPPBAR_FAB_CRADLE_MARGIN,
+        cradle_rounded_corner_radius: D_M3_BOTTOMAPPBAR_FAB_CRADLE_ROUNDED_CORNER_RADIUS,
+        cradle_vertical_offset: D_M3_BOTTOMAPPBAR_FAB_CRADLE_VERTICAL_OFFSET,
+        menu_alignment: .Start,
+        max_visible_actions: 4u64,
+        overflow_label: "More options",
+        background_color: .None,
+        navigation_icon_tint: .None,
+        action_icon_tint: .None,
+        fab_background_color: .None,
+        fab_icon_tint: .None,
+        elevation: 2u32,
+        add_elevation_shadow: true,
+        remove_embedded_fab_elevation: true,
+        hide_on_scroll: false,
+    }
+}
+
+/// Mutable state for `bottom_app_bar`, matching `BottomAppBarRef` imperative commands.
+@derive(Eq, Show)
+pub struct BottomAppBarState {
+    pub visible: bool
+    pub fab_alignment: FabAlignmentMode
+    pub menu_actions: Vec<AppBarAction>
+    pub pending_swap: bool
+    pub pending_actions: Vec<AppBarAction>
+    pub last_scroll_y: f32
+}
+
+pub fn BottomAppBarState.new(
+    alignment: FabAlignmentMode,
+    move actions: Vec<AppBarAction>,
+) -> BottomAppBarState {
+    BottomAppBarState {
+        visible: true,
+        fab_alignment: alignment,
+        menu_actions: move actions,
+        pending_swap: false,
+        pending_actions: [],
+        last_scroll_y: 0.0f32,
+    }
+}
+
+pub fn BottomAppBarState.perform_hide(mut st: BottomAppBarState) {
+    st.visible = false
+}
+
+pub fn BottomAppBarState.perform_show(mut st: BottomAppBarState) {
+    st.visible = true
+}
+
+pub fn BottomAppBarState.is_shown(st: BottomAppBarState) -> bool {
+    st.visible
+}
+
+pub fn BottomAppBarState.replace_menu(mut st: BottomAppBarState, move actions: Vec<AppBarAction>) {
+    st.pending_swap = false
+    st.pending_actions = []
+    st.menu_actions = move actions
+}
+
+/// Switches FAB alignment and stages a replacement menu (matching TS `setFabAlignmentModeAndReplaceMenu`).
+pub fn BottomAppBarState.set_fab_alignment_and_replace_menu(
+    mut st: BottomAppBarState,
+    mode: FabAlignmentMode,
+    move actions: Vec<AppBarAction>,
+) {
+    let changed = st.fab_alignment != mode
+    st.fab_alignment = mode
+    if changed {
+        st.pending_swap = true
+        st.pending_actions = move actions
+    } else {
+        st.pending_swap = false
+        st.pending_actions = []
+        st.menu_actions = move actions
+    }
+}
+
+/// Commits staged menu actions once the FAB alignment swap completes.
+pub fn BottomAppBarState.commit_pending_swap(mut st: BottomAppBarState) {
+    if st.pending_swap {
+        st.menu_actions = std.mem.replace(mut st.pending_actions, [])
+        st.pending_swap = false
+    }
+}
+
+/// Updates visibility from scroll offset delta when `hide_on_scroll` is enabled.
+pub fn BottomAppBarState.on_scroll_offset(mut st: BottomAppBarState, y: f32) {
+    if y > st.last_scroll_y + 1.0f32 {
+        st.visible = false
+    } else if y < st.last_scroll_y - 1.0f32 {
+        st.visible = true
+    }
+    st.last_scroll_y = y
+}
+
+fn bab_tan(x: f32) -> f32 {
+    let c = std.f32.cos(x)
+    if std.f32.abs(c) < 0.00001f32 { 0.0f32 } else { std.f32.sin(x) / c }
+}
+
+/// Appends a cubic-Bezier approximation of an elliptical arc segment (`<= 90 deg`).
+fn bab_arc_to(
+    mut vb: zrowui_core_anim.VectorBuilder,
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    start: f32,
+    end: f32,
+) {
+    let k = (4.0f32 / 3.0f32) * bab_tan((end - start) * 0.25f32)
+    let x = cx + rx * std.f32.cos(start)
+    let y = cy + ry * std.f32.sin(start)
+    let u = cx + rx * std.f32.cos(end)
+    let v = cy + ry * std.f32.sin(end)
+    zrowui_core_anim.vector_builder_line_to(mut vb, x, y)
+    zrowui_core_anim.vector_builder_cubic_to(
+        mut vb,
+        x - k * rx * std.f32.sin(start),
+        y + k * ry * std.f32.cos(start),
+        u + k * rx * std.f32.sin(end),
+        v - k * ry * std.f32.cos(end),
+        u,
+        v,
+    )
+}
+
+/// Generates the centered Material 3 cradle notch cutout vector matching `BottomAppBarTopEdgeTreatment`.
+/// Returns `(bytes, notch_width)` where `bytes` is empty if no notch fits cleanly.
+fn bab_cradle_notch_vector(
+    bar_h: f32,
+    fab: FabMetrics,
+    margin: f32,
+    shoulder: f32,
+    vertical_offset: f32,
+) -> (Vec<u8>, f32) {
+    let half = fab.width * 0.5f32 + std.f32.max(0.0f32, margin)
+    let sh = std.f32.max(0.0f32, shoulder)
+    let v_off = std.f32.max(0.0f32, vertical_offset)
+    if v_off >= half {
+        return ([], 0.0f32)
+    }
+    let round = std.f32.abs(fab.radius * 2.0f32 - fab.width) < 0.1f32
+    let lift = if round { v_off } else { 0.0f32 }
+    let depth = if round { half } else { fab.radius + std.f32.max(0.0f32, margin) }
+    let rad = if round { half } else { std.f32.max(0.0f32, depth - std.f32.max(0.0f32, margin) * 0.5f32) }
+    let dx_sq = (half + sh) * (half + sh) - (lift + sh) * (lift + sh)
+    if dx_sq <= 0.0f32 {
+        return ([], 0.0f32)
+    }
+    let distance = std.f32.sqrt(dx_sq)
+    let sweep = std.f32.atan2(distance, lift + sh)
+    let quarter = std.f32.PI * 0.5f32
+    let extra = if round { 0.0f32 } else { 1.75f32 * std.f32.PI / 180.0f32 }
+    let offset = quarter - sweep + extra
+    let half_w = distance + 2.0f32
+    let total_w = half_w * 2.0f32
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, total_w, bar_h])
+    zrowui_core_anim.vector_builder_fill(mut vb, 0xFFFFFFFFu32)
+    zrowui_core_anim.vector_builder_move_to(mut vb, 0.0f32, 0.0f32)
+    bab_arc_to(mut vb, half_w - distance, sh, sh, sh, -quarter, -quarter + sweep)
+    bab_arc_to(mut vb, half_w - half + rad, -lift, rad, depth, std.f32.PI - offset, quarter)
+    bab_arc_to(mut vb, half_w + half - rad, -lift, rad, depth, quarter, offset)
+    bab_arc_to(mut vb, half_w + distance, sh, sh, sh, -quarter - sweep, -quarter)
+    zrowui_core_anim.vector_builder_line_to(mut vb, total_w, 0.0f32)
+    zrowui_core_anim.vector_builder_line_to(mut vb, total_w, bar_h)
+    zrowui_core_anim.vector_builder_line_to(mut vb, 0.0f32, bar_h)
+    zrowui_core_anim.vector_builder_close(mut vb)
+    (zrowui_core_anim.vector_builder_finish(move vb), total_w)
+}
+
+fn bab_action_btn<Msg>(
+    th: MaterialTheme,
+    test_id: str,
+    action: AppBarAction,
+    ink: zrowui_core_tree.Color,
+    visible: bool,
+    move on_press: Msg,
+) -> zrowui_ui.View<Msg> {
+    let disabled = action.disabled
+    let group_name = "m3-bab-btn-$test_id"
+    let touch = D_MTRL_MIN_TOUCH_TARGET_SIZE
+    let circle = D_M3_TOOLBAR_BUTTON_CIRCLE_SIZE
+    let v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .size(touch, touch)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+            .cursor(if disabled { .NotAllowed } else { .Pointer }),
+        [
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .size(circle, circle)
+                    .border_radius(circle * 0.5f32)
+                    .align_items(.Center)
+                    .justify_content(.Center)
+                    .clip(true),
+                [
+                    m3_state_layer<Msg>(group_name, ink, circle * 0.5f32, disabled, true),
+                    material_icon<Msg>(action.icon, 24.0f32, ink),
+                ],
+            ).with_key("$test_id-circle"),
+        ],
+    )
+        .with_key(test_id)
+        .with_test_id(test_id)
+        .with_role("button")
+        .with_ax_label(if !action.content_description.is_empty() { action.content_description.clone() } else { action.label.clone() })
+        .with_disabled(disabled)
+        .with_focusable(visible && !disabled)
+        .group(group_name)
+        .when(.FocusVisible, m3_focus_ring(th))
+        .with_cue("press")
+    if !disabled {
+        v = v.on_click(move on_press)
+    }
+    v
+}
+
+/// Material 3 BottomAppBar supporting `Embedded`, `Cradle` (seamless cutout notch), and `Extended` styles,
+/// `Center`/`End` FAB alignment animation, elevation shadow, action buttons, and hide-on-scroll slide.
+pub fn bottom_app_bar<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: BottomAppBarProps,
+    st: BottomAppBarState,
+    move on_nav: Msg,
+    on_action: (str) -> Msg,
+    move on_fab: Msg,
+) -> zrowui_ui.View<Msg> {
+    let bar_h = D_M3_BOTTOMAPPBAR_HEIGHT
+    let pad_x = D_M3_BOTTOMAPPBAR_HORIZONTAL_PADDING
+    let bg = props.background_color ?? th.colors.surface_container
+    let nav_ink = props.navigation_icon_tint ?? th.colors.on_surface_variant
+    let act_ink = props.action_icon_tint ?? th.colors.on_surface
+    let fab_bg = props.fab_background_color ?? th.colors.primary_container
+    let fab_ink = props.fab_icon_tint ?? th.colors.on_primary_container
+    let is_extended = props.style == .Extended
+    let is_cradle = props.style == .Cradle && props.fab_visible && !is_extended
+    let is_centered = st.fab_alignment == .Center && !is_extended
+    let metrics = fab_metrics(props.fab_size, .None, .None, props.fab_corner_radius, is_extended)
+    let fab_w = metrics.width
+    let fab_h = metrics.width
+    let glide_trans = m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_LONG2.to_u16())
+
+    // Build background surface (either solid bar or 3-part gliding cradle cutout)
+    let has_cutout = false
+    let notch_w_saved = 0.0f32
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if is_cradle {
+        let (notch_bytes, notch_w) = bab_cradle_notch_vector(
+            bar_h,
+            metrics,
+            props.cradle_margin,
+            props.cradle_rounded_corner_radius,
+            props.cradle_vertical_offset,
+        )
+        if notch_w > 0.0f32 && !notch_bytes.is_empty() {
+            has_cutout = true
+            notch_w_saved = notch_w
+            let q_h = std.f32.round(std.f32.max(0.0f32, bar_h) * 10.0f32).to_u32()
+            let q_fw = std.f32.round(std.f32.max(0.0f32, fab_w) * 10.0f32).to_u32()
+            let q_fr = std.f32.round(std.f32.max(0.0f32, metrics.radius) * 10.0f32).to_u32()
+            let q_cm = std.f32.round(std.f32.max(0.0f32, props.cradle_margin) * 10.0f32).to_u32()
+            let q_cr = std.f32.round(std.f32.max(0.0f32, props.cradle_rounded_corner_radius) * 10.0f32).to_u32()
+            let q_cv = std.f32.round(std.f32.max(0.0f32, props.cradle_vertical_offset) * 10.0f32).to_u32()
+            let notch_key = "m3-bab-notch-$q_h-$q_fw-$q_fr-$q_cm-$q_cr-$q_cv"
+            let raw_end_wing_w = props.fab_end_margin + fab_w * 0.5f32 - notch_w * 0.5f32
+            let end_overflow = if !is_centered && raw_end_wing_w < 0.0f32 { -raw_end_wing_w } else { 0.0f32 }
+            let end_wing_w = std.f32.max(0.0f32, raw_end_wing_w)
+            let left_wing = zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().flex_grow(1.0f32).height(bar_h).background_color(bg),
+                [],
+            ).with_key("${props.test_id}-wing-l").with_layout_transition(glide_trans)
+            let notch_v = zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().size(notch_w, bar_h).flex_shrink(0.0f32),
+                [],
+            )
+                .with_key("${props.test_id}-notch")
+                .with_vector(notch_key, move notch_bytes, .Some(bg))
+                .with_layout_transition(glide_trans)
+            let right_st = zrowui_ui.Style.new().height(bar_h).background_color(bg)
+            if is_centered {
+                right_st = right_st.flex_grow(1.0f32)
+            } else {
+                right_st = right_st.width(end_wing_w).flex_shrink(0.0f32)
+            }
+            let right_wing = zrowui_ui.box_view<Msg>(right_st, [])
+                .with_key("${props.test_id}-wing-r")
+                .with_layout_transition(glide_trans)
+            let cutout_row_st = th.row_style(
+                zrowui_ui.Style.new()
+                    .position(.Absolute)
+                    .top(0.0f32)
+                    .bottom(0.0f32)
+                    .left(if th.rtl { -end_overflow } else { 0.0f32 })
+                    .right(if !th.rtl { -end_overflow } else { 0.0f32 }),
+            )
+            kids.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().position(.Absolute).inset(0.0f32).clip(true),
+                    [
+                        zrowui_ui.box_view<Msg>(
+                            cutout_row_st,
+                            [move left_wing, move notch_v, move right_wing],
+                        ).with_key("${props.test_id}-cutout-row"),
+                    ],
+                ).with_key("${props.test_id}-cutout-wrap").with_test_id("${props.test_id}-cutout"),
+            )
+        }
+    }
+
+    // Build leading nav + action buttons with FAB clearance reserved
+    let ext_fab_w = if is_extended && !props.fab_label.is_empty() {
+        std.f32.max(fab_w, 32.0f32 + metrics.icon_size + 12.0f32 + props.fab_label.len().to_f32() * 8.5f32)
+    } else {
+        fab_w
+    }
+    let menu_at_end = props.menu_alignment == .Auto && is_centered
+    let action_kids: Vec<zrowui_ui.View<Msg>> = []
+    let shown = 0u64
+    let has_overflow = false
+    for i in 0u64..st.menu_actions.len() {
+        let act = st.menu_actions[i]
+        if act.show_mode == .Never {
+            has_overflow = true
+        } else if act.show_mode == .Always || shown < props.max_visible_actions {
+            let tint = if act.disabled { th.colors.on_surface } else { act_ink }
+            action_kids.push(bab_action_btn<Msg>(th, "${props.test_id}-${act.id}", act, tint, st.visible, on_action(act.id.clone())))
+            shown += 1u64
+        } else {
+            has_overflow = true
+        }
+    }
+    if has_overflow {
+        let ov_act = AppBarAction.new("overflow", props.overflow_label, .DotsVertical)
+        action_kids.push(bab_action_btn<Msg>(th, "${props.test_id}-overflow", ov_act, act_ink, st.visible, on_action("overflow")))
+    }
+    let actions_st = th.row_style(
+        zrowui_ui.Style.new()
+            .flex_grow(1.0f32)
+            .flex_shrink(1.0f32)
+            .min_width(0.0f32)
+            .align_items(.Center)
+            .justify_content(if menu_at_end { .End } else { .Start })
+            .clip(props.fab_visible),
+    )
+    if props.fab_visible && !is_centered {
+        let half_clear = if has_cutout {
+            std.f32.max(ext_fab_w * 0.5f32 + 8.0f32, notch_w_saved * 0.5f32)
+        } else {
+            ext_fab_w * 0.5f32 + 8.0f32
+        }
+        let end_pad = std.f32.max(0.0f32, props.fab_end_margin + ext_fab_w * 0.5f32 + half_clear - pad_x)
+        if th.rtl {
+            actions_st = actions_st.padding_left(end_pad)
+        } else {
+            actions_st = actions_st.padding_right(end_pad)
+        }
+    }
+    let actions_row = zrowui_ui.box_view<Msg>(actions_st, move action_kids)
+        .with_key("${props.test_id}-actions")
+    let row_kids: Vec<zrowui_ui.View<Msg>> = []
+    if props.fab_visible && is_centered {
+        let center_gap_w = if has_cutout {
+            std.f32.max(fab_w + 16.0f32, notch_w_saved)
+        } else {
+            fab_w + 16.0f32
+        }
+        let fab_gap = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().width(center_gap_w).flex_shrink(0.0f32),
+            [],
+        ).with_key("${props.test_id}-fab-gap")
+        if menu_at_end {
+            let lead_kids: Vec<zrowui_ui.View<Msg>> = []
+            if props.leading is .Some(lead) {
+                lead_kids.push(bab_action_btn<Msg>(th, "${props.test_id}-${lead.id}", lead, nav_ink, st.visible, move on_nav))
+            }
+            row_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    th.row_style(
+                        zrowui_ui.Style.new()
+                            .flex_grow(1.0f32)
+                            .flex_shrink(1.0f32)
+                            .min_width(0.0f32)
+                            .align_items(.Center)
+                            .justify_content(.Start)
+                            .clip(true),
+                    ),
+                    move lead_kids,
+                ).with_key("${props.test_id}-start-half"),
+            )
+            row_kids.push(move fab_gap)
+            row_kids.push(move actions_row)
+        } else {
+            let start_kids: Vec<zrowui_ui.View<Msg>> = []
+            if props.leading is .Some(lead) {
+                start_kids.push(bab_action_btn<Msg>(th, "${props.test_id}-${lead.id}", lead, nav_ink, st.visible, move on_nav))
+            }
+            start_kids.push(move actions_row)
+            row_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    th.row_style(
+                        zrowui_ui.Style.new()
+                            .flex_grow(1.0f32)
+                            .flex_shrink(1.0f32)
+                            .min_width(0.0f32)
+                            .align_items(.Center)
+                            .clip(true),
+                    ),
+                    move start_kids,
+                ).with_key("${props.test_id}-start-half"),
+            )
+            row_kids.push(move fab_gap)
+            row_kids.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32),
+                    [],
+                ).with_key("${props.test_id}-end-half"),
+            )
+        }
+    } else {
+        if props.leading is .Some(lead) {
+            row_kids.push(bab_action_btn<Msg>(th, "${props.test_id}-${lead.id}", lead, nav_ink, st.visible, move on_nav))
+        }
+        row_kids.push(move actions_row)
+    }
+
+    let fg_row = zrowui_ui.box_view<Msg>(
+        th.row_style(
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .inset(0.0f32)
+                .padding_xy(pad_x, 0.0f32)
+                .align_items(.Center),
+        ),
+        move row_kids,
+    ).with_key("${props.test_id}-row")
+    kids.push(move fg_row)
+
+    // Floating Action Button slot (slides or scales between Center and End)
+    if props.fab_visible {
+        let fab_group = "m3-bab-fab-${props.test_id}"
+        let fab_inner: Vec<zrowui_ui.View<Msg>> = [
+            m3_state_layer<Msg>(fab_group, fab_ink, metrics.radius, false, true),
+            material_icon<Msg>(props.fab_icon, metrics.icon_size, fab_ink),
+        ]
+        if is_extended && !props.fab_label.is_empty() {
+            fab_inner.push(
+                zrowui_ui.text<Msg>(
+                    props.fab_label,
+                    type_role_style(th, .LabelLarge).color(fab_ink).no_wrap(),
+                ),
+            )
+        }
+        let fab_st = th.row_style(
+            zrowui_ui.Style.new()
+                .height(fab_h)
+                .min_width(fab_w)
+                .padding_xy(if is_extended { 16.0f32 } else { 0.0f32 }, 0.0f32)
+                .gap(12.0f32)
+                .border_radius(metrics.radius)
+                .background_color(fab_bg)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .cursor(.Pointer)
+                .clip(true),
+        )
+        let fab_btn = zrowui_ui.box_view<Msg>(fab_st, move fab_inner)
+            .with_key("${props.test_id}-fab-btn")
+            .with_test_id("${props.test_id}-fab")
+            .with_role("button")
+            .with_ax_label(props.fab_label)
+            .with_focusable(st.visible)
+            .group(fab_group)
+            .when(.FocusVisible, m3_focus_ring(th))
+            .with_cue("press")
+            .on_click(move on_fab)
+        let fab_elev = if is_extended || is_cradle || !props.remove_embedded_fab_elevation {
+            props.elevation
+        } else {
+            0u32
+        }
+        fab_btn = with_elevation<Msg>(move fab_btn, fab_elev, th.dark)
+        if props.fab_animation_mode == .Scale {
+            fab_btn = fab_btn
+                .with_transition(m3_spring_fast())
+                .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.0f32))
+                .with_exit(zrowui_engine.ExitMotion.fade(m3_spring_fast()).to_scale(0.0f32))
+        }
+        let fab_top = if is_cradle {
+            -props.cradle_vertical_offset - fab_h * 0.5f32
+        } else {
+            (bar_h - fab_h) * 0.5f32
+        }
+        let anchor_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .top(fab_top)
+            .left(0.0f32)
+            .right(0.0f32)
+            .align_items(if is_centered { .Center } else { .End })
+            .padding_right(if !is_centered && !th.rtl { props.fab_end_margin } else { 0.0f32 })
+            .padding_left(if !is_centered && th.rtl { props.fab_end_margin } else { 0.0f32 })
+            .pointer_events(.BoxNone)
+        if th.rtl && !is_centered {
+            anchor_st = anchor_st.align_items(.Start)
+        }
+        let fab_anchor_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.fab_animation_mode == .Scale {
+            fab_anchor_kids.push(move fab_btn)
+        } else {
+            fab_anchor_kids.push(fab_btn.with_layout_id_transition("m3-bab-fab-${props.test_id}", glide_trans))
+        }
+        let fab_anchor = zrowui_ui.box_view<Msg>(anchor_st, move fab_anchor_kids)
+            .with_key("${props.test_id}-anchor")
+        kids.push(move fab_anchor)
+    }
+
+    let overhang = if is_cradle {
+        props.cradle_vertical_offset + fab_h * 0.5f32
+    } else {
+        std.f32.max(0.0f32, (fab_h - bar_h) * 0.5f32)
+    }
+    let bar_st = zrowui_ui.Style.new()
+        .height(bar_h)
+        .flex_shrink(0.0f32)
+        .background_color(if has_cutout { zrowui_ui.transparent() } else { bg })
+        .opacity(if st.visible { 1.0f32 } else { 0.0f32 })
+        .translate(0.0f32, if st.visible { 0.0f32 } else { bar_h + overhang + 16.0f32 })
+        .pointer_events(if st.visible { .Auto } else { .None })
+    let bar_v = zrowui_ui.box_view<Msg>(bar_st, move kids)
+        .with_key(props.test_id)
+        .with_test_id(props.test_id)
+        .with_role("toolbar")
+        .with_ax_label(props.label)
+        .with_transition(if st.visible {
+            m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_LONG2.to_u16())
+        } else {
+            m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_MEDIUM4.to_u16())
+        })
+    if props.add_elevation_shadow && !has_cutout {
+        with_elevation<Msg>(move bar_v, props.elevation, th.dark)
+    } else {
+        bar_v
+    }
+}

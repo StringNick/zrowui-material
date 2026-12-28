@@ -1,0 +1,338 @@
+namespace zrowui_material_gallery_views
+
+// Four demos: Switches, Checkboxes, RadioButtons and Chips.
+
+pub struct SelectionDemosState {
+    pub wifi_st: zrowui_material.SwitchState
+    pub roaming_st: zrowui_material.SwitchState
+    pub hotspot_st: zrowui_material.SwitchState
+    pub drag_time_ms: f32
+    pub photos_st: zrowui_material.CheckboxState
+    pub videos_st: zrowui_material.CheckboxState
+    pub docs_st: zrowui_material.CheckboxState
+    pub all_media_st: zrowui_material.CheckboxState
+    pub freq_st: zrowui_material.RadioGroupState
+    pub meal_st: zrowui_material.ChipGroupState
+    pub filters_st: zrowui_material.ChipGroupState
+    pub show_city: bool
+}
+
+pub fn SelectionDemosState.init() -> SelectionDemosState {
+    SelectionDemosState {
+        wifi_st: zrowui_material.SwitchState.new(true),
+        roaming_st: zrowui_material.SwitchState.new(false),
+        hotspot_st: zrowui_material.SwitchState.new(false),
+        drag_time_ms: 0.0f32,
+        photos_st: zrowui_material.CheckboxState.new(.Checked),
+        videos_st: zrowui_material.CheckboxState.new(.Unchecked),
+        docs_st: zrowui_material.CheckboxState.new(.Indeterminate),
+        all_media_st: zrowui_material.CheckboxState.new(.Indeterminate),
+        freq_st: zrowui_material.RadioGroupState.new(.Some("daily")),
+        meal_st: zrowui_material.ChipGroupState.from_selected(["lunch"], true, true),
+        filters_st: zrowui_material.ChipGroupState.from_selected(["open"], false, false),
+        show_city: true,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum SelectionDemosMsg {
+    WifiToggle,
+    WifiDragStart,
+    WifiDragMove,
+    WifiDragEnd,
+    RoamingToggle,
+    RoamingDragStart,
+    RoamingDragMove,
+    RoamingDragEnd,
+    Noop,
+    TogglePhotos,
+    ToggleVideos,
+    ToggleAllMedia,
+    SelectFreq(u64),
+    ToggleMeal(u64),
+    ToggleFilter(u64),
+    CloseFilter(u64),
+}
+
+fn sel_freq_msg(idx: u64) -> SelectionDemosMsg { .SelectFreq(idx) }
+fn sel_meal_msg(idx: u64) -> SelectionDemosMsg { .ToggleMeal(idx) }
+fn sel_filter_msg(idx: u64) -> SelectionDemosMsg { .ToggleFilter(idx) }
+fn sel_filter_close_msg(idx: u64) -> SelectionDemosMsg { .CloseFilter(idx) }
+
+fn sel_sync_all_media(mut st: SelectionDemosState) {
+    let p = st.photos_st.is_checked()
+    let v = st.videos_st.is_checked()
+    if p != v {
+        st.all_media_st.set_state(.Indeterminate)
+    } else if p {
+        st.all_media_st.set_state(.Checked)
+    } else {
+        st.all_media_st.set_state(.Unchecked)
+    }
+    let count = (if p { 1u32 } else { 0u32 }) + (if v { 1u32 } else { 0u32 })
+    st.all_media_st.set_description("$count of 2 media types selected")
+    st.all_media_st.set_error(!p && !v, "Select at least one media type")
+}
+
+fn sel_freq_items() -> Vec<zrowui_material.RadioItem> {
+    [
+        zrowui_material.RadioItem.new("daily", "Every day"),
+        zrowui_material.RadioItem.new("weekly", "Every week"),
+        zrowui_material.RadioItem.new("monthly", "Every month"),
+        zrowui_material.RadioItem.new("never", "Never").with_disabled(true),
+    ]
+}
+
+fn sel_meal_items() -> Vec<zrowui_material.ChipProps> {
+    [
+        zrowui_material.ChipProps.new("brunch", "Brunch", .Filter),
+        zrowui_material.ChipProps.new("lunch", "Lunch", .Filter),
+        zrowui_material.ChipProps.new("dinner", "Dinner", .Filter),
+    ]
+}
+
+fn sel_filter_items(show_city: bool) -> Vec<zrowui_material.ChipProps> {
+    let items: Vec<zrowui_material.ChipProps> = [
+        zrowui_material.ChipProps.new("open", "Open now", .Filter),
+        zrowui_material.ChipProps.new("near", "Nearby", .Filter).with_leading_icon(.MapPin),
+        zrowui_material.ChipProps.new("reset", "Reset", .Assist),
+        zrowui_material.ChipProps.new("delivery", "Delivery", .Suggestion)
+            .with_disabled(true)
+            .with_static_readonly(true),
+    ]
+    if show_city {
+        items.push(
+            zrowui_material.ChipProps.new("paris", "Paris", .Input)
+                .with_leading_icon(.Star)
+                .with_show_close_icon(true)
+                .with_close_description("Remove Paris"),
+        )
+    }
+    items
+}
+
+
+pub fn update_selection_demos(
+    mut st: SelectionDemosState,
+    move msg: SelectionDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .WifiToggle => {
+            let _ = st.wifi_st.toggle()
+            true
+        },
+        .WifiDragStart => {
+            st.drag_time_ms += 16.0f32
+            st.wifi_st.drag_start(ev.local_x, ev.local_y, st.drag_time_ms, false)
+            true
+        },
+        .WifiDragMove => {
+            st.drag_time_ms += 16.0f32
+            st.wifi_st.drag_move(ev.local_x, ev.local_y, st.drag_time_ms, false)
+        },
+        .WifiDragEnd => {
+            st.drag_time_ms += 16.0f32
+            let _ = st.wifi_st.drag_end(st.drag_time_ms, ev.cancelled, false)
+            true
+        },
+        .RoamingToggle => {
+            let _ = st.roaming_st.toggle()
+            true
+        },
+        .RoamingDragStart => {
+            st.drag_time_ms += 16.0f32
+            st.roaming_st.drag_start(ev.local_x, ev.local_y, st.drag_time_ms, false)
+            true
+        },
+        .RoamingDragMove => {
+            st.drag_time_ms += 16.0f32
+            st.roaming_st.drag_move(ev.local_x, ev.local_y, st.drag_time_ms, false)
+        },
+        .RoamingDragEnd => {
+            st.drag_time_ms += 16.0f32
+            let _ = st.roaming_st.drag_end(st.drag_time_ms, ev.cancelled, false)
+            true
+        },
+        .Noop => false,
+        .TogglePhotos => {
+            let _ = st.photos_st.toggle()
+            sel_sync_all_media(mut st)
+            true
+        },
+        .ToggleVideos => {
+            let _ = st.videos_st.toggle()
+            sel_sync_all_media(mut st)
+            true
+        },
+        .ToggleAllMedia => {
+            let next: zrowui_material.CheckedState = if st.photos_st.is_checked() && st.videos_st.is_checked() {
+                .Unchecked
+            } else {
+                .Checked
+            }
+            st.photos_st.set_state(next)
+            st.videos_st.set_state(next)
+            sel_sync_all_media(mut st)
+            true
+        },
+        .SelectFreq(idx) => {
+            let items = sel_freq_items()
+            if idx < items.len() && !items[idx].disabled {
+                let id = items[idx].id.clone()
+                let _ = st.freq_st.check(id, items)
+            }
+            true
+        },
+        .ToggleMeal(idx) => {
+            let items = sel_meal_items()
+            if idx < items.len() {
+                let _ = st.meal_st.toggle(items[idx].test_id)
+            }
+            true
+        },
+        .ToggleFilter(idx) => {
+            let items = sel_filter_items(st.show_city)
+            if idx < items.len() {
+                let id = items[idx].test_id.clone()
+                if id == "reset" {
+                    let _ = st.filters_st.clear_check()
+                    st.show_city = true
+                    st.meal_st = zrowui_material.ChipGroupState.from_selected(["lunch"], true, true)
+                } else if id != "delivery" {
+                    let _ = st.filters_st.toggle(id)
+                }
+            }
+            true
+        },
+        .CloseFilter(idx) => {
+            let items = sel_filter_items(st.show_city)
+            if idx < items.len() && items[idx].test_id == "paris" {
+                st.show_city = false
+                let next: Vec<str> = []
+                for i in 0u64..st.filters_st.selected_ids.len() {
+                    if st.filters_st.selected_ids[i] != "paris" {
+                        next.push(st.filters_st.selected_ids[i].clone())
+                    }
+                }
+                st.filters_st.selected_ids = move next
+            }
+            true
+        },
+    }
+}
+
+fn view_switches_demo(th: zrowui_material.MaterialTheme, st: SelectionDemosState) -> zrowui_ui.View<SelectionDemosMsg> {
+    let wifi_on = st.wifi_st.checked
+    let wifi_p = zrowui_material.SwitchProps.new("wifi", "Wi-Fi", wifi_on)
+        .with_icons(.Some(.Check), .Some(.Close))
+        .with_show_icon_on_unchecked(true)
+        .with_state_description(if wifi_on { "Connected" } else { "Off" })
+    let roam_p = zrowui_material.SwitchProps.new("data-roaming", "Data abroad", st.roaming_st.checked)
+    let hot_p = zrowui_material.SwitchProps.new("personal-hotspot", "Share this connection", false).with_disabled(true)
+    demo_frame<SelectionDemosMsg>(
+        th,
+        "demo-switches",
+        [
+            sel_settings(th, "switches-card", "Network", 0.0f32, [
+                zrowui_material.material_switch<SelectionDemosMsg>(th, wifi_p, st.wifi_st, .WifiToggle, .WifiDragStart, .WifiDragMove, .WifiDragEnd),
+                zrowui_material.material_switch<SelectionDemosMsg>(th, roam_p, st.roaming_st, .RoamingToggle, .RoamingDragStart, .RoamingDragMove, .RoamingDragEnd),
+                zrowui_material.material_switch<SelectionDemosMsg>(th, hot_p, st.hotspot_st, .Noop, .Noop, .Noop, .Noop),
+            ]),
+            demo_caption<SelectionDemosMsg>(th, "switches-status", "With an icon, without one, and not available."),
+        ],
+        [],
+    )
+}
+
+fn view_checkboxes_demo(th: zrowui_material.MaterialTheme, st: SelectionDemosState) -> zrowui_ui.View<SelectionDemosMsg> {
+    let none = !st.photos_st.is_checked() && !st.videos_st.is_checked()
+    let count = (if st.photos_st.is_checked() { 1u32 } else { 0u32 }) + (if st.videos_st.is_checked() { 1u32 } else { 0u32 })
+    let all_p = zrowui_material.CheckboxProps.new("all-media", "Photos and videos", st.all_media_st.state)
+        .with_state_description("$count of 2 chosen")
+        .with_error(none, "Choose at least one")
+    demo_frame<SelectionDemosMsg>(
+        th,
+        "demo-checkboxes",
+        [
+            sel_settings(th, "checkboxes-card", "What to back up", 14.0f32, [
+                zrowui_material.checkbox<SelectionDemosMsg>(th, all_p, st.all_media_st, .ToggleAllMedia),
+                zrowui_ui.col<SelectionDemosMsg>(if th.rtl { zrowui_ui.Style.new().padding_right(32.0f32) } else { zrowui_ui.Style.new().padding_left(32.0f32) }, [
+                    zrowui_material.checkbox<SelectionDemosMsg>(th, zrowui_material.CheckboxProps.new("photos", "Photos", st.photos_st.state), st.photos_st, .TogglePhotos),
+                    zrowui_material.checkbox<SelectionDemosMsg>(th, zrowui_material.CheckboxProps.new("videos", "Videos", st.videos_st.state), st.videos_st, .ToggleVideos),
+                ]).with_key("checkboxes-nested"),
+                zrowui_material.checkbox<SelectionDemosMsg>(th, zrowui_material.CheckboxProps.new("documents", "Documents", .Indeterminate).with_disabled(true), st.docs_st, .Noop),
+            ]),
+            demo_caption<SelectionDemosMsg>(
+                th, "checkboxes-status",
+                if none { "With none chosen the boxes show an error." } else { "The first box follows the two under it." },
+            ),
+        ],
+        [],
+    )
+}
+
+fn view_radios_demo(th: zrowui_material.MaterialTheme, st: SelectionDemosState) -> zrowui_ui.View<SelectionDemosMsg> {
+    demo_frame<SelectionDemosMsg>(
+        th,
+        "demo-radios",
+        [
+            sel_settings(th, "radios-card", "How often to back up", 14.0f32, [
+                zrowui_material.radio_group<SelectionDemosMsg>(th, zrowui_material.RadioGroupProps.new("frequency", "How often to back up", sel_freq_items()), st.freq_st, sel_freq_msg),
+            ]),
+        ],
+        [],
+    )
+}
+
+fn sel_chips_part(th: zrowui_material.MaterialTheme, title: str, note: str, move group: zrowui_ui.View<SelectionDemosMsg>) -> zrowui_ui.View<SelectionDemosMsg> {
+    zrowui_ui.col<SelectionDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(8.0f32), [
+        zrowui_ui.col<SelectionDemosMsg>(zrowui_ui.Style.new().gap(2.0f32), [
+            zrowui_material.m3_text<SelectionDemosMsg>(th, title, .TitleMedium, th.colors.on_surface),
+            zrowui_material.m3_text<SelectionDemosMsg>(th, note, .BodyMedium, th.colors.on_surface_variant),
+        ]).with_key("chips-words-$title"),
+        move group,
+    ]).with_key("chips-$title")
+}
+
+fn view_chips_demo(th: zrowui_material.MaterialTheme, st: SelectionDemosState) -> zrowui_ui.View<SelectionDemosMsg> {
+    let meal_p = zrowui_material.ChipGroupProps.new("meal", "Meal", sel_meal_items()).with_multi_select(false).with_selection_required(true)
+    let filter_p = zrowui_material.ChipGroupProps.new("restaurant-filters", "Restaurant filters", sel_filter_items(st.show_city)).with_multi_select(true).with_selection_required(false)
+    demo_frame<SelectionDemosMsg>(
+        th,
+        "demo-chips",
+        [
+            zrowui_ui.col<SelectionDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(520.0f32).gap(32.0f32), [
+                sel_chips_part(th, "Meal", "One of them is always chosen.", zrowui_material.chip_group<SelectionDemosMsg>(th, meal_p, st.meal_st, sel_meal_msg, .None)),
+                sel_chips_part(th, "Restaurants", "Any of them. Reset brings Paris back.", zrowui_material.chip_group<SelectionDemosMsg>(th, filter_p, st.filters_st, sel_filter_msg, .Some(sel_filter_close_msg))),
+            ]).with_key("chips-col"),
+        ],
+        [],
+    )
+}
+
+/// A card of settings: the place where switches, boxes and radio buttons stand in an app.
+/// `out` moves the rows to the sides: a box or a ring has an empty target around it, and it is the box that stands under the title.
+fn sel_settings(th: zrowui_material.MaterialTheme, key: str, title: str, out: f32, move kids: Vec<zrowui_ui.View<SelectionDemosMsg>>) -> zrowui_ui.View<SelectionDemosMsg> {
+    zrowui_ui.col<SelectionDemosMsg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).max_width(400.0f32).padding_xy(20.0f32, 16.0f32).gap(8.0f32).border_radius(20.0f32).background_color(th.colors.surface),
+        [
+            zrowui_material.m3_text<SelectionDemosMsg>(th, title, .TitleMedium, th.colors.on_surface),
+            zrowui_ui.col<SelectionDemosMsg>(zrowui_ui.Style.new().gap(4.0f32).margin_xy(-out, 0.0f32), move kids).with_key("$key-rows"),
+        ],
+    ).with_key(key)
+}
+
+pub fn view_demo_selection(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: SelectionDemosState,
+) -> zrowui_ui.View<SelectionDemosMsg> {
+    match demo {
+        .Switches => view_switches_demo(th, st),
+        .Checkboxes => view_checkboxes_demo(th, st),
+        .RadioButtons => view_radios_demo(th, st),
+        .Chips => view_chips_demo(th, st),
+        _ => zrowui_material.m3_text<SelectionDemosMsg>(th, "Select a selection demo", .BodyMedium, th.colors.on_surface_variant),
+    }
+}

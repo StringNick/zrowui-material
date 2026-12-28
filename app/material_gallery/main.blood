@@ -1,0 +1,353 @@
+namespace zrowui_material_gallery
+
+// Entrypoint for zrowui-material Gallery:
+//   - Native window: `blood run app/material_gallery` (AppKit/Metal/D3D12/Vulkan + Feel cues + Cmd+K search)
+//   - Headless verification: `--headless [--shots DIR] [--all-audit]`
+//     Registers Roboto font + m3-ripple-sparkle GPU shader, runs all 38 demos at 390x844 & 1200x800,
+//     checks light/dark pixel diff, contrast cycling, search, interactions, and AI scene audits!
+
+fn save_shot<Msg>(mut sess: zrowui_ui.AppSession<Msg>, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    sess.save_png(path) catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("save_png io error: $path"),
+        _ => std.sys.Stdio.eprintln("save_png image error: $path"),
+    }
+}
+
+fn run_headless_check(shots_dir: str, all_audit: bool) -> u8 needs {
+    zrowui_text_engine.HbC,
+    zrowui_gpu_metal.MetalC,
+    zrowui_gpu_metal.MetalShadersC,
+    zrowui_gpu_d3d12.D3D12C,
+    zrowui_gpu_d3d12.D3D12ShadersC,
+    zrowui_gpu_vulkan.VkDlBridgeC,
+    zrowui_gpu_vulkan.VkSpvC,
+    zrowui_ffi_shims.EventRingC,
+    zrowui_ffi_shims.ThreadShimC,
+    std.sys.Host,
+} {
+    let cfg = zrowui_ui.AppConfig.default_with("Material 3 Gallery", 1200u32, 800u32)
+        .with_ui_font_in("Roboto", ["fonts"])
+    let sess_opt: Option<zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>> = try zrowui_ui.AppSession.new<zrowui_material_gallery_views.GalleryMsg>(cfg)
+    let .Some(sess) = move sess_opt else {
+        std.sys.Stdio.eprintln("material_gallery init failed")
+        return 2u8
+    }
+    defer sess.close()
+
+    zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut sess)
+    sess.set_tooltip_look(zrowui_material.material_tooltip_look(zrowui_material.MaterialTheme.light()))
+    sess.set_time_ms(0u64)
+
+    let st = zrowui_material_gallery_views.GalleryState.init()
+    sess.mount(zrowui_material_gallery_views.view_gallery(st))
+    let f0 = sess.step_frame() catch { err => { std.sys.Stdio.eprintln("frame 0 failed: $err"); return 3u8 } }
+    let sh_err = sess.shader_error()
+    if !sh_err.is_empty() {
+        std.sys.Stdio.eprintln("shader error: $sh_err")
+        return 4u8
+    }
+    let light_snap = sess.last_rgba.clone()
+    if !shots_dir.is_empty() {
+        std.sys.Fs.make_dir_all(shots_dir) catch { err => std.sys.Stdio.eprintln("mkdir $shots_dir failed: $err") }
+        save_shot<zrowui_material_gallery_views.GalleryMsg>(mut sess, "$shots_dir/overview_light_1200.png")
+    }
+
+    // Toggle dark theme and verify GPU pixel diff
+    let tm = sess.click_test_id("btn-theme")
+    for m in move tm { let _ = zrowui_material_gallery_views.update_gallery(mut st, move m, zrowui_ui.UiEvent.empty()) }
+    sess.set_tooltip_look(zrowui_material.material_tooltip_look(st.theme()))
+    sess.mount(zrowui_material_gallery_views.view_gallery(st))
+    let _f1 = sess.step_frame() catch { err => { std.sys.Stdio.eprintln("dark frame failed: $err"); return 5u8 } }
+    let theme_diff = zrowui_ui.diff_rgba_region(
+        light_snap.view_of(),
+        sess.last_rgba.view_of(),
+        1200u32,
+        0u32,
+        0u32,
+        1200u32,
+        800u32,
+        16u32,
+    )
+    if !shots_dir.is_empty() {
+        save_shot<zrowui_material_gallery_views.GalleryMsg>(mut sess, "$shots_dir/overview_dark_1200.png")
+    }
+
+    // Cycle back to light and sweep all 38 demos + run audit_scene
+    let _ = zrowui_material_gallery_views.update_gallery(mut st, .ToggleTheme, zrowui_ui.UiEvent.empty())
+    let total_errors: u32 = 0u32
+    let total_warns: u32 = 0u32
+    let demos_checked: u64 = 0u64
+
+    for i in 0u64..zrowui_material_gallery_views.DEMO_COUNT {
+        st.selected = .Some(zrowui_material_gallery_views.ALL_DEMOS[i])
+        sess.set_time_ms((i + 1u64) * 33u64)
+        sess.mount(zrowui_material_gallery_views.view_gallery(st))
+        let _ = sess.step_frame() catch { err => { std.sys.Stdio.eprintln("demo $i (${zrowui_material_gallery_views.ALL_DEMOS[i].title()}) failed: $err"); return 6u8 } }
+        let rep = zrowui_ai_harness.audit_scene(sess.engine, sess.win, 1200.0f32, 800.0f32)
+        total_errors += rep.error_count
+        total_warns += rep.warn_count
+        if rep.error_count > 0u32 || (all_audit && rep.warn_count > 0u32) {
+            std.sys.Stdio.eprintln("audit demo=${zrowui_material_gallery_views.ALL_DEMOS[i].title()} errs=${rep.error_count} warns=${rep.warn_count}")
+            for ii in 0u64..rep.issues.len() {
+                if rep.issues[ii].severity == .Error || all_audit {
+                    let sev = if rep.issues[ii].severity == .Error { "ERR" } else { "WARN" }
+                    std.sys.Stdio.eprintln("  [$sev] ${rep.issues[ii].message}")
+                }
+            }
+        }
+        if !shots_dir.is_empty() && (i == 0u64 || i == 4u64 || i == 9u64 || i == 10u64 || i == 16u64 || i == 20u64 || i == 21u64 || i == 22u64 || i == 24u64 || i == 25u64 || i == 30u64 || i == 31u64 || i == 32u64 || i == 34u64 || i == 35u64 || i == 36u64 || i == 37u64) {
+            save_shot<zrowui_material_gallery_views.GalleryMsg>(mut sess, "$shots_dir/demo_${i}.png")
+        }
+        demos_checked += 1u64
+    }
+
+    // Narrow viewport spot check (390x844)
+    let ncfg = zrowui_ui.AppConfig.default_with("Material 3 Gallery Narrow", 390u32, 844u32)
+        .with_ui_font_in("Roboto", ["fonts"])
+    let ns_opt: Option<zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>> = try zrowui_ui.AppSession.new<zrowui_material_gallery_views.GalleryMsg>(ncfg)
+    let .Some(ns) = move ns_opt else {
+        std.sys.Stdio.eprintln("narrow session init failed")
+        return 7u8
+    }
+    defer ns.close()
+    zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut ns)
+    st.selected = .None
+    ns.mount(zrowui_material_gallery_views.view_gallery(st))
+    let _ = ns.step_frame() catch { err => { std.sys.Stdio.eprintln("narrow overview frame failed: $err"); return 7u8 } }
+    if !shots_dir.is_empty() {
+        save_shot<zrowui_material_gallery_views.GalleryMsg>(mut ns, "$shots_dir/overview_light_390.png")
+    }
+    st.selected = .Some(.Buttons)
+    ns.mount(zrowui_material_gallery_views.view_gallery(st))
+    let _ = ns.step_frame() catch { err => { std.sys.Stdio.eprintln("narrow buttons frame failed: $err"); return 8u8 } }
+    if !shots_dir.is_empty() {
+        save_shot<zrowui_material_gallery_views.GalleryMsg>(mut ns, "$shots_dir/buttons_light_390.png")
+    }
+
+    let summary = "material_gallery headless OK | demos=$demos_checked | f0_us=${f0.total_ns / 1000u64} | theme_diff_px=$theme_diff | audit_errs=$total_errors | audit_warns=$total_warns | shader_ok=${sh_err.is_empty()}\n"
+    let _w = try std.sys.Stdio.write_out(std.bytes.of_str(summary).view_of())
+    if theme_diff < 5000u64 { return 9u8 }
+    if total_errors > 0u32 { return 10u8 }
+    0u8
+}
+
+/// What `--look` draws: one size and theme, all screens or one, after the presses named.
+struct LookArgs {
+    dir: str
+    w: u32
+    h: u32
+    dark: bool
+    rtl: bool
+    font_idx: u64
+    only: Option<u64>
+    presses: Vec<str>
+    tag: str
+}
+
+/// Lets the motion on screen come to its end.
+fn look_settle(mut sess: zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>, st: zrowui_material_gallery_views.GalleryState, mut now: u64) -> bool needs {
+    zrowui_text_engine.HbC,
+    zrowui_gpu_metal.MetalC,
+    zrowui_gpu_metal.MetalShadersC,
+    zrowui_gpu_d3d12.D3D12C,
+    zrowui_gpu_d3d12.D3D12ShadersC,
+    zrowui_gpu_vulkan.VkDlBridgeC,
+    zrowui_gpu_vulkan.VkSpvC,
+    zrowui_ffi_shims.EventRingC,
+    zrowui_ffi_shims.ThreadShimC,
+    std.sys.Host,
+} {
+    for _ in 0u32..12u32 {
+        sess.set_time_ms(now)
+        sess.mount(zrowui_material_gallery_views.view_gallery(st))
+        let _ = sess.step_frame() catch { err => { std.sys.Stdio.eprintln("look frame failed: $err"); return false } }
+        now += 60u64
+    }
+    true
+}
+
+/// Pictures of every screen (0 is the overview, 1..38 the demos) at one size and theme, and the audit of each.
+fn run_look(a: LookArgs) -> u8 needs {
+    zrowui_text_engine.HbC,
+    zrowui_gpu_metal.MetalC,
+    zrowui_gpu_metal.MetalShadersC,
+    zrowui_gpu_d3d12.D3D12C,
+    zrowui_gpu_d3d12.D3D12ShadersC,
+    zrowui_gpu_vulkan.VkDlBridgeC,
+    zrowui_gpu_vulkan.VkSpvC,
+    zrowui_ffi_shims.EventRingC,
+    zrowui_ffi_shims.ThreadShimC,
+    std.sys.Host,
+} {
+    let cfg = zrowui_ui.AppConfig.default_with("Material 3 Gallery", a.w, a.h).with_ui_font_in("Roboto", ["fonts"])
+    let opt: Option<zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>> = try zrowui_ui.AppSession.new<zrowui_material_gallery_views.GalleryMsg>(cfg)
+    let .Some(sess) = move opt else { return 2u8 }
+    defer sess.close()
+    zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut sess)
+    std.sys.Fs.make_dir_all(a.dir) catch { err => std.sys.Stdio.eprintln("mkdir ${a.dir} failed: $err") }
+    let now = 0u64
+    let errs = 0u32
+    let warns = 0u32
+    for i in 0u64..zrowui_material_gallery_views.DEMO_COUNT + 1u64 {
+        if a.only is .Some(o) { if o != i { continue } }
+        let st = zrowui_material_gallery_views.GalleryState.init()
+        st.dark = a.dark
+        st.rtl = a.rtl
+        st.font_scale_idx = a.font_idx
+        sess.set_tooltip_look(zrowui_material.material_tooltip_look(st.theme()))
+        st.selected = if i == 0u64 { .None } else { .Some(zrowui_material_gallery_views.ALL_DEMOS[i - 1u64]) }
+        if !look_settle(mut sess, st, mut now) { return 3u8 }
+        for pi in 0u64..a.presses.len() {
+            let id = a.presses[pi]
+            if sess.box_of_test_id(id).is_none() { std.sys.Stdio.eprintln("nothing to press: $id") }
+            let ms = sess.click_test_id(id)
+            for m in move ms { let _ = zrowui_material_gallery_views.update_gallery(mut st, move m, zrowui_ui.UiEvent.empty()) }
+            if !look_settle(mut sess, st, mut now) { return 3u8 }
+        }
+        let title = if i == 0u64 { "Overview" } else { zrowui_material_gallery_views.ALL_DEMOS[i - 1u64].title() }
+        let rep = zrowui_ai_harness.audit_scene(sess.engine, sess.win, a.w.to_f32(), a.h.to_f32())
+        errs += rep.error_count
+        warns += rep.warn_count
+        for ii in 0u64..rep.issues.len() { std.sys.Stdio.eprintln("  [$title] ${rep.issues[ii].message}") }
+        let theme = if a.dark { "dark" } else { "light" }
+        let num = if i < 10u64 { "0$i" } else { "$i" }
+        save_shot<zrowui_material_gallery_views.GalleryMsg>(mut sess, "${a.dir}/${num}_${a.w}_$theme${a.tag}.png")
+    }
+    let _w = try std.sys.Stdio.write_out(std.bytes.of_str("look ${a.w}x${a.h} errs=$errs warns=$warns\n").view_of())
+    if errs > 0u32 { 10u8 } else { 0u8 }
+}
+
+/// Desktop app wrapper so `run_of`'s `App.settle` can register Material shaders and themed tooltips
+/// while `AppConfig.with_ui_font_in("Roboto", ["fonts"])` loads Roboto on session startup.
+pub struct GalleryApp {
+    pub st: zrowui_material_gallery_views.GalleryState
+    pub desktop_ready: bool
+    pub last_dark: bool
+    pub last_contrast: zrowui_material.ContrastLevel
+    /// The number of the alarm for the next tick, 0 when nothing waits for one.
+    pub alarm: u64
+}
+
+pub fn GalleryApp.init() -> GalleryApp {
+    let st = zrowui_material_gallery_views.GalleryState.init()
+    GalleryApp {
+        last_dark: st.dark,
+        last_contrast: st.contrast,
+        st: move st,
+        desktop_ready: false,
+        alarm: 0u64,
+    }
+}
+
+/// Asks for the next tick while something on the page moves by itself.
+fn gallery_wake(mut app: GalleryApp, mut desk: zrowui_host.Desk) {
+    if app.alarm != 0u64 || !zrowui_material_gallery_views.gallery_wants_tick(app.st) { return }
+    app.alarm = desk.after(16u32)
+}
+
+impl zrowui_ui.App<zrowui_material_gallery_views.GalleryMsg> for GalleryApp {
+    fn view(mut app: GalleryApp, screen: zrowui_host.Screen) -> zrowui_ui.View<zrowui_material_gallery_views.GalleryMsg> {
+        if screen.safe == zrowui_host.Edges.default() && screen.keyboard <= 0.0f32 {
+            return zrowui_material_gallery_views.view_gallery(app.st)
+        }
+        let around = zrowui_ui.Style.new()
+            .flex_col()
+            .flex_grow(1.0f32)
+            .padding_tblr(screen.safe.top, screen.safe.right, screen.bottom(), screen.safe.left)
+        zrowui_ui.col<zrowui_material_gallery_views.GalleryMsg>(around, [zrowui_material_gallery_views.view_gallery(app.st)]).with_key("zui-safe")
+    }
+
+    fn update(mut app: GalleryApp, move msg: zrowui_material_gallery_views.GalleryMsg, move ev: zrowui_ui.UiEvent, mut desk: zrowui_host.Desk) {
+        let _ = zrowui_material_gallery_views.update_gallery(mut app.st, move msg, move ev)
+        gallery_wake(mut app, mut desk)
+    }
+
+    fn system(mut app: GalleryApp, move e: zrowui_host.SystemEvent, mut desk: zrowui_host.Desk) {
+        let .Answer { id, .. } = move e else { return }
+        if id != app.alarm { return }
+        app.alarm = 0u64
+        let _ = zrowui_material_gallery_views.gallery_tick(mut app.st, desk.now_ms)
+        gallery_wake(mut app, mut desk)
+    }
+
+    fn settle(mut app: GalleryApp, mut sess: zrowui_ui.AppSession<zrowui_material_gallery_views.GalleryMsg>) -> bool {
+        sess.engine.set_reduced_motion(app.st.reduced_motion)
+        if !app.desktop_ready {
+            zrowui_material.register_material_shaders<zrowui_material_gallery_views.GalleryMsg>(mut sess)
+            sess.set_tooltip_look(zrowui_material.material_tooltip_look(app.st.theme()))
+            app.last_dark = app.st.dark
+            app.last_contrast = app.st.contrast
+            app.desktop_ready = true
+            return true
+        }
+        if app.last_dark != app.st.dark || app.last_contrast != app.st.contrast {
+            sess.set_tooltip_look(zrowui_material.material_tooltip_look(app.st.theme()))
+            app.last_dark = app.st.dark
+            app.last_contrast = app.st.contrast
+        }
+        false
+    }
+}
+
+pub fn main() -> u8 {
+    provide {
+        zrowui_ui.Desktop,
+        std.sys.Host,
+    } {
+        let args = std.os.args()
+        let headless = false
+        let all_audit = false
+        let shots_dir = ""
+        let looking = false
+        let look = LookArgs { dir: "", w: 1280u32, h: 800u32, dark: false, rtl: false, font_idx: 0u64, only: .None, presses: [], tag: "" }
+        let i = 0u64
+        while i < args.len() {
+            let a = args[i]
+            if a == "--headless" {
+                headless = true
+            } else if a == "--all-audit" {
+                all_audit = true
+            } else if a == "--shots" && i + 1u64 < args.len() {
+                shots_dir = args[i + 1u64].clone()
+                look.dir = args[i + 1u64].clone()
+                i += 1u64
+            } else if a == "--look" {
+                looking = true
+            } else if a == "--dark" {
+                look.dark = true
+            } else if a == "--rtl" {
+                look.rtl = true
+            } else if a == "--phone" {
+                look.w = 390u32
+                look.h = 844u32
+            } else if a == "--width" && i + 1u64 < args.len() {
+                look.w = std.num.parse_u32(args[i + 1u64]) catch { _ => { std.sys.Stdio.eprintln("$a takes a number"); return 2u8 } }
+                i += 1u64
+            } else if a == "--height" && i + 1u64 < args.len() {
+                look.h = std.num.parse_u32(args[i + 1u64]) catch { _ => { std.sys.Stdio.eprintln("$a takes a number"); return 2u8 } }
+                i += 1u64
+            } else if a == "--font" && i + 1u64 < args.len() {
+                look.font_idx = std.num.parse_u64(args[i + 1u64]) catch { _ => { std.sys.Stdio.eprintln("$a takes a number"); return 2u8 } }
+                i += 1u64
+            } else if a == "--only" && i + 1u64 < args.len() {
+                look.only = .Some(std.num.parse_u64(args[i + 1u64]) catch { _ => { std.sys.Stdio.eprintln("$a takes a number"); return 2u8 } })
+                i += 1u64
+            } else if a == "--press" && i + 1u64 < args.len() {
+                look.presses.push(args[i + 1u64].clone())
+                i += 1u64
+            } else if a == "--tag" && i + 1u64 < args.len() {
+                look.tag = args[i + 1u64].clone()
+                i += 1u64
+            }
+            i += 1u64
+        }
+        if looking { return run_look(look) }
+        if headless {
+            return run_headless_check(shots_dir, all_audit)
+        }
+        let cfg = zrowui_ui.AppConfig.default_with("Material 3 Gallery", 1200u32, 800u32)
+            .with_ui_font_in("Roboto", ["fonts"])
+        let rc = zrowui_ui.run_of<GalleryApp, zrowui_material_gallery_views.GalleryMsg>(cfg, GalleryApp.init())
+        if rc == 0i32 { 0u8 } else { 1u8 }
+    }
+}

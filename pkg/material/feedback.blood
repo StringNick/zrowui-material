@@ -1,0 +1,1421 @@
+namespace zrowui_material
+
+// Material 3 Feedback & Popovers: Menu (cascading submenus, icons, check/radio marks, shortcuts,
+// dividers, keyboard arrows/Home/End/Alt+Up/Alt+Down/Escape unwind/type-ahead initial jump),
+// Tooltip (plain inverseSurface 4dp + rich elevated surfaceContainer with title/body/actions),
+// and Snackbar (single current + latest queued promotion, touch exploration indefinite hold, swipe dismiss).
+
+fn feedback_empty_slot<Msg>(key: str) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().width(0.0f32).height(0.0f32).pointer_events(.None),
+        [],
+    ).with_key(key)
+}
+
+fn fb_ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+fn fb_first_non_space_byte(s: str) -> u8 {
+    let n = s.len()
+    for i in 0u64..n {
+        let b = s.byte(i)
+        if b != 32u8 && b != 9u8 && b != 10u8 && b != 13u8 {
+            return fb_ascii_lower(b)
+        }
+    }
+    0u8
+}
+
+// --- Menu ---
+
+/// Specification for a single Material 3 menu row, checkable item, divider, or cascading submenu.
+@derive(Eq, Show)
+pub struct MenuItemSpec {
+    pub id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub trailing_text: str
+    pub checked: Option<bool>
+    pub exclusive: bool
+    pub disabled: bool
+    pub is_divider: bool
+    pub has_submenu: bool
+    pub submenu_items: Vec<MenuItemSpec>
+}
+
+pub fn MenuItemSpec.item(id: str, label: str) -> MenuItemSpec {
+    MenuItemSpec {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .None,
+        trailing_text: "",
+        checked: .None,
+        exclusive: false,
+        disabled: false,
+        is_divider: false,
+        has_submenu: false,
+        submenu_items: [],
+    }
+}
+
+pub fn MenuItemSpec.divider(id: str) -> MenuItemSpec {
+    MenuItemSpec {
+        id: id.clone(),
+        label: "",
+        icon: .None,
+        trailing_text: "",
+        checked: .None,
+        exclusive: false,
+        disabled: true,
+        is_divider: true,
+        has_submenu: false,
+        submenu_items: [],
+    }
+}
+
+pub fn MenuItemSpec.with_icon(move it: MenuItemSpec, icon: IconId) -> MenuItemSpec {
+    it.icon = .Some(icon)
+    it
+}
+
+pub fn MenuItemSpec.with_trailing_text(move it: MenuItemSpec, text: str) -> MenuItemSpec {
+    it.trailing_text = text.clone()
+    it
+}
+
+pub fn MenuItemSpec.with_checked(move it: MenuItemSpec, checked: bool) -> MenuItemSpec {
+    it.checked = .Some(checked)
+    it
+}
+
+pub fn MenuItemSpec.with_exclusive(move it: MenuItemSpec, on: bool) -> MenuItemSpec {
+    it.exclusive = on
+    it
+}
+
+pub fn MenuItemSpec.with_disabled(move it: MenuItemSpec, on: bool) -> MenuItemSpec {
+    it.disabled = on
+    it
+}
+
+pub fn MenuItemSpec.with_submenu(move it: MenuItemSpec, move items: Vec<MenuItemSpec>) -> MenuItemSpec {
+    it.has_submenu = true
+    it.submenu_items = move items
+    it
+}
+
+/// Configuration props for `material_menu`.
+@derive(Eq, Show)
+pub struct MenuProps {
+    pub test_id: str
+    pub anchor_id: str
+    pub label: str
+    pub open: bool
+    pub open_set: bool
+    pub min_width: f32
+    pub max_width: f32
+    pub max_height: f32
+    pub placement: zrowui_ui.AnchoredPlacement
+}
+
+/// With an empty `anchor_id` the menu stands where it is put, always open to the eye; with one it opens on the top layer beside it.
+pub fn MenuProps.new(test_id: str, anchor_id: str) -> MenuProps {
+    MenuProps {
+        test_id: test_id.clone(),
+        anchor_id: anchor_id.clone(),
+        label: test_id.clone(),
+        open: false,
+        open_set: false,
+        min_width: D_M3_BTN_DIALOG_BTN_MIN_WIDTH + D_MTRL_MIN_TOUCH_TARGET_SIZE,
+        max_width: D_DESIGN_NAVIGATION_MAX_WIDTH,
+        max_height: 320.0f32,
+        placement: zrowui_ui.AnchoredPlacement.below().offset(D_MTRL_EXPOSED_DROPDOWN_MENU_POPUP_VERTICAL_OFFSET),
+    }
+}
+
+pub fn MenuProps.with_label(move p: MenuProps, label: str) -> MenuProps {
+    p.label = label.clone()
+    p
+}
+
+pub fn MenuProps.with_open(move p: MenuProps, open: bool) -> MenuProps {
+    p.open = open
+    p.open_set = true
+    p
+}
+
+pub fn MenuProps.with_min_width(move p: MenuProps, w: f32) -> MenuProps {
+    p.min_width = std.f32.max(0.0f32, w)
+    p
+}
+
+pub fn MenuProps.with_max_width(move p: MenuProps, w: f32) -> MenuProps {
+    p.max_width = std.f32.max(0.0f32, w)
+    p
+}
+
+pub fn MenuProps.with_max_height(move p: MenuProps, h: f32) -> MenuProps {
+    p.max_height = std.f32.max(0.0f32, h)
+    p
+}
+
+pub fn MenuProps.with_placement(move p: MenuProps, pl: zrowui_ui.AnchoredPlacement) -> MenuProps {
+    p.placement = pl
+    p
+}
+
+/// Interactive state for `material_menu` tracking open flag, submenu stack, and focused item index.
+@derive(Eq, Show)
+pub struct MenuState {
+    pub open: bool
+    pub open_submenu_path: Vec<str>
+    pub focused_idx: i32
+}
+
+pub fn MenuState.new() -> MenuState {
+    MenuState { open: false, open_submenu_path: [], focused_idx: -1i32 }
+}
+
+pub fn MenuState.open_menu(mut st: MenuState) {
+    st.open = true
+    st.open_submenu_path.clear()
+    st.focused_idx = -1i32
+}
+
+pub fn MenuState.close_menu(mut st: MenuState) {
+    st.open = false
+    st.open_submenu_path.clear()
+    st.focused_idx = -1i32
+}
+
+pub fn menu_item_enabled(item: MenuItemSpec) -> bool {
+    !item.is_divider && !item.disabled && !(item.has_submenu && item.submenu_items.is_empty())
+}
+
+/// Moves focus by `delta` steps over enabled items, wrapping at boundaries.
+pub fn MenuState.move_focus(mut st: MenuState, items: Vec<MenuItemSpec>, delta: i32) {
+    let enabled: Vec<i32> = []
+    for i in 0u64..items.len() {
+        if menu_item_enabled(items[i]) {
+            enabled.push(i.to_i32())
+        }
+    }
+    if enabled.is_empty() {
+        st.focused_idx = -1i32
+        return
+    }
+    let pos = -1i32
+    for i in 0u64..enabled.len() {
+        if enabled[i] == st.focused_idx {
+            pos = i.to_i32()
+            break
+        }
+    }
+    let n = enabled.len().to_i32()
+    let next_pos = if pos < 0i32 {
+        if delta < 0i32 { n - 1i32 } else { 0i32 }
+    } else {
+        let raw = (pos + delta) % n
+        if raw < 0i32 { raw + n } else { raw }
+    }
+    st.focused_idx = enabled[next_pos.to_u64()]
+}
+
+/// Focuses the first enabled menu item (`Home` / `Alt+ArrowUp`).
+pub fn MenuState.jump_first_enabled(mut st: MenuState, items: Vec<MenuItemSpec>) {
+    for i in 0u64..items.len() {
+        if menu_item_enabled(items[i]) {
+            st.focused_idx = i.to_i32()
+            return
+        }
+    }
+    st.focused_idx = -1i32
+}
+
+/// Focuses the last enabled menu item (`End` / `Alt+ArrowDown`).
+pub fn MenuState.jump_last_enabled(mut st: MenuState, items: Vec<MenuItemSpec>) {
+    let i = items.len()
+    while i > 0u64 {
+        i -= 1u64
+        if menu_item_enabled(items[i]) {
+            st.focused_idx = i.to_i32()
+            return
+        }
+    }
+    st.focused_idx = -1i32
+}
+
+/// Type-ahead focus jump matching the first non-space ASCII character of an enabled item's label.
+pub fn MenuState.focus_by_initial(mut st: MenuState, items: Vec<MenuItemSpec>, ch: str) {
+    let target = fb_first_non_space_byte(ch)
+    if target == 0u8 || items.is_empty() {
+        return
+    }
+    let n = items.len()
+    let start = if st.focused_idx >= 0i32 && (st.focused_idx.to_u64() + 1u64) < n {
+        st.focused_idx.to_u64() + 1u64
+    } else {
+        0u64
+    }
+    for offset in 0u64..n {
+        let idx = (start + offset) % n
+        if menu_item_enabled(items[idx]) && fb_first_non_space_byte(items[idx].label) == target {
+            st.focused_idx = idx.to_i32()
+            return
+        }
+    }
+}
+
+/// Opens a cascading submenu at `depth`, truncating any deeper or sibling branch first.
+pub fn MenuState.open_submenu_at(mut st: MenuState, depth: u64, item_id: str) {
+    if depth < st.open_submenu_path.len() {
+        st.open_submenu_path.truncate(depth)
+    }
+    st.open_submenu_path.push(item_id.clone())
+    st.focused_idx = -1i32
+}
+
+/// Opens a cascading submenu at `depth` and focuses its first enabled child item.
+pub fn MenuState.open_submenu_at_items(
+    mut st: MenuState,
+    depth: u64,
+    item_id: str,
+    sub_items: Vec<MenuItemSpec>,
+) {
+    st.open_submenu_at(depth, item_id)
+    st.jump_first_enabled(sub_items)
+}
+
+/// Opens a cascading submenu level by pushing `item_id` onto the stack.
+pub fn MenuState.open_submenu(mut st: MenuState, item_id: str) {
+    st.open_submenu_at(st.open_submenu_path.len(), item_id)
+}
+
+/// Unwinds one cascading submenu level; returns `true` if a submenu was closed, `false` at root.
+pub fn MenuState.close_submenu(mut st: MenuState) -> bool {
+    if st.open_submenu_path.is_empty() {
+        return false
+    }
+    let next_len = st.open_submenu_path.len() - 1u64
+    st.open_submenu_path.truncate(next_len)
+    st.focused_idx = -1i32
+    true
+}
+
+/// Handles Escape: unwinds one submenu level, or closes the root menu when already at root.
+pub fn MenuState.handle_escape(mut st: MenuState) -> bool {
+    if st.close_submenu() {
+        return false
+    }
+    st.close_menu()
+    true
+}
+
+/// Keyboard navigation dispatcher for menu rows (arrows, Home/End, Alt+Up/Down, Escape, initial jump).
+pub fn MenuState.handle_key_nav(
+    mut st: MenuState,
+    items: Vec<MenuItemSpec>,
+    key: str,
+    alt: bool,
+    rtl: bool,
+) -> bool {
+    let back_key = if rtl { "ArrowRight" } else { "ArrowLeft" }
+    let open_key = if rtl { "ArrowLeft" } else { "ArrowRight" }
+    if key == "ArrowDown" {
+        if alt { st.jump_last_enabled(items) } else { st.move_focus(items, 1i32) }
+        return true
+    }
+    if key == "ArrowUp" {
+        if alt { st.jump_first_enabled(items) } else { st.move_focus(items, -1i32) }
+        return true
+    }
+    if key == "Home" {
+        st.jump_first_enabled(items)
+        return true
+    }
+    if key == "End" {
+        st.jump_last_enabled(items)
+        return true
+    }
+    if key == open_key {
+        if st.focused_idx >= 0i32 && st.focused_idx.to_u64() < items.len() {
+            let idx = st.focused_idx.to_u64()
+            if menu_item_enabled(items[idx]) && items[idx].has_submenu {
+                let sub_id = items[idx].id.clone()
+                let sub_items = items[idx].submenu_items.clone()
+                st.open_submenu_at_items(st.open_submenu_path.len(), sub_id, sub_items)
+                return true
+            }
+        }
+        return false
+    }
+    if key == "Escape" || key == back_key {
+        let _ = st.handle_escape()
+        return true
+    }
+    if !alt && key.len() == 1u64 && key != " " {
+        st.focus_by_initial(items, key)
+        return true
+    }
+    false
+}
+
+fn menu_find_submenu(items: Vec<MenuItemSpec>, id: str) -> Option<Vec<MenuItemSpec>> {
+    for i in 0u64..items.len() {
+        if items[i].id == id && items[i].has_submenu && !items[i].disabled && !items[i].submenu_items.is_empty() {
+            return .Some(items[i].submenu_items.clone())
+        }
+    }
+    .None
+}
+
+fn menu_item_row<Msg>(
+    th: MaterialTheme,
+    menu_test_id: str,
+    item: MenuItemSpec,
+    has_icon_col: bool,
+    is_focused: bool,
+    is_submenu_open: bool,
+    move on_activate: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    let row_id = "$menu_test_id-item-${item.id}"
+    if item.is_divider {
+        return zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .width_pct(100.0f32)
+                .padding_xy(0.0f32, D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL),
+            [zrowui_ui.divider<Msg>(th.colors.outline_variant, D_M3_COMP_DIVIDER_THICKNESS)],
+        ).with_key(row_id)
+            .with_test_id(row_id)
+            .with_role("separator")
+    }
+    let enabled = menu_item_enabled(item)
+    let grp = "menu-row-$row_id"
+    let icon_sz = D_M3_COMP_ICON_BUTTON_SMALL_ICON_SIZE
+    let check_sz = D_M3_CHIP_ICON_SIZE
+    let radio_sz = check_sz + D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH
+    let dot_sz = radio_sz * 0.5f32
+    let kids: Vec<zrowui_ui.View<Msg>> = [
+        m3_state_layer<Msg>(grp, th.colors.on_surface, 0.0f32, !enabled, true),
+    ]
+    if has_icon_col {
+        if item.icon is .Some(ic) {
+            kids.push(material_icon<Msg>(ic, icon_sz, th.colors.on_surface_variant))
+        } else {
+            kids.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(icon_sz, icon_sz).flex_shrink(0.0f32), []).with_key("$row_id-ic-gap"))
+        }
+    }
+    let label_v = m3_text<Msg>(th, item.label, .BodyLarge, th.colors.on_surface)
+        .merge_style(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).no_wrap().ellipsis())
+    kids.push(move label_v)
+    if !item.trailing_text.is_empty() {
+        kids.push(
+            m3_text<Msg>(th, item.trailing_text, .LabelMedium, th.colors.on_surface_variant)
+                .merge_style(zrowui_ui.Style.new().no_wrap().flex_shrink(0.0f32)),
+        )
+    }
+    if item.checked is .Some(is_checked) {
+        if item.exclusive {
+            let dot_kids: Vec<zrowui_ui.View<Msg>> = []
+            if is_checked {
+                dot_kids.push(zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().size(dot_sz, dot_sz).border_radius(dot_sz * 0.5f32).background_color(th.colors.primary),
+                    [],
+                ).with_key("$row_id-rdot"))
+            }
+            kids.push(zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .size(radio_sz, radio_sz)
+                    .border_radius(radio_sz * 0.5f32)
+                    .border(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, if is_checked { th.colors.primary } else { th.colors.on_surface_variant })
+                    .justify_content(.Center)
+                    .align_items(.Center)
+                    .flex_shrink(0.0f32),
+                move dot_kids,
+            ).with_key("$row_id-radio"))
+        } else {
+            let box_bg = if is_checked { th.colors.primary } else { zrowui_ui.transparent() }
+            let border_c = if is_checked { th.colors.primary } else { th.colors.on_surface_variant }
+            let mark_kids: Vec<zrowui_ui.View<Msg>> = []
+            if is_checked {
+                mark_kids.push(material_icon<Msg>(.Check, 14.0f32, th.colors.on_primary))
+            }
+            kids.push(zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .size(check_sz, check_sz)
+                    .border_radius(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH)
+                    .border(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, border_c)
+                    .background_color(box_bg)
+                    .justify_content(.Center)
+                    .align_items(.Center)
+                    .flex_shrink(0.0f32),
+                move mark_kids,
+            ).with_key("$row_id-check"))
+        }
+    }
+    if item.has_submenu {
+        let arrow = if th.rtl { IconId.ChevronLeft } else { IconId.ChevronRight }
+        kids.push(material_icon<Msg>(arrow, icon_sz, th.colors.on_surface_variant))
+    }
+    let row_st = th.row_style(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+            .padding_xy(D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE, 0.0f32)
+            .align_items(.Center)
+            .gap(D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE)
+            .opacity(if enabled { 1.0f32 } else { D_M3_COMP_LIST_LIST_ITEM_DISABLED_LABEL_TEXT_OPACITY })
+            .cursor(if enabled { .Pointer } else { .Default }),
+    )
+    if is_focused && enabled {
+        row_st = row_st.background_color(alpha(th.colors.on_surface, D_M3_COMP_LIST_LIST_ITEM_FOCUS_STATE_LAYER_OPACITY))
+    }
+    let role_name = if item.checked.is_some() {
+        if item.exclusive { "menuItemRadio" } else { "menuItemCheckBox" }
+    } else {
+        "menuItem"
+    }
+    let v = zrowui_ui.box_view<Msg>(row_st, move kids)
+        .with_key(row_id)
+        .with_test_id(row_id)
+        .with_role(role_name)
+        .with_ax_label(item.label)
+        .group(grp)
+        .with_disabled(!enabled)
+        .with_focusable(enabled)
+        .with_cue("pick")
+    if item.has_submenu {
+        v = v.with_state(.Expanded, is_submenu_open)
+    }
+    if item.checked is .Some(c) {
+        v = v.with_state(.Checked, c)
+    }
+    if enabled {
+        v = v
+            .when(.FocusVisible, zrowui_ui.Style.new().outline(D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, -D_MTRL_FOCUS_RING_OUTER_STROKE_WIDTH, th.colors.on_surface))
+            .on_key_down(move on_key_down)
+            .on_click(move on_activate)
+    }
+    v
+}
+
+fn menu_has_icon_col(items: Vec<MenuItemSpec>) -> bool {
+    for i in 0u64..items.len() {
+        if items[i].icon.is_some() {
+            return true
+        }
+    }
+    false
+}
+
+fn menu_panel_shell<Msg: std.Clone>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    move rows: Vec<zrowui_ui.View<Msg>>,
+    min_w: f32,
+    max_w: f32,
+    max_h: f32,
+    anchor_id: str,
+    placement: zrowui_ui.AnchoredPlacement,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let enter_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_SHORT3.to_u16() }
+    let enter_t = m3_emphasized_decel(enter_ms)
+    let exit_t = m3_emphasized_accel(enter_ms)
+    let panel_st = zrowui_ui.Style.new()
+        .min_width(min_w)
+        .max_width(max_w)
+        .max_height(max_h)
+        .padding_xy(0.0f32, D_MTRL_EXPOSED_DROPDOWN_MENU_POPUP_VERTICAL_PADDING)
+        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+        .background_color(th.colors.surface_container)
+        .clip(true)
+    let panel = zrowui_ui.scroll_area<Msg>(panel_st, move rows)
+        .with_key("$test_id-menu")
+        .with_test_id("$test_id-menu")
+        .with_role("menu")
+        .with_ax_label(label)
+        .with_transition(enter_t)
+        .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.96f32))
+        .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_scale(0.96f32))
+    if !anchor_id.is_empty() {
+        panel = panel.anchored_to(anchor_id, placement).on_dismiss(move on_dismiss).on_top().with_cue("layer-open")
+    }
+    with_elevation<Msg>(move panel, 2u32, th.dark)
+}
+
+fn menu_panel_view<Msg: std.Clone>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    items: Vec<MenuItemSpec>,
+    focused_idx: i32,
+    open_child_id: str,
+    min_w: f32,
+    max_w: f32,
+    max_h: f32,
+    anchor_id: str,
+    placement: zrowui_ui.AnchoredPlacement,
+    on_select: fn(str) -> Msg,
+    on_open_submenu: fn(str) -> Msg,
+    move on_dismiss: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    let has_icon_col = menu_has_icon_col(items)
+    let rows: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..items.len() {
+        let it = items[i].clone()
+        let focused = i.to_i32() == focused_idx
+        let sub_open = !open_child_id.is_empty() && it.id == open_child_id
+        let activate = if it.has_submenu { on_open_submenu(it.id.clone()) } else { on_select(it.id.clone()) }
+        rows.push(menu_item_row<Msg>(
+            th,
+            test_id,
+            it,
+            has_icon_col,
+            focused,
+            sub_open,
+            move activate,
+            on_key_down.clone(),
+        ))
+    }
+    menu_panel_shell<Msg>(th, test_id, label, move rows, min_w, max_w, max_h, anchor_id, placement, move on_dismiss)
+}
+
+fn menu_panel_view_at<Msg: std.Clone>(
+    th: MaterialTheme,
+    test_id: str,
+    label: str,
+    depth: u64,
+    items: Vec<MenuItemSpec>,
+    focused_idx: i32,
+    open_child_id: str,
+    min_w: f32,
+    max_w: f32,
+    max_h: f32,
+    anchor_id: str,
+    placement: zrowui_ui.AnchoredPlacement,
+    on_select: fn(str) -> Msg,
+    on_open_submenu_at: fn(u64, str) -> Msg,
+    move on_dismiss: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    let has_icon_col = menu_has_icon_col(items)
+    let rows: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..items.len() {
+        let it = items[i].clone()
+        let focused = i.to_i32() == focused_idx
+        let sub_open = !open_child_id.is_empty() && it.id == open_child_id
+        let activate = if it.has_submenu {
+            on_open_submenu_at(depth, it.id.clone())
+        } else {
+            on_select(it.id.clone())
+        }
+        rows.push(menu_item_row<Msg>(
+            th,
+            test_id,
+            it,
+            has_icon_col,
+            focused,
+            sub_open,
+            move activate,
+            on_key_down.clone(),
+        ))
+    }
+    menu_panel_shell<Msg>(th, test_id, label, move rows, min_w, max_w, max_h, anchor_id, placement, move on_dismiss)
+}
+
+fn menu_is_open(props: MenuProps, st: MenuState) -> bool {
+    if props.open_set { props.open && st.open } else { props.open || st.open }
+}
+
+/// Renders an anchored Material 3 Menu popover on the top layer with optional cascading submenus,
+/// icons, check/radio indicators, trailing shortcut labels, dividers, and keyboard navigation.
+pub fn material_menu<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: MenuProps,
+    items: Vec<MenuItemSpec>,
+    st: MenuState,
+    on_select: fn(str) -> Msg,
+    on_open_submenu: fn(str) -> Msg,
+    move on_dismiss: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    if !menu_is_open(props, st) || items.is_empty() {
+        return feedback_empty_slot<Msg>("${props.test_id}-menu-closed")
+    }
+    let root_open_child = if st.open_submenu_path.is_empty() { "" } else { st.open_submenu_path[0].clone() }
+    let root_focused = if st.open_submenu_path.is_empty() { st.focused_idx } else { -1i32 }
+    let panels: Vec<zrowui_ui.View<Msg>> = [
+        menu_panel_view<Msg>(
+            th,
+            props.test_id,
+            props.label,
+            items.clone(),
+            root_focused,
+            root_open_child,
+            props.min_width,
+            props.max_width,
+            props.max_height,
+            props.anchor_id,
+            props.placement,
+            on_select,
+            on_open_submenu,
+            on_dismiss.clone(),
+            on_key_down.clone(),
+        ),
+    ]
+    // Render each cascading submenu level along `open_submenu_path`.
+    let cur_items = items.clone()
+    let cur_prefix = props.test_id.clone()
+    let sub_side = if th.rtl {
+        zrowui_ui.AnchoredPlacement.left().offset(0.0f32)
+    } else {
+        zrowui_ui.AnchoredPlacement.right().offset(0.0f32)
+    }
+    for depth in 0u64..st.open_submenu_path.len() {
+        let parent_id = st.open_submenu_path[depth].clone()
+        let .Some(sub_items) = menu_find_submenu(cur_items, parent_id) else { break }
+        let anchor_key = "$cur_prefix-item-$parent_id"
+        let sub_prefix = "$cur_prefix-$parent_id"
+        let is_leaf = depth + 1u64 == st.open_submenu_path.len()
+        let next_child = if is_leaf { "" } else { st.open_submenu_path[depth + 1u64].clone() }
+        let f_idx = if is_leaf { st.focused_idx } else { -1i32 }
+        panels.push(menu_panel_view<Msg>(
+            th,
+            sub_prefix,
+            parent_id,
+            sub_items.clone(),
+            f_idx,
+            next_child,
+            props.min_width,
+            props.max_width,
+            props.max_height,
+            anchor_key,
+            sub_side,
+            on_select,
+            on_open_submenu,
+            on_dismiss.clone(),
+            on_key_down.clone(),
+        ))
+        cur_items = move sub_items
+        cur_prefix = move sub_prefix
+    }
+    zrowui_ui.box_view<Msg>(
+        // Without an anchor the menu stands in the page and takes its own room.
+        if props.anchor_id.is_empty() { zrowui_ui.Style.new() } else { zrowui_ui.Style.new().width(0.0f32).height(0.0f32).pointer_events(.BoxNone) },
+        move panels,
+    ).with_key("${props.test_id}-menu-host")
+}
+
+/// Renders an anchored Material 3 Menu popover passing each row's cascading depth to `on_open_submenu_at`
+/// so callers can invoke `MenuState.open_submenu_at(depth, id)` cleanly when switching sibling submenus.
+pub fn material_menu_ex<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: MenuProps,
+    items: Vec<MenuItemSpec>,
+    st: MenuState,
+    on_select: fn(str) -> Msg,
+    on_open_submenu_at: fn(u64, str) -> Msg,
+    move on_dismiss: Msg,
+    move on_key_down: Msg,
+) -> zrowui_ui.View<Msg> {
+    if !menu_is_open(props, st) || items.is_empty() {
+        return feedback_empty_slot<Msg>("${props.test_id}-menu-closed")
+    }
+    let root_open_child = if st.open_submenu_path.is_empty() { "" } else { st.open_submenu_path[0].clone() }
+    let root_focused = if st.open_submenu_path.is_empty() { st.focused_idx } else { -1i32 }
+    let panels: Vec<zrowui_ui.View<Msg>> = [
+        menu_panel_view_at<Msg>(
+            th,
+            props.test_id,
+            props.label,
+            0u64,
+            items.clone(),
+            root_focused,
+            root_open_child,
+            props.min_width,
+            props.max_width,
+            props.max_height,
+            props.anchor_id,
+            props.placement,
+            on_select,
+            on_open_submenu_at,
+            on_dismiss.clone(),
+            on_key_down.clone(),
+        ),
+    ]
+    let cur_items = items.clone()
+    let cur_prefix = props.test_id.clone()
+    let sub_side = if th.rtl {
+        zrowui_ui.AnchoredPlacement.left().offset(0.0f32)
+    } else {
+        zrowui_ui.AnchoredPlacement.right().offset(0.0f32)
+    }
+    for depth in 0u64..st.open_submenu_path.len() {
+        let parent_id = st.open_submenu_path[depth].clone()
+        let .Some(sub_items) = menu_find_submenu(cur_items, parent_id) else { break }
+        let anchor_key = "$cur_prefix-item-$parent_id"
+        let sub_prefix = "$cur_prefix-$parent_id"
+        let is_leaf = depth + 1u64 == st.open_submenu_path.len()
+        let next_child = if is_leaf { "" } else { st.open_submenu_path[depth + 1u64].clone() }
+        let f_idx = if is_leaf { st.focused_idx } else { -1i32 }
+        panels.push(menu_panel_view_at<Msg>(
+            th,
+            sub_prefix,
+            parent_id,
+            depth + 1u64,
+            sub_items.clone(),
+            f_idx,
+            next_child,
+            props.min_width,
+            props.max_width,
+            props.max_height,
+            anchor_key,
+            sub_side,
+            on_select,
+            on_open_submenu_at,
+            on_dismiss.clone(),
+            on_key_down.clone(),
+        ))
+        cur_items = move sub_items
+        cur_prefix = move sub_prefix
+    }
+    zrowui_ui.box_view<Msg>(
+        // Without an anchor the menu stands in the page and takes its own room.
+        if props.anchor_id.is_empty() { zrowui_ui.Style.new() } else { zrowui_ui.Style.new().width(0.0f32).height(0.0f32).pointer_events(.BoxNone) },
+        move panels,
+    ).with_key("${props.test_id}-menu-host")
+}
+
+// --- Tooltip ---
+
+/// Material 3 tooltip style variant.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum TooltipVariant {
+    Plain,
+    Rich,
+}
+
+/// Interactive button displayed in the footer of a rich tooltip.
+@derive(Eq, Show)
+pub struct TooltipAction {
+    pub id: str
+    pub label: str
+}
+
+pub fn TooltipAction.new(id: str, label: str) -> TooltipAction {
+    TooltipAction { id: id.clone(), label: label.clone() }
+}
+
+/// Configuration props for `material_tooltip`.
+@derive(Eq, Show)
+pub struct TooltipProps {
+    pub test_id: str
+    pub anchor_id: str
+    pub open: bool
+    pub open_set: bool
+    pub variant: TooltipVariant
+    pub title: str
+    pub body: str
+    pub actions: Vec<TooltipAction>
+    pub placement: zrowui_ui.AnchoredPlacement
+}
+
+pub fn TooltipProps.plain(test_id: str, anchor_id: str, body: str) -> TooltipProps {
+    TooltipProps {
+        test_id: test_id.clone(),
+        anchor_id: anchor_id.clone(),
+        open: false,
+        open_set: false,
+        variant: .Plain,
+        title: "",
+        body: body.clone(),
+        actions: [],
+        placement: zrowui_ui.AnchoredPlacement.below().offset(D_M3_TOOLTIP_LAYOUT_MARGIN),
+    }
+}
+
+pub fn TooltipProps.rich(test_id: str, anchor_id: str, title: str, body: str) -> TooltipProps {
+    TooltipProps {
+        test_id: test_id.clone(),
+        anchor_id: anchor_id.clone(),
+        open: false,
+        open_set: false,
+        variant: .Rich,
+        title: title.clone(),
+        body: body.clone(),
+        actions: [],
+        placement: zrowui_ui.AnchoredPlacement.below().offset(D_M3_TOOLTIP_LAYOUT_MARGIN),
+    }
+}
+
+pub fn TooltipProps.with_open(move p: TooltipProps, open: bool) -> TooltipProps {
+    p.open = open
+    p.open_set = true
+    p
+}
+
+pub fn TooltipProps.with_actions(move p: TooltipProps, move actions: Vec<TooltipAction>) -> TooltipProps {
+    p.actions = move actions
+    p
+}
+
+pub fn TooltipProps.with_placement(move p: TooltipProps, pl: zrowui_ui.AnchoredPlacement) -> TooltipProps {
+    p.placement = pl
+    p
+}
+
+/// Visibility state for `material_tooltip`.
+@derive(Copy, Eq, Show)
+pub struct TooltipState {
+    pub shown: bool
+}
+
+pub fn TooltipState.new() -> TooltipState {
+    TooltipState { shown: false }
+}
+
+pub fn TooltipState.show(mut st: TooltipState) {
+    st.shown = true
+}
+
+pub fn TooltipState.hide(mut st: TooltipState) {
+    st.shown = false
+}
+
+pub fn TooltipState.is_shown(st: TooltipState) -> bool {
+    st.shown
+}
+
+/// Renders an anchored Material 3 plain (`inverseSurface` 4dp) or rich (elevated `surfaceContainer`
+/// with title, body, and actions) tooltip on the top layer.
+pub fn material_tooltip<Msg>(
+    th: MaterialTheme,
+    props: TooltipProps,
+    st: TooltipState,
+    on_action: fn(str) -> Msg,
+    move on_dismiss: Msg,
+) -> zrowui_ui.View<Msg> {
+    let is_open = if props.open_set { props.open && st.shown } else { props.open || st.shown }
+    if !is_open || props.body.is_empty() {
+        return feedback_empty_slot<Msg>("${props.test_id}-tip-closed")
+    }
+    let is_rich = props.variant == .Rich || !props.title.is_empty()
+    let enter_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_SHORT3.to_u16() }
+    let enter_t = m3_emphasized_decel(enter_ms)
+    let exit_t = m3_emphasized_accel(enter_ms)
+    let a11y_label = if !props.title.is_empty() {
+        "${props.title}. ${props.body}"
+    } else {
+        props.body.clone()
+    }
+    if !is_rich {
+        let plain_st = zrowui_ui.Style.new()
+            .min_width(D_M3_TOOLTIP_MINWIDTH)
+            .min_height(D_M3_TOOLTIP_MINHEIGHT)
+            .max_width(D_DESIGN_NAVIGATION_MAX_WIDTH)
+            .padding_xy(D_M3_SNACKBAR_MARGIN, D_M3_TOOLTIP_PADDING)
+            .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+            .background_color(th.colors.inverse_surface)
+            .justify_content(.Center)
+            .align_items(.Center)
+        let tip = zrowui_ui.box_view<Msg>(
+            plain_st,
+            [m3_text<Msg>(th, props.body, .BodySmall, th.colors.inverse_on_surface)],
+        ).with_key("${props.test_id}-tip")
+            .with_test_id("${props.test_id}-tip")
+            .with_role("tooltip")
+            .with_ax_label(a11y_label)
+            .with_transition(enter_t)
+            .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.92f32))
+            .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_scale(0.92f32))
+        if props.anchor_id.is_empty() { return tip }
+        return tip.anchored_to(props.anchor_id, props.placement).on_dismiss(move on_dismiss).on_top()
+    }
+    let rich_kids: Vec<zrowui_ui.View<Msg>> = []
+    if !props.title.is_empty() {
+        rich_kids.push(m3_text<Msg>(th, props.title, .TitleSmall, th.colors.on_surface))
+    }
+    rich_kids.push(m3_text<Msg>(th, props.body, .BodyMedium, th.colors.on_surface_variant))
+    if !props.actions.is_empty() {
+        let act_views: Vec<zrowui_ui.View<Msg>> = []
+        for i in 0u64..props.actions.len() {
+            let act = props.actions[i].clone()
+            let act_id = "${props.test_id}-tip-action-${act.id}"
+            let grp = "tip-act-$act_id"
+            act_views.push(
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new()
+                        .min_height(32.0f32)
+                        .padding_xy(D_M3_SNACKBAR_MARGIN, 0.0f32)
+                        .border_radius(16.0f32)
+                        .clip(true)
+                        .justify_content(.Center)
+                        .align_items(.Center)
+                        .cursor(.Pointer),
+                    [
+                        m3_state_layer<Msg>(grp, th.colors.primary, 16.0f32, false, true),
+                        m3_text<Msg>(th, act.label, .LabelLarge, th.colors.primary),
+                    ],
+                ).with_key(act_id)
+                    .with_test_id(act_id)
+                    .with_role("button")
+                    .with_ax_label(act.label)
+                    .group(grp)
+                    .with_focusable(true)
+                    .when(.FocusVisible, m3_focus_ring(th))
+                    .with_cue("press")
+                    .on_click(on_action(act.id.clone())),
+            )
+        }
+        rich_kids.push(
+            zrowui_ui.box_view<Msg>(
+                th.row_style(
+                    zrowui_ui.Style.new()
+                        .flex_wrap(.Wrap)
+                        .align_items(.Center)
+                        .gap(D_M3_SNACKBAR_MARGIN)
+                        .margin_top(D_M3_TOOLTIP_PADDING),
+                ),
+                move act_views,
+            ).with_key("${props.test_id}-tip-actions"),
+        )
+    }
+    let rich_st = zrowui_ui.Style.new()
+        .min_width(D_M3_TOOLTIP_MINWIDTH)
+        .min_height(D_M3_TOOLTIP_MINHEIGHT)
+        .max_width(D_DESIGN_NAVIGATION_MAX_WIDTH)
+        .padding_xy(D_M3_COMP_LIST_LIST_ITEM_LEADING_SPACE, D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM)
+        .gap(D_M3_TOOLTIP_PADDING)
+        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM)
+        .background_color(th.colors.surface_container)
+        .align_items(.Stretch)
+    let tip = zrowui_ui.col<Msg>(rich_st, move rich_kids)
+        .with_key("${props.test_id}-tip")
+        .with_test_id("${props.test_id}-tip")
+        .with_role("tooltip")
+        .with_ax_label(a11y_label)
+        .with_transition(enter_t)
+        .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.92f32))
+        .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_scale(0.92f32))
+    if !props.anchor_id.is_empty() {
+        tip = tip.anchored_to(props.anchor_id, props.placement).on_dismiss(move on_dismiss).on_top()
+    }
+    with_elevation<Msg>(move tip, 2u32, th.dark)
+}
+
+// --- Snackbar ---
+
+/// Auto-dismiss timing policy for `SnackbarEntry`.
+@derive(Copy, Eq, Show)
+pub enum SnackbarDuration {
+    Indefinite,
+    Short,
+    Long,
+    Ms(u32),
+}
+
+pub fn SnackbarDuration.to_ms(d: SnackbarDuration) -> Option<u32> {
+    match d {
+        .Indefinite => .None,
+        .Short => .Some(1500u32),
+        .Long => .Some(2750u32),
+        .Ms(ms) => if ms == 0u32 { .None } else { .Some(ms) },
+    }
+}
+
+/// Reason why a snackbar was dismissed.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum SnackbarDismissReason {
+    Swipe,
+    Action,
+    Timeout,
+    Manual,
+    Consecutive,
+}
+
+/// Queued or currently displayed snackbar item.
+@derive(Eq, Show)
+pub struct SnackbarEntry {
+    pub id: str
+    pub message: str
+    pub action_label: str
+    pub show_close_icon: bool
+    pub duration: SnackbarDuration
+    pub swipe_enabled: bool
+    pub drag_dismiss_distance: f32
+}
+
+pub fn SnackbarEntry.new(id: str, message: str) -> SnackbarEntry {
+    SnackbarEntry {
+        id: id.clone(),
+        message: message.clone(),
+        action_label: "",
+        show_close_icon: false,
+        duration: .Long,
+        swipe_enabled: true,
+        drag_dismiss_distance: 0.5f32,
+    }
+}
+
+pub fn SnackbarEntry.with_action(move e: SnackbarEntry, label: str) -> SnackbarEntry {
+    e.action_label = label.clone()
+    e
+}
+
+pub fn SnackbarEntry.with_close_icon(move e: SnackbarEntry, on: bool) -> SnackbarEntry {
+    e.show_close_icon = on
+    e
+}
+
+pub fn SnackbarEntry.with_duration(move e: SnackbarEntry, d: SnackbarDuration) -> SnackbarEntry {
+    e.duration = d
+    e
+}
+
+pub fn SnackbarEntry.with_swipe_enabled(move e: SnackbarEntry, on: bool) -> SnackbarEntry {
+    e.swipe_enabled = on
+    e
+}
+
+pub fn SnackbarEntry.with_drag_dismiss_distance(move e: SnackbarEntry, frac: f32) -> SnackbarEntry {
+    e.drag_dismiss_distance = std.f32.clamp(frac, 0.1f32, 1.0f32)
+    e
+}
+
+/// State machine for Material 3 SnackbarManager (current + latest queued entry, timeout, swipe).
+@derive(Eq, Show)
+pub struct SnackbarState {
+    pub current: Option<SnackbarEntry>
+    pub queued: Option<SnackbarEntry>
+    pub shown: bool
+    pub exiting: bool
+    pub drag_x: f32
+    pub dragging: bool
+    pub elapsed_ms: u32
+    pub exit_elapsed_ms: u32
+    pub hovered: bool
+    pub focused: bool
+    pub last_dismiss_reason: Option<SnackbarDismissReason>
+    /// Stands at the bottom of the box it is in instead of the window.
+    pub contained: bool
+}
+
+pub fn SnackbarState.new() -> SnackbarState {
+    SnackbarState {
+        current: .None,
+        queued: .None,
+        shown: false,
+        exiting: false,
+        drag_x: 0.0f32,
+        dragging: false,
+        elapsed_ms: 0u32,
+        exit_elapsed_ms: 0u32,
+        hovered: false,
+        focused: false,
+        last_dismiss_reason: .None,
+        contained: false,
+    }
+}
+
+/// Shows `entry` immediately when idle, or queues it (retaining only the latest pending entry)
+/// and starts replacing the current snackbar with reason `Consecutive`.
+pub fn SnackbarState.enqueue(mut st: SnackbarState, move entry: SnackbarEntry) {
+    if st.current.is_none() {
+        st.current = .Some(move entry)
+        st.shown = true
+        st.exiting = false
+        st.drag_x = 0.0f32
+        st.dragging = false
+        st.elapsed_ms = 0u32
+        st.exit_elapsed_ms = 0u32
+        return
+    }
+    st.queued = .Some(move entry)
+    if st.shown && !st.exiting {
+        st.dismiss(.Consecutive)
+    } else if !st.exiting {
+        st.last_dismiss_reason = .Some(.Consecutive)
+        st.on_exit_finished()
+    }
+}
+
+/// Begins dismissing the current snackbar with `reason`.
+pub fn SnackbarState.dismiss(mut st: SnackbarState, reason: SnackbarDismissReason) {
+    st.last_dismiss_reason = .Some(reason)
+    st.dragging = false
+    if st.current.is_some() {
+        if !st.exiting {
+            st.exit_elapsed_ms = 0u32
+        }
+        st.shown = false
+        st.exiting = true
+    } else {
+        st.shown = false
+        st.exiting = false
+        st.exit_elapsed_ms = 0u32
+    }
+}
+
+/// Completes the exit transition and promotes `queued` into `current` if one is waiting.
+pub fn SnackbarState.on_exit_finished(mut st: SnackbarState) {
+    st.drag_x = 0.0f32
+    st.dragging = false
+    st.elapsed_ms = 0u32
+    st.exit_elapsed_ms = 0u32
+    let next_opt: Option<SnackbarEntry> = match st.queued {
+        .Some(next) => .Some(next.clone()),
+        .None => .None,
+    }
+    if next_opt is .Some(next) {
+        st.current = .Some(move next)
+        st.queued = .None
+        st.shown = true
+        st.exiting = false
+    } else {
+        st.current = .None
+        st.shown = false
+        st.exiting = false
+    }
+}
+
+pub fn SnackbarState.is_shown(st: SnackbarState) -> bool {
+    st.shown && st.current.is_some()
+}
+
+pub fn SnackbarState.is_shown_or_queued(st: SnackbarState) -> bool {
+    st.current.is_some() || st.queued.is_some()
+}
+
+/// Advances auto-dismiss timer by `dt_ms`, and advances exit completion (`180ms`) while exiting
+/// so queued snackbars promote even when callers do not invoke `on_exit_finished` manually.
+/// Returns `true` when timeout triggers dismissal.
+/// Keeps actionable snackbars open indefinitely while `touch_exploration` is active.
+pub fn SnackbarState.tick_ms(mut st: SnackbarState, dt_ms: u32, touch_exploration: bool) -> bool {
+    if st.exiting {
+        let exit_limit = 180u32
+        let next_exit = if st.exit_elapsed_ms >= exit_limit || exit_limit - st.exit_elapsed_ms <= dt_ms {
+            exit_limit
+        } else {
+            st.exit_elapsed_ms + dt_ms
+        }
+        st.exit_elapsed_ms = next_exit
+        if st.exit_elapsed_ms >= exit_limit {
+            st.on_exit_finished()
+        }
+        return false
+    }
+    if !st.shown || st.hovered || st.focused || st.dragging {
+        return false
+    }
+    let has_action = false
+    let limit_opt: Option<u32> = match st.current {
+        .Some(cur) => {
+            has_action = !cur.action_label.is_empty()
+            cur.duration.to_ms()
+        },
+        .None => return false,
+    }
+    if touch_exploration && has_action {
+        return false
+    }
+    let .Some(limit) = limit_opt else { return false }
+    let next_elapsed = if st.elapsed_ms >= limit || limit - st.elapsed_ms <= dt_ms { limit } else { st.elapsed_ms + dt_ms }
+    st.elapsed_ms = next_elapsed
+    if st.elapsed_ms >= limit {
+        st.dismiss(.Timeout)
+        return true
+    }
+    false
+}
+
+pub fn SnackbarState.drag_start(mut st: SnackbarState) {
+    st.dragging = true
+}
+
+/// Updates horizontal swipe offset clamped to the dismissal direction (`rtl` flips sign).
+pub fn SnackbarState.drag_move(mut st: SnackbarState, dx: f32, rtl: bool) {
+    if !st.dragging {
+        return
+    }
+    st.drag_x = if rtl { std.f32.min(0.0f32, dx) } else { std.f32.max(0.0f32, dx) }
+}
+
+/// Ends a swipe drag. Returns `true` when fling velocity or distance triggers swipe dismissal.
+pub fn SnackbarState.drag_end(mut st: SnackbarState, velocity_x: f32, bar_width: f32, rtl: bool) -> bool {
+    let sign = if rtl { -1.0f32 } else { 1.0f32 }
+    let fling = std.f32.abs(velocity_x) >= MINIMUM_FLING_VELOCITY
+    let distance = std.f32.max(0.0f32, st.drag_x * sign)
+    let threshold_frac = match st.current {
+        .Some(cur) => cur.drag_dismiss_distance,
+        .None => 0.5f32,
+    }
+    let swipe = if fling {
+        velocity_x * sign > 0.0f32
+    } else {
+        bar_width > 0.0f32 && distance >= bar_width * threshold_frac
+    }
+    st.dragging = false
+    if swipe {
+        st.drag_x = sign * std.f32.max(bar_width, distance)
+        st.dismiss(.Swipe)
+        return true
+    }
+    st.drag_x = 0.0f32
+    false
+}
+
+/// BaseTransientBottomBar.BehaviorDelegate fades between 10% and 60% of horizontal travel.
+pub fn snackbar_swipe_opacity(drag_x: f32, ref_width: f32) -> f32 {
+    let w = std.f32.max(1.0f32, ref_width)
+    let frac = std.f32.abs(drag_x) / w
+    if frac <= 0.1f32 {
+        return 1.0f32
+    }
+    if frac >= 0.6f32 {
+        return 0.0f32
+    }
+    1.0f32 - (frac - 0.1f32) / 0.5f32
+}
+
+/// Renders the bottom-anchored Material 3 Snackbar host on the top layer with enter/exit motion,
+/// responsive action/close controls (`beside`), swipe offset fade, and Escape dismissal.
+pub fn snackbar_host<Msg: std.Clone>(
+    th: MaterialTheme,
+    st: SnackbarState,
+    move on_action: Msg,
+    move on_dismiss: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    if !st.shown {
+        return feedback_empty_slot<Msg>("m3-snackbar-closed")
+    }
+    let .Some(entry) = st.current else { return feedback_empty_slot<Msg>("m3-snackbar-closed") }
+    let enter_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_LONG2.to_u16() }
+    let exit_ms = if th.reduced_motion { 0u16 } else { D_M3_SYS_MOTION_DURATION_MEDIUM1.to_u16() }
+    let enter_t = m3_emphasized_decel(enter_ms)
+    let exit_t = m3_emphasized_accel(exit_ms)
+    let msg_v = m3_text<Msg>(th, entry.message, .BodyMedium, th.colors.inverse_on_surface)
+        .merge_style(
+            zrowui_ui.Style.new()
+                .margin_xy(D_MTRL_SNACKBAR_MESSAGE_MARGIN_HORIZONTAL, D_DESIGN_SNACKBAR_PADDING_VERTICAL),
+        )
+        .with_test_id("m3-snackbar-message")
+    let ctrl_kids: Vec<zrowui_ui.View<Msg>> = []
+    if !entry.action_label.is_empty() {
+        let act_grp = "m3-snackbar-act"
+        ctrl_kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                    .padding_xy(D_M3_BTN_TEXT_BTN_PADDING_LEFT, 0.0f32)
+                    .border_radius(D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32)
+                    .clip(true)
+                    .justify_content(.Center)
+                    .align_items(.Center)
+                    .flex_shrink(0.0f32)
+                    .cursor(.Pointer),
+                [
+                    m3_state_layer<Msg>(act_grp, th.colors.inverse_primary, D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32, false, true),
+                    m3_text<Msg>(th, entry.action_label, .LabelLarge, th.colors.inverse_primary),
+                ],
+            ).with_key("m3-snackbar-action")
+                .with_test_id("m3-snackbar-action")
+                .with_role("button")
+                .with_ax_label(entry.action_label)
+                .group(act_grp)
+                .with_focusable(true)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .with_cue("press")
+                .on_click(move on_action),
+        )
+    }
+    if entry.show_close_icon {
+        let close_grp = "m3-snackbar-close"
+        ctrl_kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new()
+                    .size(D_MTRL_MIN_TOUCH_TARGET_SIZE, D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                    .border_radius(D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32)
+                    .clip(true)
+                    .justify_content(.Center)
+                    .align_items(.Center)
+                    .flex_shrink(0.0f32)
+                    .cursor(.Pointer),
+                [
+                    m3_state_layer<Msg>(close_grp, th.colors.inverse_on_surface, D_MTRL_MIN_TOUCH_TARGET_SIZE * 0.5f32, false, true),
+                    material_icon<Msg>(.Close, D_M3_COMP_ICON_BUTTON_SMALL_ICON_SIZE, th.colors.inverse_on_surface),
+                ],
+            ).with_key("m3-snackbar-close")
+                .with_test_id("m3-snackbar-close")
+                .with_role("button")
+                .with_ax_label("Close")
+                .group(close_grp)
+                .with_focusable(true)
+                .when(.FocusVisible, m3_focus_ring(th))
+                .with_cue("press")
+                .on_click(on_dismiss.clone()),
+        )
+    }
+    let bar_body: zrowui_ui.View<Msg> = if ctrl_kids.is_empty() {
+        move msg_v
+    } else {
+        let controls = zrowui_ui.box_view<Msg>(
+            th.row_style(zrowui_ui.Style.new().align_items(.Center).flex_shrink(0.0f32)),
+            move ctrl_kids,
+        ).with_key("m3-snackbar-controls")
+        zrowui_ui.beside<Msg>(
+            zrowui_ui.Style.new().width_pct(100.0f32).align_items(.Center).justify_content(.End),
+            112.0f32,
+            move msg_v,
+            move controls,
+        ).with_key("m3-snackbar-row")
+    }
+    let pad_start = D_MTRL_SNACKBAR_PADDING_HORIZONTAL
+    let pad_end = if entry.show_close_icon { 0.0f32 } else { D_MTRL_SNACKBAR_PADDING_HORIZONTAL }
+    let bar_st = zrowui_ui.Style.new()
+        .width_pct(100.0f32)
+        .max_width(D_DESIGN_SNACKBAR_MAX_WIDTH_WIDE)
+        .min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+        .padding_tblr(0.0f32, if th.rtl { pad_start } else { pad_end }, 0.0f32, if th.rtl { pad_end } else { pad_start })
+        .background_color(th.colors.inverse_surface)
+        .border_radius(D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL)
+        .opacity(snackbar_swipe_opacity(st.drag_x, 360.0f32))
+        .translate(st.drag_x, 0.0f32)
+        .pointer_events(.Auto)
+    let bar = zrowui_ui.box_view<Msg>(bar_st, [move bar_body])
+        .with_key("m3-snackbar-${entry.id}")
+        .with_test_id("m3-snackbar")
+        .with_role("status")
+        .with_ax_label(entry.message)
+        .on_key("Escape", on_dismiss.clone())
+    if entry.swipe_enabled {
+        bar = bar
+            .draggable("m3-snackbar", entry.id)
+            .on_drag_start(move on_drag_start)
+            .on_drag_move(move on_drag_move)
+            .on_drag_end(move on_drag_end)
+    }
+    bar = with_elevation<Msg>(move bar, 3u32, th.dark)
+    let host_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .left(D_M3_SNACKBAR_MARGIN)
+        .right(D_M3_SNACKBAR_MARGIN)
+        .bottom(D_M3_SNACKBAR_MARGIN)
+        .align_items(.Center)
+        .pointer_events(.BoxNone)
+    let host = zrowui_ui.box_view<Msg>(host_st, [move bar])
+        .with_key("m3-snackbar-host")
+        .with_test_id("m3-snackbar-host")
+        .with_transition(enter_t)
+        .with_enter(zrowui_engine.EnterMotion.fade().from_offset(0.0f32, 56.0f32))
+        .with_exit(zrowui_engine.ExitMotion.fade(exit_t).to_offset(0.0f32, 56.0f32))
+        .on_key("Escape", on_dismiss.clone())
+    if st.contained { host } else { host.on_top() }
+}

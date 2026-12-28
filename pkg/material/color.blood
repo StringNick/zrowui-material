@@ -1,0 +1,173 @@
+namespace zrowui_material
+
+// Material 3 color math: alpha composition, PorterDuff tint modes, linear-light interpolation,
+// WCAG 2.1 contrast ratio, and packed RGBA conversions for vector_builder.
+
+@derive(Copy, Eq, Show)
+pub enum TintMode {
+    SrcIn,
+    SrcOver,
+    SrcAtop,
+    Multiply,
+    Screen,
+    Add,
+}
+
+/// Converts a `Color` to opaque (alpha = 255).
+pub fn opaque_color(c: zrowui_core_tree.Color) -> zrowui_core_tree.Color {
+    zrowui_core_tree.Color.new(c.r, c.g, c.b, 255u8)
+}
+
+/// Multiplies `ink`'s existing alpha by `opacity` in `[0.0, 1.0]`, matching `MaterialColors.compositeARGBWithAlpha`.
+pub fn alpha(ink: zrowui_core_tree.Color, opacity: f32) -> zrowui_core_tree.Color {
+    let clamped = std.f32.clamp(opacity, 0.0f32, 1.0f32)
+    let coverage = std.f32.round(clamped * 255.0f32).to_u32()
+    let a = (ink.a.to_u32() * coverage) / 255u32
+    zrowui_core_tree.Color.new(ink.r, ink.g, ink.b, a.to_u8())
+}
+
+/// Packs a `Color` into little-endian RGBA bytes (`r | g<<8 | b<<16 | a<<24`) for `zrowui_core_anim.vector_builder_*`.
+@overflow(wrap)
+pub fn color_to_vec_rgba(c: zrowui_core_tree.Color) -> u32 {
+    c.r.to_u32() | (c.g.to_u32() << 8u32) | (c.b.to_u32() << 16u32) | (c.a.to_u32() << 24u32)
+}
+
+/// Unpacks a `0xRRGGBB` opaque hex value into a `Color`.
+pub fn hex_color(rgb_hex: u32) -> zrowui_core_tree.Color {
+    zrowui_ui.hex(rgb_hex)
+}
+
+/// Composites `fg` over opaque or translucent `bg` using straight-alpha PorterDuff SrcOver.
+pub fn composite_over(fg: zrowui_core_tree.Color, bg: zrowui_core_tree.Color) -> zrowui_core_tree.Color {
+    let sa = fg.a.to_f32() / 255.0f32
+    let da = bg.a.to_f32() / 255.0f32
+    let out_a = sa + da * (1.0f32 - sa)
+    if out_a <= 0.0001f32 { return zrowui_ui.transparent() }
+    let r = (fg.r.to_f32() * sa + bg.r.to_f32() * da * (1.0f32 - sa)) / out_a
+    let g = (fg.g.to_f32() * sa + bg.g.to_f32() * da * (1.0f32 - sa)) / out_a
+    let b = (fg.b.to_f32() * sa + bg.b.to_f32() * da * (1.0f32 - sa)) / out_a
+    zrowui_core_tree.Color.new(
+        std.f32.clamp(std.f32.round(r), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(g), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(b), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(out_a * 255.0f32), 0.0f32, 255.0f32).to_u8(),
+    )
+}
+
+/// Composites a state layer tint over a surface color at `opacity` (Material 3 state layers).
+pub fn state_layer_over(base: zrowui_core_tree.Color, ink: zrowui_core_tree.Color, opacity: f32) -> zrowui_core_tree.Color {
+    composite_over(alpha(ink, opacity), base)
+}
+
+fn combine_pd(s: f32, d: f32, sa: f32, da: f32, mode: TintMode) -> f32 {
+    match mode {
+        .SrcIn => s * da,
+        .SrcOver => s + (1.0f32 - sa) * d,
+        .SrcAtop => s * da + (1.0f32 - sa) * d,
+        .Multiply => s * d,
+        .Screen => s + d - s * d,
+        .Add => std.f32.min(1.0f32, s + d),
+    }
+}
+
+/// Applies Android PorterDuff tint equations (premultiplied channels converted back to straight RGBA).
+pub fn tint_paint(base: zrowui_core_tree.Color, tint: Option<zrowui_core_tree.Color>, mode: TintMode) -> zrowui_core_tree.Color {
+    let .Some(src) = tint else { return base }
+    if mode == .SrcIn && base.r == 255u8 && base.g == 255u8 && base.b == 255u8 && base.a == 255u8 {
+        return src
+    }
+    let sa = src.a.to_f32() / 255.0f32
+    let da = base.a.to_f32() / 255.0f32
+    let out_a = combine_pd(sa, da, sa, da, mode)
+    if out_a <= 0.0001f32 { return zrowui_ui.transparent() }
+    let r = combine_pd(src.r.to_f32() / 255.0f32 * sa, base.r.to_f32() / 255.0f32 * da, sa, da, mode) / out_a
+    let g = combine_pd(src.g.to_f32() / 255.0f32 * sa, base.g.to_f32() / 255.0f32 * da, sa, da, mode) / out_a
+    let b = combine_pd(src.b.to_f32() / 255.0f32 * sa, base.b.to_f32() / 255.0f32 * da, sa, da, mode) / out_a
+    zrowui_core_tree.Color.new(
+        std.f32.clamp(std.f32.round(r * 255.0f32), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(g * 255.0f32), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(b * 255.0f32), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(out_a * 255.0f32), 0.0f32, 255.0f32).to_u8(),
+    )
+}
+
+/// Android `ArgbEvaluatorCompat`: interpolates RGB in linear light (gamma 2.2) and alpha linearly.
+pub fn interpolate_color(start: zrowui_core_tree.Color, end: zrowui_core_tree.Color, fraction: f32) -> zrowui_core_tree.Color {
+    if start == end || fraction <= 0.0f32 { return start }
+    if fraction >= 1.0f32 { return end }
+    let inv = 1.0f32 - fraction
+    let r = std.f32.pow(std.f32.pow(start.r.to_f32() / 255.0f32, 2.2f32) * inv + std.f32.pow(end.r.to_f32() / 255.0f32, 2.2f32) * fraction, 1.0f32 / 2.2f32) * 255.0f32
+    let g = std.f32.pow(std.f32.pow(start.g.to_f32() / 255.0f32, 2.2f32) * inv + std.f32.pow(end.g.to_f32() / 255.0f32, 2.2f32) * fraction, 1.0f32 / 2.2f32) * 255.0f32
+    let b = std.f32.pow(std.f32.pow(start.b.to_f32() / 255.0f32, 2.2f32) * inv + std.f32.pow(end.b.to_f32() / 255.0f32, 2.2f32) * fraction, 1.0f32 / 2.2f32) * 255.0f32
+    let a = start.a.to_f32() + (end.a.to_f32() - start.a.to_f32()) * fraction
+    zrowui_core_tree.Color.new(
+        std.f32.clamp(std.f32.round(r), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(g), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(b), 0.0f32, 255.0f32).to_u8(),
+        std.f32.clamp(std.f32.round(a), 0.0f32, 255.0f32).to_u8(),
+    )
+}
+
+fn srgb_channel_lum(c: u8) -> f32 {
+    let s = c.to_f32() / 255.0f32
+    if s <= 0.03928f32 { s / 12.92f32 } else { std.f32.pow((s + 0.055f32) / 1.055f32, 2.4f32) }
+}
+
+/// WCAG 2.1 relative luminance in `[0.0, 1.0]`.
+pub fn relative_luminance(c: zrowui_core_tree.Color) -> f32 {
+    0.2126f32 * srgb_channel_lum(c.r) + 0.7152f32 * srgb_channel_lum(c.g) + 0.0722f32 * srgb_channel_lum(c.b)
+}
+
+/// WCAG 2.1 contrast ratio in `[1.0, 21.0]`.
+pub fn contrast_ratio(a: zrowui_core_tree.Color, b: zrowui_core_tree.Color) -> f32 {
+    let la = relative_luminance(a)
+    let lb = relative_luminance(b)
+    let hi = std.f32.max(la, lb)
+    let lo = std.f32.min(la, lb)
+    (hi + 0.05f32) / (lo + 0.05f32)
+}
+
+/// Material 3 elevation shadow token helper (levels 0..=5).
+pub fn apply_elevation(move st: zrowui_ui.Style, level: u32, is_dark: bool) -> zrowui_ui.Style {
+    let a = if is_dark { 0.42f32 } else { 0.16f32 }
+    match level {
+        0u32 => st,
+        1u32 => st.shadow(0.0f32, 1.0f32, 3.0f32, 0.0f32, alpha(zrowui_ui.hex(0x000000u32), a)),
+        2u32 => st.shadow(0.0f32, 2.0f32, 6.0f32, 0.0f32, alpha(zrowui_ui.hex(0x000000u32), a * 1.15f32)),
+        3u32 => st.shadow(0.0f32, 4.0f32, 10.0f32, 0.0f32, alpha(zrowui_ui.hex(0x000000u32), a * 1.25f32)),
+        4u32 => st.shadow(0.0f32, 6.0f32, 14.0f32, 0.0f32, alpha(zrowui_ui.hex(0x000000u32), a * 1.35f32)),
+        _ => st.shadow(0.0f32, 8.0f32, 20.0f32, 0.0f32, alpha(zrowui_ui.hex(0x000000u32), a * 1.5f32)),
+    }
+}
+
+/// Multi-layer Android ambient + key shadow attached to a `View<Msg>`.
+pub fn with_elevation<Msg>(move v: zrowui_ui.View<Msg>, level: u32, is_dark: bool) -> zrowui_ui.View<Msg> {
+    let base_a = if is_dark { 110.0f32 } else { 38.0f32 }
+    let key_a = (base_a * 1.1f32).to_u8()
+    let amb_a = (base_a * 0.65f32).to_u8()
+    let black_k = zrowui_ui.rgba(0u8, 0u8, 0u8, key_a)
+    let black_a = zrowui_ui.rgba(0u8, 0u8, 0u8, amb_a)
+    match level {
+        0u32 => v,
+        1u32 => v.with_shadows([
+            zrowui_ui.BoxShadow.outer(0.0f32, 1.0f32, 2.0f32, 0.0f32, black_k),
+            zrowui_ui.BoxShadow.outer(0.0f32, 1.0f32, 3.0f32, 1.0f32, black_a),
+        ]),
+        2u32 => v.with_shadows([
+            zrowui_ui.BoxShadow.outer(0.0f32, 1.0f32, 2.0f32, 0.0f32, black_k),
+            zrowui_ui.BoxShadow.outer(0.0f32, 2.0f32, 6.0f32, 2.0f32, black_a),
+        ]),
+        3u32 => v.with_shadows([
+            zrowui_ui.BoxShadow.outer(0.0f32, 1.0f32, 3.0f32, 0.0f32, black_k),
+            zrowui_ui.BoxShadow.outer(0.0f32, 4.0f32, 8.0f32, 3.0f32, black_a),
+        ]),
+        4u32 => v.with_shadows([
+            zrowui_ui.BoxShadow.outer(0.0f32, 2.0f32, 3.0f32, 0.0f32, black_k),
+            zrowui_ui.BoxShadow.outer(0.0f32, 6.0f32, 10.0f32, 4.0f32, black_a),
+        ]),
+        _ => v.with_shadows([
+            zrowui_ui.BoxShadow.outer(0.0f32, 4.0f32, 4.0f32, 0.0f32, black_k),
+            zrowui_ui.BoxShadow.outer(0.0f32, 8.0f32, 12.0f32, 6.0f32, black_a),
+        ]),
+    }
+}

@@ -1,0 +1,354 @@
+namespace zrowui_material_gallery_views
+
+// What the gallery knows and what changes it. How it looks: shell.blood, overview.blood and the demos.
+
+pub struct GalleryState {
+    pub dark: bool
+    pub contrast: zrowui_material.ContrastLevel
+    pub rtl: bool
+    pub reduced_motion: bool
+    pub font_scale_idx: u64
+    pub selected: Option<DemoId>
+    pub sidebar_open: bool
+    pub show_api_panel: bool
+    pub search_open: bool
+    pub search_query: str
+    pub search_cat: Option<GalleryCategory>
+    pub search_highlight: u64
+    pub focused_api: str
+    pub settings_open: bool
+    /// The time of the last tick, 0 when nothing moved by itself then.
+    pub last_ms: u64
+    pub overview_st: OverviewState
+    pub actions_st: ActionsDemosState
+    pub selection_st: SelectionDemosState
+    pub fields_st: FieldsDemosState
+    pub range_st: RangeDemosState
+    pub nav_st: NavDemosState
+    pub overlays_st: OverlaysDemosState
+    pub feedback_st: FeedbackDemosState
+    pub content_st: ContentDemosState
+    pub pickers_st: PickersDemosState
+}
+
+pub const FONT_SCALES: [f32; 5] = [1.0f32, 1.15f32, 1.3f32, 1.5f32, 2.0f32]
+
+pub fn GalleryState.init() -> GalleryState {
+    GalleryState {
+        dark: false,
+        contrast: .Standard,
+        rtl: false,
+        reduced_motion: false,
+        font_scale_idx: 0u64,
+        selected: .None,
+        sidebar_open: false,
+        show_api_panel: true,
+        search_open: false,
+        search_query: "",
+        search_cat: .None,
+        search_highlight: 0u64,
+        focused_api: "",
+        settings_open: false,
+        last_ms: 0u64,
+        overview_st: OverviewState.init(),
+        actions_st: ActionsDemosState.init(),
+        selection_st: SelectionDemosState.init(),
+        fields_st: FieldsDemosState.init(),
+        range_st: RangeDemosState.init(),
+        nav_st: NavDemosState.init(),
+        overlays_st: OverlaysDemosState.init(),
+        feedback_st: FeedbackDemosState.init(),
+        content_st: ContentDemosState.init(),
+        pickers_st: PickersDemosState.init(),
+    }
+}
+
+pub fn GalleryState.theme(st: GalleryState) -> zrowui_material.MaterialTheme {
+    let sc = FONT_SCALES[st.font_scale_idx % 5u64]
+    zrowui_material.MaterialTheme.new(st.dark, st.contrast)
+        .with_rtl(st.rtl)
+        .with_reduced_motion(st.reduced_motion)
+        .with_font_scale(sc)
+}
+
+pub enum GalleryMsg {
+    GoOverview,
+    OpenDemo { index: u64 },
+    ToggleSidebar,
+    CloseSidebar,
+    ToggleTheme,
+    CycleContrast,
+    ToggleRtl,
+    ToggleReducedMotion,
+    CycleFontScale,
+    ToggleApiPanel,
+    SelectApi { name: str },
+    OpenSearch,
+    CloseSearch,
+    SearchChanged,
+    SearchSubmit,
+    SearchKey,
+    SearchFilterCat { idx: u64 },
+    SearchClearCat,
+    SelectSearchHit { demo_idx: u64, matched_api: str },
+    Nothing,
+    SetDark(bool),
+    SetContrast(u64),
+    SetRtl(bool),
+    FontSmaller,
+    FontLarger,
+    ToggleSettings,
+    CloseSettings,
+    Overview(OverviewMsg),
+    Actions(ActionsDemosMsg),
+    Selection(SelectionDemosMsg),
+    Fields(FieldsDemosMsg),
+    Range(RangeDemosMsg),
+    Nav(NavDemosMsg),
+    Overlays(OverlaysDemosMsg),
+    Feedback(FeedbackDemosMsg),
+    Content(ContentDemosMsg),
+    Pickers(PickersDemosMsg),
+}
+
+// Non-capturing lifting helpers for `View.map` / `fn(u64) -> GalleryMsg`
+fn gal_open_demo_msg(idx: u64) -> GalleryMsg { .OpenDemo { index: idx } }
+fn gal_search_cat_msg(idx: u64) -> GalleryMsg { .SearchFilterCat { idx: idx } }
+fn gal_wrap_overview(move m: OverviewMsg) -> GalleryMsg {
+    match move m {
+        .Open(idx) => .OpenDemo { index: idx },
+        other => .Overview(move other),
+    }
+}
+fn gal_wrap_actions(move m: ActionsDemosMsg) -> GalleryMsg { .Actions(move m) }
+fn gal_wrap_selection(move m: SelectionDemosMsg) -> GalleryMsg { .Selection(move m) }
+fn gal_wrap_fields(move m: FieldsDemosMsg) -> GalleryMsg { .Fields(move m) }
+fn gal_wrap_range(move m: RangeDemosMsg) -> GalleryMsg { .Range(move m) }
+fn gal_wrap_nav(move m: NavDemosMsg) -> GalleryMsg { .Nav(move m) }
+fn gal_wrap_overlays(move m: OverlaysDemosMsg) -> GalleryMsg { .Overlays(move m) }
+fn gal_wrap_feedback(move m: FeedbackDemosMsg) -> GalleryMsg { .Feedback(move m) }
+fn gal_wrap_content(move m: ContentDemosMsg) -> GalleryMsg { .Content(move m) }
+fn gal_wrap_pickers(move m: PickersDemosMsg) -> GalleryMsg { .Pickers(move m) }
+
+pub fn update_gallery(mut st: GalleryState, move msg: GalleryMsg, move ev: zrowui_ui.UiEvent) -> bool {
+    match move msg {
+        .GoOverview => {
+            st.selected = .None
+            st.sidebar_open = false
+            st.focused_api = ""
+            true
+        },
+        .OpenDemo { index } => {
+            if index < DEMO_COUNT {
+                st.selected = .Some(ALL_DEMOS[index])
+                st.sidebar_open = false
+                st.focused_api = ""
+            }
+            true
+        },
+        .ToggleSidebar => {
+            st.sidebar_open = !st.sidebar_open
+            true
+        },
+        .CloseSidebar => {
+            st.sidebar_open = false
+            true
+        },
+        .ToggleTheme => {
+            st.dark = !st.dark
+            true
+        },
+        .CycleContrast => {
+            st.contrast = st.contrast.next()
+            true
+        },
+        .ToggleRtl => {
+            st.rtl = !st.rtl
+            true
+        },
+        .ToggleReducedMotion => {
+            st.reduced_motion = !st.reduced_motion
+            true
+        },
+        .CycleFontScale => {
+            st.font_scale_idx = (st.font_scale_idx + 1u64) % 5u64
+            true
+        },
+        .ToggleApiPanel => {
+            st.show_api_panel = !st.show_api_panel
+            true
+        },
+        .SelectApi { name } => {
+            st.focused_api = move name
+            st.show_api_panel = true
+            true
+        },
+        .OpenSearch => {
+            st.search_query = ""
+            st.search_open = true
+            st.settings_open = false
+            st.sidebar_open = false
+            st.search_highlight = 0u64
+            true
+        },
+        .CloseSearch => {
+            st.search_open = false
+            true
+        },
+        .SearchChanged => {
+            st.search_query = move ev.value
+            st.search_highlight = 0u64
+            true
+        },
+        .SearchSubmit => {
+            let hits = search_catalog(st.search_query, st.search_cat)
+            if !hits.is_empty() {
+                let pick = if st.search_highlight < hits.len() { st.search_highlight } else { 0u64 }
+                st.selected = .Some(hits[pick].demo)
+                st.focused_api = hits[pick].matched_api.clone()
+                st.search_open = false
+                st.sidebar_open = false
+            }
+            true
+        },
+        .SearchKey => {
+            let hits = search_catalog(st.search_query, st.search_cat)
+            if ev.key == "Escape" {
+                st.search_open = false
+                return true
+            }
+            if hits.is_empty() { return false }
+            let n = hits.len()
+            if ev.key == "ArrowDown" {
+                st.search_highlight = (st.search_highlight + 1u64) % n
+                true
+            } else if ev.key == "ArrowUp" {
+                st.search_highlight = if st.search_highlight == 0u64 { n - 1u64 } else { st.search_highlight - 1u64 }
+                true
+            } else {
+                false
+            }
+        },
+        .SearchFilterCat { idx } => {
+            if idx < CATEGORY_COUNT {
+                let target = ALL_CATEGORIES[idx]
+                if st.search_cat is .Some(cur) {
+                    st.search_cat = if cur == target { .None } else { .Some(target) }
+                } else {
+                    st.search_cat = .Some(target)
+                }
+                st.search_highlight = 0u64
+            }
+            true
+        },
+        .SearchClearCat => {
+            st.search_cat = .None
+            st.search_highlight = 0u64
+            true
+        },
+        .SelectSearchHit { demo_idx, matched_api } => {
+            if demo_idx < DEMO_COUNT {
+                st.selected = .Some(ALL_DEMOS[demo_idx])
+                st.focused_api = move matched_api
+                st.search_open = false
+                st.sidebar_open = false
+            }
+            true
+        },
+        .Nothing => false,
+        .SetDark(on) => { st.dark = on; true },
+        .SetContrast(i) => {
+            st.contrast = if i == 1u64 { .Medium } else if i == 2u64 { .High } else { .Standard }
+            true
+        },
+        .SetRtl(on) => { st.rtl = on; true },
+        .FontSmaller => {
+            if st.font_scale_idx > 0u64 { st.font_scale_idx -= 1u64 }
+            true
+        },
+        .FontLarger => {
+            if st.font_scale_idx < 4u64 { st.font_scale_idx += 1u64 }
+            true
+        },
+        .ToggleSettings => { st.settings_open = !st.settings_open; true },
+        .CloseSettings => { st.settings_open = false; true },
+        .Overview(m) => update_overview(mut st.overview_st, move m, move ev),
+        .Actions(m) => update_actions_demos(mut st.actions_st, move m, move ev),
+        .Selection(m) => update_selection_demos(mut st.selection_st, move m, move ev),
+        .Fields(m) => update_fields_demos(mut st.fields_st, move m, move ev),
+        .Range(m) => update_range_demos(mut st.range_st, move m, move ev),
+        .Nav(m) => update_nav_demos(mut st.nav_st, move m, move ev),
+        .Overlays(m) => update_overlays_demos(mut st.overlays_st, move m, move ev),
+        .Feedback(m) => update_feedback_demos(mut st.feedback_st, move m, move ev),
+        .Content(m) => update_content_demos(mut st.content_st, move m, move ev),
+        .Pickers(m) => update_pickers_demos(mut st.pickers_st, move m, move ev),
+    }
+}
+
+/// The demo by itself, without the gallery around it, or the first card of the overview when no demo is open. For pictures.
+pub fn view_piece(st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    let th = st.theme()
+    if st.selected is .Some(demo) { return demo_content_view(th, demo, st) }
+    ovw_hero(th, st.overview_st).map<OverviewMsg, GalleryMsg>(gal_wrap_overview)
+}
+
+fn demo_content_view(th: zrowui_material.MaterialTheme, demo: DemoId, st: GalleryState) -> zrowui_ui.View<GalleryMsg> {
+    match demo {
+        .Buttons | .IconButtons | .ButtonGroups | .SplitButtons | .SegmentedButtons
+        | .FloatingActionButtons | .ExtendedFABs | .FABMenu | .Toolbars => {
+            view_demo_actions(th, demo, st.actions_st).map<ActionsDemosMsg, GalleryMsg>(gal_wrap_actions)
+        },
+        .Switches | .Checkboxes | .RadioButtons | .Chips => {
+            view_demo_selection(th, demo, st.selection_st).map<SelectionDemosMsg, GalleryMsg>(gal_wrap_selection)
+        },
+        .TextFields | .SearchBar => {
+            view_demo_fields(th, demo, st.fields_st).map<FieldsDemosMsg, GalleryMsg>(gal_wrap_fields)
+        },
+        .LoadingIndicator | .ProgressIndicators | .Sliders => {
+            view_demo_range(th, demo, st.range_st).map<RangeDemosMsg, GalleryMsg>(gal_wrap_range)
+        },
+        .AppBar | .BottomAppBar | .NavigationBar | .NavigationDrawer | .NavigationRail | .Tabs => {
+            view_demo_navigation(th, demo, st.nav_st).map<NavDemosMsg, GalleryMsg>(gal_wrap_nav)
+        },
+        .Dialogs | .BottomSheets | .SideSheets => {
+            view_demo_overlays(th, demo, st.overlays_st).map<OverlaysDemosMsg, GalleryMsg>(gal_wrap_overlays)
+        },
+        .Menus | .Tooltips | .Snackbars => {
+            view_demo_feedback(th, demo, st.feedback_st).map<FeedbackDemosMsg, GalleryMsg>(gal_wrap_feedback)
+        },
+        .Cards | .Lists | .Badges | .Dividers | .Carousel => {
+            view_demo_content(th, demo, st.content_st).map<ContentDemosMsg, GalleryMsg>(gal_wrap_content)
+        },
+        .DatePickers | .TimePickers | .Typography => {
+            view_demo_pickers(th, demo, st.pickers_st).map<PickersDemosMsg, GalleryMsg>(gal_wrap_pickers)
+        },
+    }
+}
+
+/// Whether something on this page moves by itself or waits for its time: then `gallery_tick` has to come with every frame.
+pub fn gallery_wants_tick(st: GalleryState) -> bool {
+    let .Some(demo) = st.selected else { return false }
+    match demo {
+        .LoadingIndicator => !st.reduced_motion && st.range_st.moves(),
+        .Snackbars => st.feedback_st.snack_st.is_shown_or_queued(),
+        _ => false,
+    }
+}
+
+/// Moves the clock of the page to `now_ms`. Returns whether it has to be drawn again.
+pub fn gallery_tick(mut st: GalleryState, now_ms: u64) -> bool {
+    if !gallery_wants_tick(st) {
+        st.last_ms = 0u64
+        return false
+    }
+    let before = st.last_ms
+    st.last_ms = now_ms
+    if before == 0u64 || now_ms <= before { return false }
+    // After a pause (the page was not in front) nothing jumps.
+    let gone = now_ms - before
+    let dt = if gone > 100u64 { 100u32 } else { gone.to_u32() }
+    if st.selected == .Some(.LoadingIndicator) { return st.range_st.advance(dt.to_f32()) }
+    let was = st.feedback_st.snack_st.is_shown()
+    let _ = st.feedback_st.snack_st.tick_ms(dt, false)
+    was != st.feedback_st.snack_st.is_shown() || st.feedback_st.snack_st.exiting
+}

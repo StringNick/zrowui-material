@@ -1,0 +1,764 @@
+namespace zrowui_material
+
+// Material 3 Carousel: MultiBrowse, Hero, Uncontained, and FullScreen keyline strategies,
+// Start/Center alignment, Horizontal/Vertical orientation, RTL mirroring, smooth spring layout
+// transitions, VelocityTracker drag/fling snapping, prev/next controls, and keyboard arrows.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CarouselStrategy {
+    MultiBrowse,
+    Uncontained,
+    Hero,
+    FullScreen,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CarouselAlignment {
+    Start,
+    Center,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CarouselOrientation {
+    Horizontal,
+    Vertical,
+}
+
+@derive(Eq, Show)
+pub struct CarouselItem {
+    pub id: str
+    pub title: str
+    pub subtitle: str
+    pub color_hex: u32
+    pub accent_hex: u32
+    pub icon: Option<IconId>
+}
+
+pub fn CarouselItem.new(
+    id: str,
+    title: str,
+    subtitle: str,
+    color_hex: u32,
+    accent_hex: u32,
+    icon: Option<IconId>,
+) -> CarouselItem {
+    CarouselItem {
+        id: id.clone(),
+        title: title.clone(),
+        subtitle: subtitle.clone(),
+        color_hex: color_hex,
+        accent_hex: accent_hex,
+        icon: icon,
+    }
+}
+
+@derive(Eq, Show)
+pub struct CarouselProps {
+    pub test_id: str
+    pub label: str
+    pub strategy: CarouselStrategy
+    pub alignment: CarouselAlignment
+    pub orientation: CarouselOrientation
+    pub item_width: f32
+    pub item_height: f32
+    pub item_spacing: f32
+    pub show_controls: bool
+    pub allow_fling: bool
+    pub rtl: bool
+    pub viewport_extent: f32
+}
+
+pub fn CarouselProps.new(test_id: str, strategy: CarouselStrategy) -> CarouselProps {
+    CarouselProps {
+        test_id: test_id.clone(),
+        label: "Carousel",
+        strategy: strategy,
+        alignment: .Start,
+        orientation: .Horizontal,
+        item_width: 150.0f32,
+        item_height: 196.0f32,
+        item_spacing: D_MTRL_CARD_SPACING,
+        show_controls: true,
+        allow_fling: true,
+        rtl: false,
+        viewport_extent: 560.0f32,
+    }
+}
+
+pub fn CarouselProps.with_alignment(move p: CarouselProps, a: CarouselAlignment) -> CarouselProps {
+    p.alignment = a
+    p
+}
+
+pub fn CarouselProps.with_orientation(move p: CarouselProps, o: CarouselOrientation) -> CarouselProps {
+    p.orientation = o
+    p
+}
+
+pub fn CarouselProps.with_item_height(move p: CarouselProps, h: f32) -> CarouselProps {
+    p.item_height = std.f32.max(56.0f32, h)
+    p
+}
+
+pub fn CarouselProps.with_item_width(move p: CarouselProps, w: f32) -> CarouselProps {
+    p.item_width = std.f32.max(40.0f32, w)
+    p
+}
+
+pub fn CarouselProps.with_spacing(move p: CarouselProps, sp: f32) -> CarouselProps {
+    p.item_spacing = std.f32.max(0.0f32, sp)
+    p
+}
+
+pub fn CarouselProps.with_controls(move p: CarouselProps, show: bool) -> CarouselProps {
+    p.show_controls = show
+    p
+}
+
+pub fn CarouselProps.with_allow_fling(move p: CarouselProps, allow: bool) -> CarouselProps {
+    p.allow_fling = allow
+    p
+}
+
+pub fn CarouselProps.with_rtl(move p: CarouselProps, rtl: bool) -> CarouselProps {
+    p.rtl = rtl
+    p
+}
+
+pub fn CarouselProps.with_viewport_extent(move p: CarouselProps, extent: f32) -> CarouselProps {
+    p.viewport_extent = std.f32.max(120.0f32, extent)
+    p
+}
+
+/// Resolved Material 3 keyline arrangement (large focal width + preview widths).
+@derive(Copy, Eq, Show)
+pub struct CarouselArrangement {
+    pub large: f32
+    pub medium: f32
+    pub small: f32
+    pub count: u64
+    pub medium_count: u64
+    pub small_count: u64
+    pub centered: bool
+}
+
+fn try_fit_arrangement(
+    total: u64,
+    extent: f32,
+    target: f32,
+    min_small: f32,
+    max_small: f32,
+    small_target: f32,
+    medium_target: f32,
+    hero: bool,
+    sides: u64,
+) -> Option<CarouselArrangement> {
+    let sides_f = sides.to_f32()
+    let min_c = std.f32.max(1.0f32, std.f32.floor((extent - (max_small + (if hero { 0.0f32 } else { medium_target })) * sides_f) / target)).to_u64()
+    let max_c = std.f32.max(1.0f32, std.f32.ceil(extent / target)).to_u64()
+    let best: Option<CarouselArrangement> = .None
+    let best_cost = 1.0e20f32
+    let priority = 0.0f32
+    let i = min_c
+    while i <= max_c {
+        let count = if hero { i } else { max_c + min_c - i }
+        for mc_idx in 0u64..2u64 {
+            let medium_count = if hero {
+                if mc_idx == 0u64 { 0u64 } else { sides }
+            } else {
+                if mc_idx == 0u64 { sides } else { 0u64 }
+            }
+            priority += 1.0f32
+            if count + medium_count + sides <= total && count > 0u64 {
+                let cf = count.to_f32()
+                let mf = medium_count.to_f32()
+                let raw_small = (extent - target * cf - medium_target * mf) / sides_f
+                let small = std.f32.clamp(raw_small, min_small, max_small)
+                let large = (extent - small * (sides_f + mf * 0.5f32)) / (cf + mf * 0.5f32)
+                let medium = (large + small) * 0.5f32
+                if medium_count > 0u64 {
+                    let flex = medium * mf * 0.1f32
+                    let shift = std.f32.clamp((target - large) * cf, -flex, flex)
+                    large += shift / cf
+                    medium -= shift / mf
+                }
+                let valid = large > small && (medium_count == 0u64 || (large > medium && medium > small))
+                if valid {
+                    let score = std.f32.abs(large - target) * priority
+                    if score < best_cost {
+                        best_cost = score
+                        best = .Some(CarouselArrangement {
+                            large: large,
+                            medium: medium,
+                            small: small,
+                            count: count,
+                            medium_count: medium_count,
+                            small_count: sides,
+                            centered: sides == 2u64,
+                        })
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    let _ = small_target
+    best
+}
+
+/// Computes Android `Arrangement.fit` keylines for the requested strategy and viewport extent.
+pub fn carousel_arrange(
+    total: u64,
+    extent: f32,
+    cross_size: f32,
+    item_size: f32,
+    spacing: f32,
+    strategy: CarouselStrategy,
+    alignment: CarouselAlignment,
+) -> CarouselArrangement {
+    let min_small = D_M3_CAROUSEL_SMALL_ITEM_SIZE_MIN + spacing
+    let max_small = D_M3_CAROUSEL_SMALL_ITEM_SIZE_MAX + spacing
+    let anchor = D_M3_CAROUSEL_GONE_SIZE + spacing
+    let hero = strategy == .Hero
+    let measured = if hero {
+        std.f32.max(D_M3_CAROUSEL_SMALL_ITEM_SIZE_MIN, cross_size * 1.6f32)
+    } else {
+        std.f32.max(D_M3_CAROUSEL_SMALL_ITEM_SIZE_MIN, item_size)
+    }
+    let target = std.f32.min(extent, measured + spacing)
+    let single = CarouselArrangement {
+        large: extent,
+        medium: 0.0f32,
+        small: 0.0f32,
+        count: 1u64,
+        medium_count: 0u64,
+        small_count: 0u64,
+        centered: false,
+    }
+    if extent <= 0.0f32 || total == 0u64 || strategy == .FullScreen {
+        return single
+    }
+    if strategy == .Uncontained {
+        let count = std.f32.floor(extent / std.f32.max(1.0f32, target)).to_u64()
+        if count > total { count = total }
+        if count == 0u64 { count = 1u64 }
+        let rest = std.f32.max(0.0f32, extent - count.to_f32() * target)
+        if alignment == .Center && rest > 0.0f32 && count + 2u64 <= total {
+            let preview = std.f32.clamp(rest * 1.5f32, min_small, target)
+            return CarouselArrangement {
+                large: target,
+                medium: preview,
+                small: 0.0f32,
+                count: count,
+                medium_count: 2u64,
+                small_count: 0u64,
+                centered: true,
+            }
+        }
+        let threshold = target * 0.85f32
+        let medium = std.f32.max(rest * 1.5f32, anchor)
+        let preview = std.f32.min(target, if medium > threshold { std.f32.max(threshold, rest * 1.2f32) } else { medium })
+        let has_preview = rest > 0.0f32 && count < total
+        return CarouselArrangement {
+            large: target,
+            medium: if has_preview { preview } else { 0.0f32 },
+            small: 0.0f32,
+            count: count,
+            medium_count: if has_preview { 1u64 } else { 0u64 },
+            small_count: 0u64,
+            centered: false,
+        }
+    }
+    if total <= 1u64 || extent <= min_small * 2.0f32 {
+        return single
+    }
+    if total.to_f32() * target <= extent {
+        return CarouselArrangement {
+            large: extent / total.to_f32(),
+            medium: 0.0f32,
+            small: 0.0f32,
+            count: total,
+            medium_count: 0u64,
+            small_count: 0u64,
+            centered: false,
+        }
+    }
+    let small_target = std.f32.clamp(measured / 3.0f32 + spacing, min_small, max_small)
+    let medium_target = (target + small_target) * 0.5f32
+    if alignment == .Center {
+        if try_fit_arrangement(total, extent, target, min_small, max_small, small_target, medium_target, hero, 2u64) is .Some(a) {
+            return a
+        }
+    }
+    if try_fit_arrangement(total, extent, target, min_small, max_small, small_target, medium_target, hero, 1u64) is .Some(a) {
+        return a
+    }
+    single
+}
+
+/// Computes the rendered width/height (excluding spacing) of item `idx` given `selected_index`
+/// using directional keyline slots (`arr.count` focal items starting at `selected_index`).
+pub fn carousel_item_size(
+    arr: CarouselArrangement,
+    idx: u64,
+    selected_index: u64,
+    spacing: f32,
+) -> f32 {
+    let fallback = if arr.small > 0.0f32 {
+        arr.small
+    } else if arr.medium > 0.0f32 {
+        arr.medium
+    } else {
+        std.f32.max(D_M3_CAROUSEL_SMALL_ITEM_SIZE_MIN + spacing, arr.large * 0.35f32)
+    }
+    let raw = if idx < selected_index {
+        if arr.centered {
+            let back = selected_index - idx
+            let lead_med = arr.medium_count / 2u64
+            let lead_small = arr.small_count / 2u64
+            if back <= lead_med {
+                arr.medium
+            } else if back <= lead_med + lead_small {
+                arr.small
+            } else {
+                fallback
+            }
+        } else {
+            fallback
+        }
+    } else {
+        let fwd = idx - selected_index
+        if fwd < arr.count {
+            arr.large
+        } else {
+            let after = fwd - arr.count
+            let trail_med = if arr.centered { arr.medium_count / 2u64 } else { arr.medium_count }
+            let trail_small = if arr.centered { arr.small_count / 2u64 } else { arr.small_count }
+            if after < trail_med {
+                arr.medium
+            } else if after < trail_med + trail_small {
+                arr.small
+            } else {
+                fallback
+            }
+        }
+    }
+    std.f32.max(D_M3_CAROUSEL_SMALL_ITEM_SIZE_MIN, raw - spacing)
+}
+
+/// Estimates Android `OverScroller.SplineOverScroller` fling distance in dp.
+pub fn carousel_fling_distance(velocity_dp_per_s: f32) -> f32 {
+    let abs_v = std.f32.abs(velocity_dp_per_s)
+    if abs_v < MINIMUM_FLING_VELOCITY { return 0.0f32 }
+    let friction = 0.015f64 * 9.80665f64 * 39.37f64 * 160.0f64 * 0.84f64
+    let rate = std.f64.ln(0.78f64) / std.f64.ln(0.9f64)
+    let ratio = (0.35f64 * abs_v.to_f64()) / friction
+    if ratio <= 0.0001f64 { return 0.0f32 }
+    let decel = std.f64.ln(ratio) / (rate - 1.0f64)
+    let dist = friction * std.f64.exp(rate * decel)
+    let sign = if velocity_dp_per_s >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+    sign * dist.to_f32()
+}
+
+/// Stateful controller for `carousel` with VelocityTracker fling physics.
+pub struct CarouselState {
+    pub selected_index: u64
+    pub focused_index: u64
+    pub scroll_offset: f32
+    pub target_offset: f32
+    pub dragging: bool
+    pub drag_origin_offset: f32
+    pub drag_start_pos: f32
+    pub smooth_pending: bool
+    pub tracker: VelocityTracker
+}
+
+pub fn CarouselState.new(initial_index: u64) -> CarouselState {
+    CarouselState {
+        selected_index: initial_index,
+        focused_index: initial_index,
+        scroll_offset: 0.0f32,
+        target_offset: 0.0f32,
+        dragging: false,
+        drag_origin_offset: 0.0f32,
+        drag_start_pos: 0.0f32,
+        smooth_pending: false,
+        tracker: VelocityTracker.new(),
+    }
+}
+
+fn clamp_index(idx: u64, count: u64) -> u64 {
+    if count == 0u64 { 0u64 } else if idx >= count { count - 1u64 } else { idx }
+}
+
+pub fn CarouselState.scroll_to_position(
+    mut st: CarouselState,
+    position: u64,
+    count: u64,
+    step_extent: f32,
+) {
+    let idx = clamp_index(position, count)
+    st.selected_index = idx
+    st.focused_index = idx
+    let off = idx.to_f32() * std.f32.max(1.0f32, step_extent)
+    st.scroll_offset = off
+    st.target_offset = off
+    st.smooth_pending = false
+    st.dragging = false
+}
+
+pub fn CarouselState.smooth_scroll_to_position(
+    mut st: CarouselState,
+    position: u64,
+    count: u64,
+    step_extent: f32,
+) {
+    let idx = clamp_index(position, count)
+    st.selected_index = idx
+    st.focused_index = idx
+    let off = idx.to_f32() * std.f32.max(1.0f32, step_extent)
+    st.scroll_offset = off
+    st.target_offset = off
+    st.smooth_pending = true
+    st.dragging = false
+}
+
+pub fn CarouselState.step_next(mut st: CarouselState, count: u64, step_extent: f32) {
+    if count == 0u64 { return }
+    let next = if st.selected_index + 1u64 < count { st.selected_index + 1u64 } else { count - 1u64 }
+    st.smooth_scroll_to_position(next, count, step_extent)
+}
+
+pub fn CarouselState.step_prev(mut st: CarouselState, count: u64, step_extent: f32) {
+    if count == 0u64 { return }
+    let prev = if st.selected_index > 0u64 { st.selected_index - 1u64 } else { 0u64 }
+    st.smooth_scroll_to_position(prev, count, step_extent)
+}
+
+pub fn CarouselState.drag_start(mut st: CarouselState, pos: f32, t_ms: f32) {
+    st.dragging = true
+    st.drag_start_pos = pos
+    st.drag_origin_offset = st.scroll_offset
+    st.smooth_pending = false
+    st.tracker.clear()
+    st.tracker.add(pos, t_ms)
+}
+
+pub fn CarouselState.drag_move_dir(
+    mut st: CarouselState,
+    pos: f32,
+    t_ms: f32,
+    max_offset: f32,
+    is_rtl: bool,
+) {
+    if !st.dragging { return }
+    st.tracker.add(pos, t_ms)
+    let delta = if is_rtl { pos - st.drag_start_pos } else { st.drag_start_pos - pos }
+    st.scroll_offset = std.f32.clamp(st.drag_origin_offset + delta, 0.0f32, std.f32.max(0.0f32, max_offset))
+}
+
+pub fn CarouselState.drag_move(mut st: CarouselState, pos: f32, t_ms: f32, max_offset: f32) {
+    st.drag_move_dir(pos, t_ms, max_offset, false)
+}
+
+pub fn CarouselState.drag_end_dir(
+    mut st: CarouselState,
+    pos: f32,
+    t_ms: f32,
+    count: u64,
+    step_extent: f32,
+    allow_fling: bool,
+    is_rtl: bool,
+) -> u64 {
+    if count == 0u64 {
+        st.dragging = false
+        return 0u64
+    }
+    st.tracker.add(pos, t_ms)
+    let safe_step = std.f32.max(1.0f32, step_extent)
+    let max_off = (count - 1u64).to_f32() * safe_step
+    let delta = if is_rtl { pos - st.drag_start_pos } else { st.drag_start_pos - pos }
+    let raw_off = std.f32.clamp(st.drag_origin_offset + delta, 0.0f32, max_off)
+    let vel = if is_rtl { st.tracker.velocity_x() } else { -st.tracker.velocity_x() }
+    let target_off = if allow_fling {
+        std.f32.clamp(raw_off + carousel_fling_distance(vel), 0.0f32, max_off)
+    } else if std.f32.abs(vel) > MINIMUM_FLING_VELOCITY {
+        let dir = if vel > 0.0f32 { 1.0f32 } else { -1.0f32 }
+        std.f32.clamp((st.selected_index.to_f32() + dir) * safe_step, 0.0f32, max_off)
+    } else {
+        raw_off
+    }
+    let snapped = clamp_index(std.f32.round(target_off / safe_step).to_u64(), count)
+    st.dragging = false
+    st.smooth_scroll_to_position(snapped, count, safe_step)
+    snapped
+}
+
+pub fn CarouselState.drag_end(
+    mut st: CarouselState,
+    pos: f32,
+    t_ms: f32,
+    count: u64,
+    step_extent: f32,
+    allow_fling: bool,
+) -> u64 {
+    st.drag_end_dir(pos, t_ms, count, step_extent, allow_fling, false)
+}
+
+/// Renders a Material 3 Carousel with variable item keylines, smooth spring layout transitions,
+/// prev/next controls, RTL/vertical keyboard navigation, and drag event hooks.
+pub fn carousel<Msg>(
+    th: MaterialTheme,
+    props: CarouselProps,
+    items: [CarouselItem],
+    st: CarouselState,
+    on_select: fn(u64) -> Msg,
+    move on_prev: Msg,
+    move on_next: Msg,
+    move on_drag_start: Msg,
+    move on_drag_move: Msg,
+    move on_drag_end: Msg,
+) -> zrowui_ui.View<Msg> {
+    let n = items.len()
+    if n == 0u64 {
+        return zrowui_ui.box_view<Msg>(zrowui_ui.Style.new(), [])
+    }
+    let vertical = props.orientation == .Vertical
+    let is_rtl = !vertical && (props.rtl || th.rtl)
+    let sel = clamp_index(st.selected_index, n)
+    let cross = if vertical { props.item_width } else { props.item_height }
+    let base_item = if vertical { props.item_height } else { props.item_width }
+    let arr = carousel_arrange(
+        n,
+        props.viewport_extent,
+        cross,
+        base_item,
+        props.item_spacing,
+        props.strategy,
+        props.alignment,
+    )
+    let corner = D_M3_CAROUSEL_SMALL_ITEM_DEFAULT_CORNER_SIZE
+    let spring = m3_spring_expressive()
+
+    let slide_views: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..n {
+        let item = items[i]
+        let expanded = i == sel
+        let extent = if props.strategy == .FullScreen {
+            std.f32.max(120.0f32, props.viewport_extent - props.item_spacing)
+        } else {
+            carousel_item_size(arr, i, sel, props.item_spacing)
+        }
+        let is_focal = expanded || (arr.large - props.item_spacing - extent) < 2.0f32
+        let bg = hex_color(item.color_hex)
+        let accent = hex_color(item.accent_hex)
+        let item_key = "${props.test_id}-${item.id}"
+        let group_id = "m3-car-${item_key}"
+
+        let card_kids: Vec<zrowui_ui.View<Msg>> = []
+        // Accent visual band
+        let glow_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .inset(0.0f32)
+            .opacity(if is_focal { 0.35f32 } else { 0.2f32 })
+            .background_color(accent)
+            .pointer_events(.None)
+        card_kids.push(zrowui_ui.box_view<Msg>(glow_st, []))
+
+        let inner_kids: Vec<zrowui_ui.View<Msg>> = []
+        if item.icon is .Some(ic) {
+            inner_kids.push(
+                material_icon<Msg>(
+                    ic,
+                    if is_focal { 32.0f32 } else { 22.0f32 },
+                    zrowui_ui.hex(0xFFFFFFu32),
+                ),
+            )
+        }
+        if is_focal {
+            inner_kids.push(
+                material_text_view<Msg>(
+                    th,
+                    MaterialTextProps.new(item.title, .TitleMedium)
+                        .with_color(zrowui_ui.hex(0xFFFFFFu32))
+                        .with_max_lines(1u32)
+                        .with_ellipsis(true),
+                ),
+            )
+            if !item.subtitle.is_empty() {
+                inner_kids.push(
+                    material_text_view<Msg>(
+                        th,
+                        MaterialTextProps.new(item.subtitle, .BodySmall)
+                            .with_color(alpha(zrowui_ui.hex(0xFFFFFFu32), 0.85f32))
+                            .with_max_lines(2u32)
+                            .with_ellipsis(true),
+                    ),
+                )
+            }
+        }
+        let content_st = zrowui_ui.Style.new()
+            .flex_col()
+            .flex_grow(1.0f32)
+            .justify_content(if is_focal { .End } else { .Center })
+            .align_items(if is_focal { .Start } else { .Center })
+            .padding(if is_focal { 16.0f32 } else { 8.0f32 })
+            .gap(4.0f32)
+        card_kids.push(zrowui_ui.col<Msg>(content_st, move inner_kids))
+        card_kids.push(ripple_overlay<Msg>(group_id, th.colors.on_surface, corner, false, true, .None, default_sparkle_color(th.dark)))
+
+        let slide_st = zrowui_ui.Style.new()
+            .flex_col()
+            .flex_shrink(0.0f32)
+            .border_radius(corner)
+            .background_color(bg)
+            .overflow(.Hidden)
+            .clip(true)
+            .cursor(.Pointer)
+        if vertical {
+            slide_st = slide_st.height(extent).min_width(cross).align_self(.Stretch)
+        } else {
+            slide_st = slide_st.width(extent).height(props.item_height)
+        }
+        let prev_i = if i > 0u64 { i - 1u64 } else { 0u64 }
+        let next_i = if i + 1u64 < n { i + 1u64 } else { n - 1u64 }
+        let prev_key = if vertical { "ArrowUp" } else if is_rtl { "ArrowRight" } else { "ArrowLeft" }
+        let next_key = if vertical { "ArrowDown" } else if is_rtl { "ArrowLeft" } else { "ArrowRight" }
+        let slide = zrowui_ui.box_view<Msg>(slide_st, move card_kids)
+            .with_key(item_key)
+            .with_test_id(item_key)
+            .group(group_id)
+            .with_role("button")
+            .with_ax_label(item.title)
+            .with_focusable(true)
+            .with_state(.Selected, expanded)
+            .keep_in_view(expanded)
+            .with_cue("click")
+            .when(.FocusVisible, m3_focus_ring(th))
+            .on_click(on_select(i))
+            .on_key(prev_key, on_select(prev_i))
+            .on_key(next_key, on_select(next_i))
+            .on_key("Home", on_select(0u64))
+            .on_key("End", on_select(n - 1u64))
+        if !th.reduced_motion && !st.dragging {
+            slide = slide.with_layout_transition(spring)
+        }
+        slide_views.push(move slide)
+    }
+
+    let track_st = zrowui_ui.Style.new()
+        .gap(props.item_spacing)
+        .align_items(.Stretch)
+        .flex_grow(1.0f32)
+    if vertical {
+        track_st = track_st.flex_col()
+    } else if is_rtl {
+        track_st = track_st.row_reverse()
+    } else {
+        track_st = track_st.flex_row()
+    }
+    let track = zrowui_ui.box_view<Msg>(track_st, move slide_views)
+        .on_pointer_down(move on_drag_start)
+        .on_pointer_move(move on_drag_move)
+        .on_pointer_up(move on_drag_end)
+    let viewport_st = zrowui_ui.Style.new()
+        .align_self(.Stretch)
+        .overflow(.Hidden)
+        .clip(true)
+        .min_height(corner * 4.0f32)
+    if vertical {
+        viewport_st = viewport_st.height(props.viewport_extent)
+    }
+    let viewport = if vertical {
+        zrowui_ui.scroll_area<Msg>(viewport_st, [move track])
+    } else {
+        zrowui_ui.scroll_area_x<Msg>(viewport_st, [move track]).wheel_sideways()
+    }
+
+    let root_kids: Vec<zrowui_ui.View<Msg>> = [move viewport]
+    if n > 1u64 && props.show_controls {
+        let prev_ic: IconId = if vertical {
+            IconId.ChevronUp
+        } else if is_rtl {
+            .ChevronRight
+        } else {
+            .ChevronLeft
+        }
+        let next_ic: IconId = if vertical {
+            .ChevronDown
+        } else if is_rtl {
+            .ChevronLeft
+        } else {
+            .ChevronRight
+        }
+        let prev_disabled = sel == 0u64
+        let next_disabled = sel + 1u64 >= n
+        let btn_base = zrowui_ui.Style.new()
+            .size(40.0f32, 40.0f32)
+            .border_radius(20.0f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .cursor(.Pointer)
+        let prev_btn = zrowui_ui.box_view<Msg>(
+            btn_base.clone().background_color(th.colors.surface_container_high),
+            [
+                material_icon<Msg>(
+                    prev_ic,
+                    20.0f32,
+                    if prev_disabled { alpha(th.colors.on_surface, 0.38f32) } else { th.colors.on_surface },
+                ),
+            ],
+        )
+            .with_test_id("${props.test_id}-previous")
+            .with_role("button")
+            .with_ax_label("Previous slide")
+            .with_focusable(!prev_disabled)
+            .with_disabled(prev_disabled)
+            .with_cue("click")
+            .when(.FocusVisible, m3_focus_ring(th))
+        if !prev_disabled {
+            prev_btn = prev_btn.on_click(move on_prev)
+        }
+        let next_btn = zrowui_ui.box_view<Msg>(
+            btn_base.clone().background_color(th.colors.surface_container_high),
+            [
+                material_icon<Msg>(
+                    next_ic,
+                    20.0f32,
+                    if next_disabled { alpha(th.colors.on_surface, 0.38f32) } else { th.colors.on_surface },
+                ),
+            ],
+        )
+            .with_test_id("${props.test_id}-next")
+            .with_role("button")
+            .with_ax_label("Next slide")
+            .with_focusable(!next_disabled)
+            .with_disabled(next_disabled)
+            .with_cue("click")
+            .when(.FocusVisible, m3_focus_ring(th))
+        if !next_disabled {
+            next_btn = next_btn.on_click(move on_next)
+        }
+        let counter = material_text_view<Msg>(
+            th,
+            MaterialTextProps.new("${sel + 1u64} / ${n}", .LabelLarge)
+                .with_color(th.colors.on_surface_variant)
+                .with_align(.Center),
+        )
+        let ctrl_st = zrowui_ui.Style.new()
+            .flex_row()
+            .justify_content(.Center)
+            .align_items(.Center)
+            .gap(12.0f32)
+        root_kids.push(zrowui_ui.row<Msg>(ctrl_st, [move prev_btn, move counter, move next_btn]))
+    }
+
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().align_self(.Stretch).gap(props.item_spacing),
+        move root_kids,
+    )
+        .with_test_id(props.test_id)
+        .with_key(props.test_id)
+        .with_role("group")
+        .with_ax_label(props.label)
+}

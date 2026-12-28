@@ -1,0 +1,66 @@
+namespace zrowui_material
+
+// Material 3 FAB sizing metrics (small, default, medium, large, customSize, maxImageSize, cornerRadius).
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum FabSize {
+    Small,
+    Default,
+    Medium,
+    Large,
+}
+
+@derive(Copy, Eq, Show)
+pub struct FabMetrics {
+    pub width: f32
+    pub icon_size: f32
+    pub radius: f32
+}
+
+pub fn fab_face_metrics(size: FabSize, expandable: bool) -> FabMetrics {
+    let eff = if expandable && size == .Small { FabSize.Default } else { size }
+    match eff {
+        .Small => FabMetrics {
+            width: D_M3_COMP_FAB_SMALL_CONTAINER_HEIGHT,
+            icon_size: D_M3_COMP_FAB_SMALL_ICON_SIZE,
+            radius: D_M3_SYS_SHAPE_CORNER_VALUE_MEDIUM,
+        },
+        .Default => FabMetrics {
+            width: D_M3_COMP_FAB_CONTAINER_HEIGHT,
+            icon_size: D_M3_COMP_FAB_ICON_SIZE,
+            radius: D_M3_SYS_SHAPE_CORNER_VALUE_LARGE,
+        },
+        .Medium => FabMetrics {
+            width: D_M3_COMP_FAB_MEDIUM_CONTAINER_HEIGHT,
+            icon_size: D_M3_COMP_FAB_MEDIUM_ICON_SIZE,
+            radius: D_M3_SYS_SHAPE_CORNER_VALUE_LARGE_INCREASED,
+        },
+        .Large => FabMetrics {
+            width: D_M3_COMP_FAB_LARGE_CONTAINER_HEIGHT,
+            icon_size: D_M3_COMP_FAB_LARGE_ICON_SIZE,
+            radius: D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_LARGE,
+        },
+    }
+}
+
+pub fn fab_metrics(
+    size: FabSize,
+    custom_size: Option<f32>,
+    max_image_size: Option<f32>,
+    corner_radius: Option<f32>,
+    expandable: bool,
+) -> FabMetrics {
+    let face = fab_face_metrics(size, expandable)
+    let custom = if expandable { 0.0f32 } else { custom_size ?? 0.0f32 }
+    let img = if expandable { face.icon_size } else { max_image_size ?? face.icon_size }
+    let rad = corner_radius ?? face.radius
+    let w = if custom > 0.0f32 { custom } else { face.width }
+    let clamped_img = std.f32.clamp(img, 0.0f32, w)
+    let clamped_rad = std.f32.clamp(rad, 0.0f32, w * 0.5f32)
+    FabMetrics { width: w, icon_size: clamped_img, radius: clamped_rad }
+}
+
+/// Auto-selects small/default FAB from screen dimensions (Android `< 470 dp`).
+pub fn fab_auto_size(screen_w: f32, screen_h: f32) -> FabSize {
+    if std.f32.max(screen_w, screen_h) < 470.0f32 { .Small } else { .Default }
+}

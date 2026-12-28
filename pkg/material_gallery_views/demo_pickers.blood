@@ -1,0 +1,365 @@
+namespace zrowui_material_gallery_views
+
+// Three demos: DatePickers, TimePickers and Typography.
+
+pub struct PickersDemosState {
+    pub date_st: zrowui_material.DatePickerState
+    pub date_saved_start: Option<zrowui_material.SimpleDate>
+    pub date_saved_end: Option<zrowui_material.SimpleDate>
+    pub date_is_range: bool
+    pub date_status: str
+    pub time_st: zrowui_material.TimePickerState
+    pub time_is_24h: bool
+    pub time_saved_hour: u32
+    pub time_saved_minute: u32
+    pub time_status: str
+    pub type_scale_idx: u64
+    pub type_bold: bool
+}
+
+pub fn PickersDemosState.init() -> PickersDemosState {
+    let init_date = zrowui_material.SimpleDate.new(2024i32, 1u32, 31u32)
+    let dst = zrowui_material.DatePickerState.new(init_date)
+    dst.selected_start = .Some(init_date)
+    dst.input_text = zrowui_material.format_dd_mm_yyyy(init_date)
+    PickersDemosState {
+        date_st: move dst,
+        date_saved_start: .Some(init_date),
+        date_saved_end: .None,
+        date_is_range: false,
+        date_status: "31.01.2024.",
+        time_st: zrowui_material.TimePickerState.new(10u32, 30u32, false),
+        time_is_24h: false,
+        time_saved_hour: 10u32,
+        time_saved_minute: 30u32,
+        time_status: "10:30 AM.",
+        type_scale_idx: 0u64,
+        type_bold: false,
+    }
+}
+
+pub enum PickersDemosMsg {
+    Noop,
+    TypeToggleBold,
+    DateSelectDay(u32),
+    DatePrevMonth,
+    DateNextMonth,
+    DateToggleMode,
+    DateInputChange,
+    DateEndInputChange,
+    DateConfirm,
+    DateCancel,
+    DateKeyDown,
+    DateRangeMode(u64),
+    TimeFormat(u64),
+    TimeSelectHour,
+    TimeSelectMinute,
+    TimeAm,
+    TimePm,
+    TimeToggleMode,
+    TimeDialDown,
+    TimeDialMove,
+    TimeDialUp,
+    TimeHourText,
+    TimeMinuteText,
+    TimeConfirm,
+    TimeCancel,
+    TypeScale(u64),
+}
+
+fn pk_date_select_day(day: u32) -> PickersDemosMsg { .DateSelectDay(day) }
+fn pk_date_range_mode(idx: u64) -> PickersDemosMsg { .DateRangeMode(idx) }
+fn pk_time_format(idx: u64) -> PickersDemosMsg { .TimeFormat(idx) }
+fn pk_type_scale(idx: u64) -> PickersDemosMsg { .TypeScale(idx) }
+
+fn pk_date_props(is_range: bool) -> zrowui_material.DatePickerProps {
+    let today = zrowui_material.SimpleDate.new(2024i32, 1u32, 31u32)
+    zrowui_material.DatePickerProps.new("date", today)
+        .with_range(is_range)
+        .with_first_day(1u32)
+        .with_bounds(
+            .Some(zrowui_material.SimpleDate.new(2024i32, 1u32, 1u32)),
+            .Some(zrowui_material.SimpleDate.new(2025i32, 12u32, 31u32)),
+        )
+}
+
+fn pk_pad2(n: u32) -> str {
+    if n < 10u32 { "0$n" } else { "$n" }
+}
+
+fn pk_format_time(hour24: u32, minute: u32, is_24h: bool) -> str {
+    if is_24h {
+        "${pk_pad2(hour24 % 24u32)}:${pk_pad2(minute % 60u32)}"
+    } else {
+        let pm = hour24 >= 12u32
+        let h12 = hour24 % 12u32
+        let disp = if h12 == 0u32 { 12u32 } else { h12 }
+        "${pk_pad2(disp)}:${pk_pad2(minute % 60u32)} ${if pm { "PM" } else { "AM" }}"
+    }
+}
+
+fn pk_format_saved_date(start: Option<zrowui_material.SimpleDate>, end: Option<zrowui_material.SimpleDate>, is_range: bool) -> str {
+    match start {
+        .None => "No date.",
+        .Some(s) => {
+            let s_txt = zrowui_material.format_dd_mm_yyyy(s)
+            if is_range {
+                match end {
+                    .Some(e) => "$s_txt to ${zrowui_material.format_dd_mm_yyyy(e)}.",
+                    .None => "$s_txt. Pick the last day.",
+                }
+            } else {
+                "$s_txt."
+            }
+        },
+    }
+}
+
+
+pub fn update_pickers_demos(
+    mut st: PickersDemosState,
+    move msg: PickersDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .TypeToggleBold => { st.type_bold = !st.type_bold; true },
+        .DateSelectDay(day) => {
+            st.date_st.select_day(day, pk_date_props(st.date_is_range))
+            true
+        },
+        .DatePrevMonth => {
+            st.date_st.change_month(-1i32, pk_date_props(st.date_is_range))
+            true
+        },
+        .DateNextMonth => {
+            st.date_st.change_month(1i32, pk_date_props(st.date_is_range))
+            true
+        },
+        .DateToggleMode => {
+            st.date_st.toggle_mode()
+            true
+        },
+        .DateInputChange => {
+            st.date_st.set_input_text(ev.value, pk_date_props(st.date_is_range))
+            true
+        },
+        .DateEndInputChange => {
+            st.date_st.set_end_input_text(ev.value, pk_date_props(st.date_is_range))
+            true
+        },
+        .DateConfirm => {
+            let p = pk_date_props(st.date_is_range)
+            if st.date_st.confirm(p) {
+                st.date_saved_start = st.date_st.selected_start
+                st.date_saved_end = st.date_st.selected_end
+                st.date_status = pk_format_saved_date(st.date_saved_start, st.date_saved_end, st.date_is_range)
+            }
+            true
+        },
+        .DateCancel => {
+            st.date_st.cancel()
+            st.date_st.selected_start = st.date_saved_start
+            st.date_st.selected_end = st.date_saved_end
+            if st.date_saved_start is .Some(s) {
+                st.date_st.view_year = s.year
+                st.date_st.view_month = s.month
+                st.date_st.focused_date = s
+                st.date_st.input_text = zrowui_material.format_dd_mm_yyyy(s)
+            } else {
+                st.date_st.input_text = ""
+            }
+            st.date_st.input_error = ""
+            st.date_st.input_end_error = ""
+            st.date_status = pk_format_saved_date(st.date_saved_start, st.date_saved_end, st.date_is_range)
+            true
+        },
+        .DateKeyDown => {
+            st.date_st.handle_key(ev.key, ev.shift, false, pk_date_props(st.date_is_range))
+        },
+        .DateRangeMode(idx) => {
+            st.date_is_range = idx == 1u64
+            if !st.date_is_range {
+                st.date_st.selected_end = .None
+                st.date_saved_end = .None
+            }
+            st.date_status = pk_format_saved_date(st.date_saved_start, st.date_saved_end, st.date_is_range)
+            true
+        },
+        .TimeFormat(idx) => {
+            st.time_is_24h = idx == 1u64
+            st.time_st.set_hour(st.time_st.hour, st.time_is_24h)
+            st.time_status = "${pk_format_time(st.time_saved_hour, st.time_saved_minute, st.time_is_24h)}."
+            true
+        },
+        .TimeSelectHour => {
+            st.time_st.select_field(.Hour)
+            true
+        },
+        .TimeSelectMinute => {
+            st.time_st.select_field(.Minute)
+            true
+        },
+        .TimeAm => {
+            st.time_st.toggle_am_pm(false)
+            true
+        },
+        .TimePm => {
+            st.time_st.toggle_am_pm(true)
+            true
+        },
+        .TimeToggleMode => {
+            st.time_st.toggle_mode(st.time_is_24h)
+            true
+        },
+        .TimeDialDown => {
+            let dial_sz = zrowui_material.D_MTRL_CALENDAR_HEADER_HEIGHT_FULLSCREEN * 2.0f32
+            st.time_st.dragging = true
+            let snap = st.time_st.selection == .Minute
+            st.time_st.apply_dial_point(ev.local_x, ev.local_y, dial_sz, st.time_is_24h, snap)
+            true
+        },
+        .TimeDialMove => {
+            if !st.time_st.dragging { return false }
+            let dial_sz = zrowui_material.D_MTRL_CALENDAR_HEADER_HEIGHT_FULLSCREEN * 2.0f32
+            st.time_st.apply_dial_point(ev.local_x, ev.local_y, dial_sz, st.time_is_24h, false)
+            true
+        },
+        .TimeDialUp => {
+            st.time_st.dragging = false
+            true
+        },
+        .TimeHourText => {
+            st.time_st.set_hour_text(ev.value, st.time_is_24h)
+            true
+        },
+        .TimeMinuteText => {
+            st.time_st.set_minute_text(ev.value)
+            true
+        },
+        .TimeConfirm => {
+            if st.time_st.confirm() {
+                st.time_saved_hour = st.time_st.hour
+                st.time_saved_minute = st.time_st.minute
+                st.time_status = "${pk_format_time(st.time_saved_hour, st.time_saved_minute, st.time_is_24h)}."
+            }
+            true
+        },
+        .TimeCancel => {
+            st.time_st.cancel(true)
+            st.time_st.set_hour(st.time_saved_hour, st.time_is_24h)
+            st.time_st.set_minute(st.time_saved_minute)
+            st.time_status = "Still ${pk_format_time(st.time_saved_hour, st.time_saved_minute, st.time_is_24h)}."
+            true
+        },
+        .TypeScale(idx) => {
+            st.type_scale_idx = idx
+            true
+        },
+    }
+}
+
+fn view_demo_date_pickers(th: zrowui_material.MaterialTheme, st: PickersDemosState) -> zrowui_ui.View<PickersDemosMsg> {
+    demo_frame<PickersDemosMsg>(
+        th,
+        "demo-date-pickers",
+        [
+            zrowui_material.date_picker_range<PickersDemosMsg>(
+                th, pk_date_props(st.date_is_range), st.date_st, pk_date_select_day,
+                .DatePrevMonth, .DateNextMonth, .DateToggleMode, .DateInputChange, .DateEndInputChange, .DateConfirm, .DateCancel, .DateKeyDown,
+            ),
+            demo_caption<PickersDemosMsg>(th, "date-status", st.date_status),
+        ],
+        [
+            demo_choice<PickersDemosMsg>(
+                th, "date-selection-mode", "Pick", [zrowui_material.SegmentItem.new("0", "One day"), zrowui_material.SegmentItem.new("1", "First and last")],
+                if st.date_is_range { "1" } else { "0" }, pk_date_range_mode,
+            ),
+        ],
+    )
+}
+
+fn view_demo_time_pickers(th: zrowui_material.MaterialTheme, st: PickersDemosState) -> zrowui_ui.View<PickersDemosMsg> {
+    demo_frame<PickersDemosMsg>(
+        th,
+        "demo-time-pickers",
+        [
+            zrowui_material.time_picker_with_focus<PickersDemosMsg>(
+                th, zrowui_material.TimePickerProps.new("time", st.time_is_24h), st.time_st,
+                .TimeSelectHour, .TimeSelectMinute, .TimeAm, .TimePm, .TimeToggleMode, .TimeDialDown, .TimeDialMove, .TimeDialUp,
+                .TimeHourText, .TimeMinuteText, .TimeConfirm, .TimeCancel, .TimeSelectHour, .TimeSelectMinute,
+            ),
+            demo_caption<PickersDemosMsg>(th, "time-status", st.time_status),
+        ],
+        [
+            demo_choice<PickersDemosMsg>(
+                th, "format", "Clock", [zrowui_material.SegmentItem.new("0", "12 hours"), zrowui_material.SegmentItem.new("1", "24 hours")],
+                if st.time_is_24h { "1" } else { "0" }, pk_time_format,
+            ),
+        ],
+    )
+}
+
+fn view_demo_typography(th: zrowui_material.MaterialTheme, st: PickersDemosState) -> zrowui_ui.View<PickersDemosMsg> {
+    let sc = th.font_scale * (if st.type_scale_idx == 1u64 { 1.5f32 } else if st.type_scale_idx == 2u64 { 2.0f32 } else { 1.0f32 })
+    let plain: [zrowui_material.TypeRole; 15] = [
+        .DisplayLarge, .DisplayMedium, .DisplaySmall, .HeadlineLarge, .HeadlineMedium, .HeadlineSmall,
+        .TitleLarge, .TitleMedium, .TitleSmall, .BodyLarge, .BodyMedium, .BodySmall, .LabelLarge, .LabelMedium, .LabelSmall,
+    ]
+    let strong: [zrowui_material.TypeRole; 15] = [
+        .DisplayLargeEmphasized, .DisplayMediumEmphasized, .DisplaySmallEmphasized,
+        .HeadlineLargeEmphasized, .HeadlineMediumEmphasized, .HeadlineSmallEmphasized,
+        .TitleLargeEmphasized, .TitleMediumEmphasized, .TitleSmallEmphasized,
+        .BodyLargeEmphasized, .BodyMediumEmphasized, .BodySmallEmphasized,
+        .LabelLargeEmphasized, .LabelMediumEmphasized, .LabelSmallEmphasized,
+    ]
+    let kinds: [str; 5] = ["Display", "Headline", "Title", "Body", "Label"]
+    let sizes: [str; 3] = ["large", "medium", "small"]
+    let groups: Vec<zrowui_ui.View<PickersDemosMsg>> = []
+    for g in 0u64..5u64 {
+        let rows: Vec<zrowui_ui.View<PickersDemosMsg>> = []
+        for i in 0u64..3u64 {
+            let n = g * 3u64 + i
+            rows.push(pk_type_row(th, "${kinds[g]} ${sizes[i]}", if st.type_bold { strong[n] } else { plain[n] }, sc))
+        }
+        groups.push(zrowui_ui.col<PickersDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(8.0f32), move rows).with_key("type-group-$g"))
+    }
+    demo_frame<PickersDemosMsg>(
+        th,
+        "demo-typography",
+        [zrowui_ui.col<PickersDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).max_width(720.0f32).gap(32.0f32), move groups).with_key("type-scale")],
+        [
+            demo_choice<PickersDemosMsg>(
+                th, "font-scale", "Text size", [zrowui_material.SegmentItem.new("0", "100%"), zrowui_material.SegmentItem.new("1", "150%"), zrowui_material.SegmentItem.new("2", "200%")],
+                "${st.type_scale_idx}", pk_type_scale,
+            ),
+            demo_toggle<PickersDemosMsg>(th, "type-emphasis", "Emphasized", st.type_bold, .TypeToggleBold),
+        ],
+    )
+}
+
+fn pk_type_row(th: zrowui_material.MaterialTheme, name: str, role: zrowui_material.TypeRole, sc: f32) -> zrowui_ui.View<PickersDemosMsg> {
+    let ts = th.type_style(role)
+    let px = std.f32.round(zrowui_material.scaled_font_size(ts.font_size, sc)).to_i32()
+    zrowui_ui.box_view<PickersDemosMsg>(
+        th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).align_items(.Baseline).justify_content(.SpaceBetween).gap(16.0f32)),
+        [
+            zrowui_material.material_text_view<PickersDemosMsg>(th, zrowui_material.MaterialTextProps.new(name, role).with_font_scale(sc).with_test_id("type-$name"))
+                .merge_style(zrowui_ui.Style.new().flex_shrink(1.0f32).min_width(0.0f32)),
+            zrowui_material.m3_text<PickersDemosMsg>(th, "$px", .LabelMedium, th.colors.on_surface_variant).merge_style(zrowui_ui.Style.new().tabular_nums().flex_shrink(0.0f32)),
+        ],
+    ).with_key("type-row-$name")
+}
+
+pub fn view_demo_pickers(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: PickersDemosState,
+) -> zrowui_ui.View<PickersDemosMsg> {
+    match demo {
+        .DatePickers => view_demo_date_pickers(th, st),
+        .TimePickers => view_demo_time_pickers(th, st),
+        .Typography => view_demo_typography(th, st),
+        _ => view_demo_typography(th, st),
+    }
+}

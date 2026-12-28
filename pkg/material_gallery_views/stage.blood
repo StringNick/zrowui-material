@@ -1,0 +1,197 @@
+namespace zrowui_material_gallery_views
+
+// The frame every demo stands in: the component in the middle of a quiet surface, and under it, apart
+// from it, the options that change it. What a demo says about itself is one caption beside the component.
+
+const STAGE_RADIUS: f32 = 28.0f32
+/// Under this width of the demo the frame is that of a phone.
+const STAGE_PHONE: f32 = 560.0f32
+
+/// The component on its stage and, when there are any, its options below.
+pub fn demo_frame<Msg>(
+    th: zrowui_material.MaterialTheme,
+    key: str,
+    move shown: Vec<zrowui_ui.View<Msg>>,
+    move options: Vec<zrowui_ui.View<Msg>>,
+) -> zrowui_ui.View<Msg> {
+    let cs = th.colors
+    let bare = options.is_empty()
+    let low = if bare { STAGE_RADIUS } else { 0.0f32 }
+    let stage = zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .min_height(340.0f32)
+            .padding_xy(32.0f32, 40.0f32)
+            .gap(24.0f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .border_radius_each(STAGE_RADIUS, STAGE_RADIUS, low, low)
+            .background_color(cs.surface_container_low),
+        move shown,
+    ).with_key("$key-stage").with_test_id("demo-stage")
+        .below(STAGE_PHONE, zrowui_ui.Style.new().padding_xy(16.0f32, 28.0f32).min_height(260.0f32))
+    let parts: Vec<zrowui_ui.View<Msg>> = [move stage]
+    if !bare {
+        parts.push(
+            zrowui_ui.box_view<Msg>(
+                th.row_style(
+                    zrowui_ui.Style.new()
+                        .width_pct(100.0f32)
+                        .flex_wrap(.Wrap)
+                        .align_items(.End)
+                        .col_gap(24.0f32)
+                        .row_gap(16.0f32)
+                        .padding_xy(24.0f32, 20.0f32)
+                        .border_radius_each(0.0f32, 0.0f32, STAGE_RADIUS, STAGE_RADIUS)
+                        .background_color(cs.surface_container),
+                ),
+                move options,
+            ).with_key("$key-options").with_test_id("demo-options")
+                .below(STAGE_PHONE, zrowui_ui.Style.new().padding_xy(16.0f32, 16.0f32)),
+        )
+    }
+    zrowui_ui.col<Msg>(zrowui_ui.Style.new().width_pct(100.0f32), move parts).with_key(key)
+}
+
+/// An option with its name over it.
+pub fn demo_option<Msg>(th: zrowui_material.MaterialTheme, label: str, move control: zrowui_ui.View<Msg>) -> zrowui_ui.View<Msg> {
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().gap(6.0f32).align_items(if th.rtl { .End } else { .Start }),
+        [
+            zrowui_material.m3_text<Msg>(th, label, .LabelMedium, th.colors.on_surface_variant),
+            move control,
+        ],
+    ).with_key("opt-$label")
+}
+
+/// A choice among a few as an option of a demo.
+pub fn demo_choice<Msg>(
+    th: zrowui_material.MaterialTheme,
+    test_id: str,
+    label: str,
+    move items: Vec<zrowui_material.SegmentItem>,
+    selected: str,
+    on_select: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let p = zrowui_material.SegmentedButtonsProps.new(test_id, label, move items)
+        .with_selection_required(true)
+        .with_multi_select(false)
+    let s = zrowui_material.SegmentedButtonsState.from_selected([selected.clone()], false, true)
+    demo_option<Msg>(th, label, zrowui_material.segmented_buttons<Msg>(th, p, s, on_select))
+}
+
+/// A button among the options of a demo: always the same quiet kind, so the component stays the loud one.
+pub fn demo_action<Msg>(th: zrowui_material.MaterialTheme, test_id: str, label: str, enabled: bool, move msg: Msg) -> zrowui_ui.View<Msg> {
+    zrowui_material.material_button<Msg>(
+        th,
+        zrowui_material.ButtonProps.new(label).with_test_id(test_id).with_variant(.Outlined).with_disabled(!enabled),
+        .None,
+        move msg,
+    )
+}
+
+/// What just happened, in one line under the component.
+pub fn demo_caption<Msg>(th: zrowui_material.MaterialTheme, test_id: str, text: str) -> zrowui_ui.View<Msg> {
+    zrowui_material.m3_text<Msg>(th, text, .BodyMedium, th.colors.on_surface_variant)
+        .merge_style(zrowui_ui.Style.new().text_align(.Center).max_width(520.0f32))
+        .with_key(test_id)
+        .with_test_id(test_id)
+}
+
+/// Components of one kind in a row, with the name of the kind.
+pub fn demo_spec_row<Msg>(th: zrowui_material.MaterialTheme, label: str, move kids: Vec<zrowui_ui.View<Msg>>) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(
+        th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).align_items(.Center).col_gap(24.0f32).row_gap(12.0f32)),
+        [
+            zrowui_material.m3_text<Msg>(th, label, .LabelLarge, th.colors.on_surface_variant)
+                .merge_style(zrowui_ui.Style.new().width(88.0f32).flex_shrink(0.0f32)),
+            zrowui_ui.box_view<Msg>(
+                th.row_style(zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).flex_wrap(.Wrap).align_items(.Center).gap(12.0f32)),
+                move kids,
+            ).with_key("spec-kids-$label"),
+        ],
+    ).with_key("spec-$label").below(STAGE_PHONE, zrowui_ui.Style.new().flex_col().align_items(.Start))
+}
+
+/// A small window of an app inside the stage. Bars, drawers, sheets and dialogs live in it as they do in a real one.
+pub fn demo_window<Msg>(
+    th: zrowui_material.MaterialTheme,
+    key: str,
+    width: f32,
+    height: f32,
+    move kids: Vec<zrowui_ui.View<Msg>>,
+) -> zrowui_ui.View<Msg> {
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new()
+            .width_pct(100.0f32)
+            .max_width(width)
+            .height(height)
+            .border_radius(20.0f32)
+            .border(1.0f32, th.colors.outline_variant)
+            .background_color(th.colors.surface)
+            .clip(true),
+        move kids,
+    ).with_key(key).with_test_id(key).container()
+}
+
+/// A letter in a circle, for the person a message or a row is from.
+pub fn demo_avatar<Msg>(th: zrowui_material.MaterialTheme, letter: str, bg: zrowui_core_tree.Color, ink: zrowui_core_tree.Color) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().size(40.0f32, 40.0f32).flex_shrink(0.0f32).border_radius(20.0f32).align_items(.Center).justify_content(.Center).background_color(bg),
+        [zrowui_material.m3_text<Msg>(th, letter, .TitleMedium, ink)],
+    ).with_key("avatar-$letter")
+}
+
+/// One message of the mail app that several demos share.
+pub fn demo_mail_row<Msg>(th: zrowui_material.MaterialTheme, from: str, letter: str, subject: str, time: str, tone: u32) -> zrowui_ui.View<Msg> {
+    let cs = th.colors
+    let (bg, ink) = if tone == 0u32 {
+        (cs.primary_container, cs.on_primary_container)
+    } else if tone == 1u32 {
+        (cs.tertiary_container, cs.on_tertiary_container)
+    } else {
+        (cs.secondary_container, cs.on_secondary_container)
+    }
+    zrowui_ui.box_view<Msg>(
+        th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).align_items(.Center).gap(16.0f32).padding_xy(16.0f32, 10.0f32)),
+        [
+            demo_avatar<Msg>(th, letter, bg, ink),
+            zrowui_ui.col<Msg>(
+                zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).min_width(0.0f32).gap(2.0f32),
+                [
+                    zrowui_ui.text<Msg>(from, demo_type(th, .TitleSmall).color(cs.on_surface).ellipsis()),
+                    zrowui_ui.text<Msg>(subject, demo_type(th, .BodyMedium).color(cs.on_surface_variant).ellipsis()),
+                ],
+            ).with_key("mail-text"),
+            zrowui_material.m3_text<Msg>(th, time, .LabelSmall, cs.on_surface_variant),
+        ],
+    ).with_key("mail-$from")
+}
+
+/// The list of messages behind the component of a demo.
+pub fn demo_mail_list<Msg>(th: zrowui_material.MaterialTheme) -> zrowui_ui.View<Msg> {
+    zrowui_ui.col<Msg>(
+        zrowui_ui.Style.new().width_pct(100.0f32).padding_xy(0.0f32, 8.0f32),
+        [
+            demo_mail_row<Msg>(th, "Maya Patel", "M", "Weekend itinerary", "9:15", 0u32),
+            demo_mail_row<Msg>(th, "Luca Moretti", "L", "Trail photos from Sunday", "8:40", 1u32),
+            demo_mail_row<Msg>(th, "Ana Silva", "A", "Tickets for the museum", "Fri", 2u32),
+            demo_mail_row<Msg>(th, "Noor Rahman", "N", "Train times", "Thu", 0u32),
+            demo_mail_row<Msg>(th, "Jonas Weber", "J", "Notes on the route", "Wed", 1u32),
+        ],
+    ).with_key("mail-list")
+}
+
+/// A yes or no as an option of a demo.
+pub fn demo_toggle<Msg: std.Clone>(th: zrowui_material.MaterialTheme, test_id: str, label: str, on: bool, move msg: Msg) -> zrowui_ui.View<Msg> {
+    zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new().min_height(40.0f32).justify_content(.Center),
+        [zrowui_material.chip<Msg>(th, zrowui_material.ChipProps.new(test_id, label, .Filter).with_selected(on), .Some(move msg), .None)],
+    ).with_key("opt-$test_id")
+}
+
+/// The style of a plain text of the gallery: its role, and the side it begins at.
+pub fn demo_type(th: zrowui_material.MaterialTheme, role: zrowui_material.TypeRole) -> zrowui_ui.Style {
+    let st = zrowui_material.type_role_style(th, role)
+    if th.rtl { st.text_align(.Right).align_items(.End) } else { st }
+}

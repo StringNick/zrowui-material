@@ -1,0 +1,747 @@
+namespace zrowui_material
+
+// Material 3 Selection Chips: Chip (Assist, Filter, Input, Suggestion) and ChipGroup.
+// Faithful Blood 0.0.25 port of selection.tsx Chip/ChipGroup with flat & elevated styles,
+// static read-only mode, checked icon overlaying or replacing leading icon/avatar, close button,
+// tooltips, ripples, roving focus, and horizontal scrolling with EdgeFade when single_line_scroll.
+
+const CHIP_TOUCH: f32 = D_MTRL_MIN_TOUCH_TARGET_SIZE
+const CHIP_GAP: f32 = D_M3_SYS_SHAPE_CORNER_VALUE_SMALL
+const CHIP_ICON_SIZE: f32 = D_M3_CHIP_ICON_SIZE
+const CHIP_AVATAR_SIZE: f32 = D_M3_COMP_INPUT_CHIP_WITH_AVATAR_AVATAR_SIZE
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum ChipVariant {
+    Assist,
+    Filter,
+    Input,
+    Suggestion,
+}
+
+fn chip_find_id(xs: Vec<str>, target: str) -> Option<u64> {
+    for i in 0u64..xs.len() {
+        if xs[i] == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+@derive(Eq, Show)
+pub struct ChipProps {
+    pub test_id: str
+    pub label: str
+    pub variant: ChipVariant
+    pub selected: bool
+    pub elevated: bool
+    pub static_readonly: bool
+    pub disabled: bool
+    pub leading_icon: Option<IconId>
+    pub show_checked_icon: bool
+    pub show_close_icon: bool
+    pub hide_leading_when_checked: bool
+    pub avatar_text: str
+    pub tooltip: str
+    pub close_description: str
+    pub state_description: str
+    pub ensure_min_touch_target: bool
+    pub max_width: f32
+}
+
+pub fn ChipProps.new(test_id: str, label: str, variant: ChipVariant) -> ChipProps {
+    let default_checked_icon = match variant {
+        .Filter => true,
+        .Input => true,
+        .Assist => false,
+        .Suggestion => false,
+    }
+    ChipProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        variant: variant,
+        selected: false,
+        elevated: false,
+        static_readonly: false,
+        disabled: false,
+        leading_icon: .None,
+        show_checked_icon: default_checked_icon,
+        show_close_icon: false,
+        hide_leading_when_checked: false,
+        avatar_text: "",
+        tooltip: "",
+        close_description: "",
+        state_description: "",
+        ensure_min_touch_target: true,
+        max_width: 0.0f32,
+    }
+}
+
+pub fn ChipProps.with_selected(move p: ChipProps, selected: bool) -> ChipProps {
+    p.selected = selected
+    p
+}
+
+pub fn ChipProps.with_elevated(move p: ChipProps, elevated: bool) -> ChipProps {
+    p.elevated = elevated
+    p
+}
+
+pub fn ChipProps.with_static_readonly(move p: ChipProps, ro: bool) -> ChipProps {
+    p.static_readonly = ro
+    p
+}
+
+pub fn ChipProps.with_disabled(move p: ChipProps, d: bool) -> ChipProps {
+    p.disabled = d
+    p
+}
+
+pub fn ChipProps.with_leading_icon(move p: ChipProps, icon: IconId) -> ChipProps {
+    p.leading_icon = .Some(icon)
+    p
+}
+
+pub fn ChipProps.with_show_checked_icon(move p: ChipProps, show: bool) -> ChipProps {
+    p.show_checked_icon = show
+    p
+}
+
+pub fn ChipProps.with_show_close_icon(move p: ChipProps, show: bool) -> ChipProps {
+    p.show_close_icon = show
+    p
+}
+
+pub fn ChipProps.with_hide_leading_when_checked(move p: ChipProps, hide: bool) -> ChipProps {
+    p.hide_leading_when_checked = hide
+    p
+}
+
+pub fn ChipProps.with_avatar_text(move p: ChipProps, text: str) -> ChipProps {
+    p.avatar_text = text.clone()
+    p
+}
+
+pub fn ChipProps.with_tooltip(move p: ChipProps, tip: str) -> ChipProps {
+    p.tooltip = tip.clone()
+    p
+}
+
+pub fn ChipProps.with_close_description(move p: ChipProps, desc: str) -> ChipProps {
+    p.close_description = desc.clone()
+    p
+}
+
+pub fn ChipProps.with_state_description(move p: ChipProps, desc: str) -> ChipProps {
+    p.state_description = desc.clone()
+    p
+}
+
+pub fn ChipProps.with_ensure_min_touch_target(move p: ChipProps, ensure: bool) -> ChipProps {
+    p.ensure_min_touch_target = ensure
+    p
+}
+
+pub fn ChipProps.with_max_width(move p: ChipProps, mw: f32) -> ChipProps {
+    p.max_width = std.f32.max(0.0f32, mw)
+    p
+}
+
+@derive(Eq, Show)
+pub struct ChipState {
+    pub checked: bool
+    pub label: str
+    pub enabled: bool
+    pub ripple: RippleState
+}
+
+pub fn ChipState.new(label: str, checked: bool) -> ChipState {
+    ChipState {
+        checked: checked,
+        label: label.clone(),
+        enabled: true,
+        ripple: RippleState.new(),
+    }
+}
+
+pub fn ChipState.set_checked(mut st: ChipState, checked: bool) {
+    st.checked = checked
+}
+
+pub fn ChipState.toggle(mut st: ChipState) -> bool {
+    st.checked = !st.checked
+    st.checked
+}
+
+pub fn ChipState.set_text(mut st: ChipState, text: str) {
+    st.label = text.clone()
+}
+
+pub fn ChipState.set_enabled(mut st: ChipState, enabled: bool) {
+    st.enabled = enabled
+}
+
+/// Renders a Material 3 Chip (flat transparent, elevated shadow, static read-only, checked mark
+/// overlaying or replacing leading icon/avatar, independent close button, tooltip, and ripple).
+pub fn chip<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: ChipProps,
+    on_click: Option<Msg>,
+    on_close: Option<Msg>,
+) -> zrowui_ui.View<Msg> {
+    let tid = if !props.test_id.is_empty() { props.test_id.clone() } else { props.label.clone() }
+    let group_name = "m3-chip-$tid"
+    let close_group = "m3-chip-close-$tid"
+    let is_input = props.variant == .Input
+    let is_checkable = match props.variant {
+        .Assist => false,
+        _ => !props.static_readonly,
+    }
+    let selected = props.selected && props.variant != .Assist
+    let interactive = !props.static_readonly && on_click.is_some()
+    let has_close = props.show_close_icon || on_close.is_some()
+    let has_close_action = !props.static_readonly && on_close.is_some()
+    let dis_outline_op = 0.12f32
+
+    let height = if is_input {
+        D_M3_COMP_INPUT_CHIP_CONTAINER_HEIGHT
+    } else {
+        D_M3_COMP_FILTER_CHIP_CONTAINER_HEIGHT
+    }
+    let radius = D_M3_CHIP_CORNER_SIZE
+    let stroke_w = if props.elevated || selected {
+        0.0f32
+    } else if is_input {
+        D_M3_COMP_INPUT_CHIP_UNSELECTED_OUTLINE_WIDTH
+    } else {
+        D_M3_COMP_FILTER_CHIP_FLAT_UNSELECTED_OUTLINE_WIDTH
+    }
+
+    let bg = if props.disabled {
+        if props.elevated || selected { alpha(th.colors.on_surface, dis_outline_op) } else { zrowui_ui.transparent() }
+    } else if selected {
+        th.colors.secondary_container
+    } else if props.elevated {
+        th.colors.surface_container_low
+    } else {
+        zrowui_ui.transparent()
+    }
+    let outline_c = if props.elevated || selected {
+        zrowui_ui.transparent()
+    } else if props.disabled {
+        alpha(th.colors.on_surface, dis_outline_op)
+    } else {
+        th.colors.outline
+    }
+    let ink = if props.disabled {
+        alpha(th.colors.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY)
+    } else if selected {
+        th.colors.on_secondary_container
+    } else if props.variant == .Assist {
+        th.colors.on_surface
+    } else {
+        th.colors.on_surface_variant
+    }
+    let leading_tint = if !props.disabled && props.variant == .Assist {
+        th.colors.primary
+    } else {
+        ink
+    }
+    let ripple_ink = if selected {
+        th.colors.on_secondary_container
+    } else {
+        th.colors.on_surface_variant
+    }
+
+    let show_mark = selected && props.show_checked_icon
+    let has_avatar = !props.avatar_text.is_empty()
+    let has_leading = has_avatar || props.leading_icon.is_some()
+    let render_leading = has_leading && !(show_mark && (props.hide_leading_when_checked || (!is_input && !has_avatar)))
+    let start_pad = if is_input && has_avatar { 4.0f32 } else if render_leading || show_mark { 8.0f32 } else { 16.0f32 }
+    let end_pad = if has_close { 4.0f32 } else { 16.0f32 }
+    let lead_size = if is_input && has_avatar { CHIP_AVATAR_SIZE } else { CHIP_ICON_SIZE }
+
+    let surface_kids: Vec<zrowui_ui.View<Msg>> = []
+    if interactive {
+        surface_kids.push(
+            ripple_overlay<Msg>(
+                group_name,
+                ripple_ink,
+                radius,
+                props.disabled,
+                true,
+                .None,
+                default_sparkle_color(th.dark),
+            ),
+        )
+    }
+
+    // Leading icon/avatar slot with optional checked icon overlay or replacement.
+    if render_leading || show_mark {
+        let slot_kids: Vec<zrowui_ui.View<Msg>> = []
+        if render_leading {
+            if has_avatar {
+                let av_bg = if props.disabled {
+                    alpha(th.colors.on_surface, 0.12f32)
+                } else {
+                    th.colors.primary_container
+                }
+                let av_fg = if props.disabled {
+                    alpha(th.colors.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY)
+                } else {
+                    th.colors.on_primary_container
+                }
+                slot_kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .position(.Absolute)
+                            .inset(0.0f32)
+                            .border_radius(lead_size * 0.5f32)
+                            .background_color(av_bg)
+                            .align_items(.Center)
+                            .justify_content(.Center),
+                        [m3_text<Msg>(th, props.avatar_text, .LabelMedium, av_fg)],
+                    ).with_key("$tid-avatar"),
+                )
+            } else if props.leading_icon is .Some(ic) {
+                slot_kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .position(.Absolute)
+                            .inset(0.0f32)
+                            .align_items(.Center)
+                            .justify_content(.Center),
+                        [material_icon<Msg>(ic, CHIP_ICON_SIZE, leading_tint)],
+                    ).with_key("$tid-lead-icon"),
+                )
+            }
+        }
+        if show_mark {
+            // Circle badge when overlaying an avatar or checked Input chip without a custom check icon.
+            let circle_mark = is_input && (has_avatar || (render_leading && !props.hide_leading_when_checked))
+            let mark_bg = if circle_mark {
+                if bg.a == 0u8 { th.colors.secondary_container } else { ink }
+            } else {
+                zrowui_ui.transparent()
+            }
+            let mark_fg = if circle_mark {
+                if bg.a == 0u8 { ink } else { bg }
+            } else {
+                ink
+            }
+            let mark_st = zrowui_ui.Style.new()
+                .position(.Absolute)
+                .inset(0.0f32)
+                .align_items(.Center)
+                .justify_content(.Center)
+                .border_radius(if circle_mark { lead_size * 0.5f32 } else { 0.0f32 })
+                .background_color(if circle_mark { alpha(mark_bg, 0.92f32) } else { zrowui_ui.transparent() })
+            let mark_v = zrowui_ui.box_view<Msg>(
+                mark_st,
+                [material_icon<Msg>(.Check, CHIP_ICON_SIZE - 2.0f32, mark_fg)],
+            ).with_key("$tid-checked-icon")
+            if !th.reduced_motion {
+                mark_v = mark_v
+                    .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_SHORT3.to_u16()))
+                    .with_enter(zrowui_engine.EnterMotion.fade().from_scale(0.6f32))
+            }
+            slot_kids.push(move mark_v)
+        }
+        let lead_st = zrowui_ui.Style.new()
+            .size(lead_size, lead_size)
+            .flex_shrink(0.0f32)
+        lead_st = if th.rtl { lead_st.margin_left(CHIP_GAP) } else { lead_st.margin_right(CHIP_GAP) }
+        surface_kids.push(
+            zrowui_ui.box_view<Msg>(
+                lead_st,
+                move slot_kids,
+            ).with_key("$tid-lead-slot"),
+        )
+    }
+
+    if !props.label.is_empty() {
+        let lbl_st = resolve_material_text_style(
+            th,
+            MaterialTextProps.new(props.label, .LabelLarge)
+                .with_color(ink)
+                .with_max_lines(1u32)
+                .with_no_wrap(true)
+                .with_ellipsis(true),
+        ).flex_shrink(1.0f32)
+        surface_kids.push(
+            zrowui_ui.text<Msg>(props.label, lbl_st).with_key("$tid-label"),
+        )
+    }
+
+    if has_close {
+        let diam = CHIP_ICON_SIZE + CHIP_GAP
+        let close_desc = if !props.close_description.is_empty() {
+            props.close_description.clone()
+        } else {
+            "Remove ${props.label}"
+        }
+        let close_kids: Vec<zrowui_ui.View<Msg>> = []
+        if has_close_action {
+            close_kids.push(
+                ripple_overlay<Msg>(
+                    close_group,
+                    ripple_ink,
+                    diam * 0.5f32,
+                    props.disabled,
+                    true,
+                    .None,
+                    default_sparkle_color(th.dark),
+                ),
+            )
+        }
+        close_kids.push(material_icon<Msg>(.Close, CHIP_ICON_SIZE, ink))
+        let close_st = zrowui_ui.Style.new()
+            .size(diam, diam)
+            .border_radius(diam * 0.5f32)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .flex_shrink(0.0f32)
+            .cursor(if props.disabled || !has_close_action { .Default } else { .Pointer })
+        close_st = logical_margin_start(move close_st, th.rtl, 4.0f32)
+        let close_btn = zrowui_ui.box_view<Msg>(
+            close_st,
+            move close_kids,
+        ).with_key("$tid-remove")
+            .with_test_id("$tid-remove")
+            .group(close_group)
+        if has_close_action {
+            if on_close is .Some(cm) {
+                close_btn = close_btn
+                    .with_role("button")
+                    .with_ax_label(close_desc)
+                    .with_disabled(props.disabled)
+                    .with_focusable(!props.disabled)
+                    .when(.FocusVisible, m3_focus_ring(th))
+                if !props.disabled {
+                    close_btn = close_btn.on_click(cm.clone())
+                }
+            }
+        }
+        surface_kids.push(move close_btn)
+    }
+
+    let surf_st = th.row_style(
+        logical_padding_tblr(
+            zrowui_ui.Style.new()
+                .align_items(.Center)
+                .justify_content(.Center)
+                .height(height)
+                .border_radius(radius)
+                .background_color(bg),
+            th.rtl,
+            0.0f32,
+            start_pad,
+            0.0f32,
+            end_pad,
+        ),
+    )
+    if stroke_w > 0.0f32 {
+        surf_st = surf_st.border(stroke_w, outline_c)
+    }
+    if props.max_width > 0.0f32 {
+        surf_st = surf_st.max_width(props.max_width)
+    }
+    let chip_t = if th.reduced_motion { zrowui_engine.Transition.none() } else { m3_color_transition(150u16) }
+    let surface = zrowui_ui.box_view<Msg>(surf_st, move surface_kids)
+        .with_key("$tid-surface")
+        .with_transition(chip_t)
+    if interactive && !props.disabled {
+        surface = surface.when_group(group_name, .FocusVisible, m3_focus_ring(th))
+    }
+    if props.elevated && !props.disabled {
+        surface = with_elevation<Msg>(move surface, 1u32, th.dark)
+    }
+
+    let min_target = if props.ensure_min_touch_target { CHIP_TOUCH } else { height }
+    let outer_st = zrowui_ui.Style.new()
+        .flex_row()
+        .align_items(.Center)
+        .justify_content(.Center)
+        .min_height(min_target)
+        .flex_shrink(0.0f32)
+        .border_radius(radius)
+        .cursor(if interactive && !props.disabled { .Pointer } else { .Default })
+    let ax_label = if !props.state_description.is_empty() {
+        "${props.label}, ${props.state_description}"
+    } else {
+        props.label.clone()
+    }
+    let role_name = if interactive {
+        if is_checkable { "checkBox" } else { "button" }
+    } else if has_close {
+        "group"
+    } else {
+        "text"
+    }
+    let root = zrowui_ui.box_view<Msg>(outer_st, [move surface])
+        .with_key("chip-$tid")
+        .with_test_id(tid)
+        .group(group_name)
+        .with_role(role_name)
+        .with_ax_label(ax_label)
+        .with_state(.Selected, selected)
+        .with_state(.Checked, selected && is_checkable)
+        .with_state(.Disabled, props.disabled)
+        .with_disabled(props.disabled)
+    if interactive {
+        root = root
+            .with_focusable(!props.disabled)
+            .with_cue(if is_checkable {
+                if selected { "chip-off" } else { "chip-on" }
+            } else {
+                "chip-click"
+            })
+        if !props.disabled {
+            if on_click is .Some(msg) {
+                root = root.on_click(msg.clone())
+            }
+        }
+    }
+    if !props.tooltip.is_empty() && !props.disabled {
+        root = root.tooltip(props.tooltip, zrowui_ui.AnchoredPlacement.above())
+    }
+    root
+}
+
+// --- ChipGroup ---
+
+@derive(Eq, Show)
+pub struct ChipGroupProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<ChipProps>
+    pub selected_ids: Vec<str>
+    pub multi_select: bool
+    pub selection_required: bool
+    pub single_line_scroll: bool
+    pub spacing: f32
+    pub row_spacing: f32
+    pub disabled: bool
+}
+
+pub fn ChipGroupProps.new(test_id: str, label: str, move items: Vec<ChipProps>) -> ChipGroupProps {
+    ChipGroupProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        selected_ids: [],
+        multi_select: true,
+        selection_required: false,
+        single_line_scroll: false,
+        spacing: CHIP_GAP,
+        row_spacing: CHIP_GAP,
+        disabled: false,
+    }
+}
+
+pub fn ChipGroupProps.with_selected_ids(move p: ChipGroupProps, move ids: Vec<str>) -> ChipGroupProps {
+    p.selected_ids = move ids
+    p
+}
+
+pub fn ChipGroupProps.with_multi_select(move p: ChipGroupProps, multi: bool) -> ChipGroupProps {
+    p.multi_select = multi
+    p
+}
+
+pub fn ChipGroupProps.with_selection_required(move p: ChipGroupProps, req: bool) -> ChipGroupProps {
+    p.selection_required = req
+    p
+}
+
+pub fn ChipGroupProps.with_single_line_scroll(move p: ChipGroupProps, single: bool) -> ChipGroupProps {
+    p.single_line_scroll = single
+    p
+}
+
+pub fn ChipGroupProps.with_spacing(move p: ChipGroupProps, s: f32) -> ChipGroupProps {
+    p.spacing = std.f32.max(0.0f32, s)
+    p
+}
+
+pub fn ChipGroupProps.with_row_spacing(move p: ChipGroupProps, s: f32) -> ChipGroupProps {
+    p.row_spacing = std.f32.max(0.0f32, s)
+    p
+}
+
+pub fn ChipGroupProps.with_disabled(move p: ChipGroupProps, d: bool) -> ChipGroupProps {
+    p.disabled = d
+    p
+}
+
+@derive(Eq, Show)
+pub struct ChipGroupState {
+    pub selected_ids: Vec<str>
+    pub single_selection: bool
+    pub selection_required: bool
+}
+
+pub fn ChipGroupState.new(single_selection: bool, selection_required: bool) -> ChipGroupState {
+    ChipGroupState {
+        selected_ids: [],
+        single_selection: single_selection,
+        selection_required: selection_required,
+    }
+}
+
+pub fn ChipGroupState.from_selected(
+    move ids: Vec<str>,
+    single_selection: bool,
+    selection_required: bool,
+) -> ChipGroupState {
+    let keep: Vec<str> = []
+    if single_selection {
+        if !ids.is_empty() {
+            keep.push(ids[0].clone())
+        }
+    } else {
+        for i in 0u64..ids.len() {
+            if chip_find_id(keep, ids[i]).is_none() {
+                keep.push(ids[i].clone())
+            }
+        }
+    }
+    ChipGroupState {
+        selected_ids: move keep,
+        single_selection: single_selection,
+        selection_required: selection_required,
+    }
+}
+
+pub fn ChipGroupState.is_selected(st: ChipGroupState, id: str) -> bool {
+    chip_find_id(st.selected_ids, id).is_some()
+}
+
+pub fn ChipGroupState.check(mut st: ChipGroupState, id: str) -> bool {
+    if st.single_selection {
+        if st.selected_ids.len() == 1u64 && st.selected_ids[0] == id {
+            return false
+        }
+        st.selected_ids.clear()
+        st.selected_ids.push(id.clone())
+        return true
+    }
+    if chip_find_id(st.selected_ids, id).is_some() {
+        return false
+    }
+    st.selected_ids.push(id.clone())
+    true
+}
+
+pub fn ChipGroupState.toggle(mut st: ChipGroupState, id: str) -> bool {
+    if chip_find_id(st.selected_ids, id) is .Some(idx) {
+        if st.selection_required && st.selected_ids.len() <= 1u64 {
+            return false
+        }
+        let _ = try st.selected_ids.remove(idx)
+        return true
+    }
+    st.check(id)
+}
+
+/// Clears even a required selection, matching Android `ChipGroup.clearCheck()`.
+pub fn ChipGroupState.clear_check(mut st: ChipGroupState) -> bool {
+    if st.selected_ids.is_empty() { return false }
+    st.selected_ids.clear()
+    true
+}
+
+/// Returns `.Some(id)` only in single-selection mode (else `.None`, equivalent to `View.NO_ID`).
+pub fn ChipGroupState.get_checked_chip_id(st: ChipGroupState) -> Option<str> {
+    if st.single_selection && !st.selected_ids.is_empty() {
+        .Some(st.selected_ids[0].clone())
+    } else {
+        .None
+    }
+}
+
+pub fn ChipGroupState.get_checked_chip_ids(st: ChipGroupState) -> Vec<str> {
+    st.selected_ids.clone()
+}
+
+pub fn ChipGroupState.set_single_selection(mut st: ChipGroupState, single: bool) {
+    if st.single_selection == single { return }
+    st.single_selection = single
+    // Matches TS `observeChange(singleSelection, () => setLocal([]))`.
+    st.selected_ids.clear()
+}
+
+/// Renders a Material 3 ChipGroup using `scroll_area_x` + `edge_fade` when `single_line_scroll`,
+/// or `flex_wrap(.Wrap)` otherwise. Uses stable chip IDs as keys and roving arrow navigation.
+pub fn chip_group<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: ChipGroupProps,
+    st: ChipGroupState,
+    on_toggle_index: fn(u64) -> Msg,
+    on_close_index: Option<fn(u64) -> Msg>,
+) -> zrowui_ui.View<Msg> {
+    let tid = if !props.test_id.is_empty() { props.test_id.clone() } else { props.label.clone() }
+    let single = st.single_selection || !props.multi_select
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    for i in 0u64..props.items.len() {
+        let item = props.items[i].clone()
+        let is_sel = if item.variant == .Assist {
+            false
+        } else {
+            chip_find_id(st.selected_ids, item.test_id).is_some()
+        }
+        item.selected = is_sel
+        if props.disabled {
+            item.disabled = true
+        }
+        let close_opt: Option<Msg> = if item.show_close_icon {
+            match on_close_index {
+                .Some(f) => .Some(f(i)),
+                .None => .None,
+            }
+        } else {
+            .None
+        }
+        let click_opt: Option<Msg> = if item.static_readonly {
+            .None
+        } else {
+            .Some(on_toggle_index(i))
+        }
+        let key_id = item.test_id.clone()
+        kids.push(
+            chip<Msg>(th, item, click_opt, close_opt)
+                .with_key("$tid-$key_id"),
+        )
+    }
+    let role_name = if single { "radioGroup" } else { "group" }
+    if props.single_line_scroll {
+        let row_st = th.row_style(
+            zrowui_ui.Style.new()
+                .align_items(.Center)
+                .col_gap(props.spacing)
+                .edge_fade(zrowui_core_tree.EdgeFade.x(24.0f32)),
+        )
+        zrowui_ui.scroll_area_x<Msg>(row_st, move kids)
+            .wheel_sideways()
+            .with_key("cg-$tid")
+            .with_test_id(tid)
+            .with_role(role_name)
+            .with_ax_label(props.label)
+            .with_state(.Disabled, props.disabled)
+            .roving(.Horizontal)
+    } else {
+        let row_st = th.row_style(
+            zrowui_ui.Style.new()
+                .flex_wrap(.Wrap)
+                .align_items(.Center)
+                .col_gap(props.spacing)
+                .row_gap(props.row_spacing),
+        )
+        zrowui_ui.box_view<Msg>(row_st, move kids)
+            .with_key("cg-$tid")
+            .with_test_id(tid)
+            .with_role(role_name)
+            .with_ax_label(props.label)
+            .with_state(.Disabled, props.disabled)
+            .roving(.Both)
+    }
+}

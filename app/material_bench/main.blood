@@ -1,0 +1,75 @@
+namespace zrowui_material_bench
+
+// zrowui_measure benchmark + motion seam check + DOM-guided stateful UI fuzzing
+// for zrowui-material gallery and representative components.
+
+fn init_overview(n: u64) -> zrowui_material_gallery_views.GalleryState {
+    let st = zrowui_material_gallery_views.GalleryState.init()
+    if n > 0u64 {
+        st.dark = (n % 2u64) == 1u64
+    }
+    st
+}
+
+fn init_buttons(n: u64) -> zrowui_material_gallery_views.GalleryState {
+    let st = zrowui_material_gallery_views.GalleryState.init()
+    st.selected = .Some(.Buttons)
+    if n > 0u64 { st.dark = (n % 2u64) == 1u64 }
+    st
+}
+
+fn init_sliders(n: u64) -> zrowui_material_gallery_views.GalleryState {
+    let st = zrowui_material_gallery_views.GalleryState.init()
+    st.selected = .Some(.Sliders)
+    if n > 0u64 { st.dark = (n % 2u64) == 1u64 }
+    st
+}
+
+fn bench_update(mut st: zrowui_material_gallery_views.GalleryState, move msg: zrowui_material_gallery_views.GalleryMsg) {
+    let _ = zrowui_material_gallery_views.update_gallery(mut st, move msg, zrowui_ui.UiEvent.empty())
+}
+
+pub fn main() -> u8 {
+    provide {
+        zrowui_text_engine.HbC,
+        zrowui_gpu_metal.MetalC,
+        zrowui_gpu_metal.MetalShadersC,
+        zrowui_gpu_d3d12.D3D12C,
+        zrowui_gpu_d3d12.D3D12ShadersC,
+        zrowui_gpu_vulkan.VkDlBridgeC,
+        zrowui_gpu_vulkan.VkSpvC,
+        zrowui_ffi_shims.EventRingC,
+        zrowui_ffi_shims.ThreadShimC,
+        zrowui_measure.ProcessCountersC,
+        std.sys.Host,
+    } {
+        let bench = zrowui_measure.Bench.start("material")
+        bench.run(
+            zrowui_measure.Subject.new("overview", init_overview).window(1200u32, 800u32),
+            zrowui_material_gallery_views.view_gallery,
+            bench_update,
+            [
+                zrowui_measure.Scenario.new("theme", [.Click("btn-theme"), .Rest]),
+                zrowui_measure.Scenario.new("scroll", [.Scroll { over: "overview", dx: 0.0f32, dy: 800.0f32, ms: 350u32 }]),
+                zrowui_measure.Scenario.new("open-buttons", [.Click("side-item-0"), .Rest]),
+            ],
+        )
+        bench.run(
+            zrowui_measure.Subject.new("buttons", init_buttons).window(1200u32, 800u32),
+            zrowui_material_gallery_views.view_gallery,
+            bench_update,
+            [
+                zrowui_measure.Scenario.new("contrast", [.Click("btn-contrast"), .Rest]),
+            ],
+        )
+        bench.run(
+            zrowui_measure.Subject.new("sliders", init_sliders).window(1200u32, 800u32),
+            zrowui_material_gallery_views.view_gallery,
+            bench_update,
+            [
+                zrowui_measure.Scenario.new("toggle-api", [.Click("btn-api"), .Rest]),
+            ],
+        )
+        bench.finish()
+    }
+}

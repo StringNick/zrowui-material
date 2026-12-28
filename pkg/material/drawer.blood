@@ -1,0 +1,654 @@
+namespace zrowui_material
+
+// Material 3 Navigation Drawer: Standard persistent drawer and Modal drawer with scrim,
+// `on_top`, `on_dismiss`, `with_focus_trap(true)`, predictive back scale via `sheet_back_transform`,
+// headers, section headings, dividers, automatic group separators, icon alignment, and gliding active pill.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DrawerItemKind {
+    Item,
+    Heading,
+    Divider,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DrawerMode {
+    Standard,
+    Modal,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum DrawerEdge {
+    Start,
+    End,
+}
+
+@derive(Eq, Show)
+pub struct DrawerItem {
+    pub id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub badge: NavBadge
+    pub kind: DrawerItemKind
+    pub disabled: bool
+    pub group: str
+    pub content_description: str
+}
+
+pub fn DrawerItem.item(id: str, label: str, icon: Option<IconId>) -> DrawerItem {
+    DrawerItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: icon,
+        badge: .None,
+        kind: .Item,
+        disabled: false,
+        group: "",
+        content_description: "",
+    }
+}
+
+pub fn DrawerItem.heading(id: str, label: str) -> DrawerItem {
+    DrawerItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .None,
+        badge: .None,
+        kind: .Heading,
+        disabled: false,
+        group: "",
+        content_description: "",
+    }
+}
+
+pub fn DrawerItem.divider(id: str) -> DrawerItem {
+    DrawerItem {
+        id: id.clone(),
+        label: "",
+        icon: .None,
+        badge: .None,
+        kind: .Divider,
+        disabled: false,
+        group: "",
+        content_description: "",
+    }
+}
+
+pub fn DrawerItem.with_badge(move d: DrawerItem, move b: NavBadge) -> DrawerItem {
+    d.badge = move b
+    d
+}
+
+pub fn DrawerItem.with_disabled(move d: DrawerItem, disabled: bool) -> DrawerItem {
+    d.disabled = disabled
+    d
+}
+
+pub fn DrawerItem.with_group(move d: DrawerItem, group: str) -> DrawerItem {
+    d.group = group.clone()
+    d
+}
+
+@derive(Eq, Show)
+pub struct NavigationDrawerProps {
+    pub test_id: str
+    pub label: str
+    pub mode: DrawerMode
+    pub edge: DrawerEdge
+    pub items: Vec<DrawerItem>
+    pub max_width: f32
+    pub corner_radius: f32
+    pub header_title: str
+    pub header_subtitle: str
+    pub divider_inset_start: f32
+    pub divider_inset_end: f32
+    pub subheader_inset_start: f32
+    pub subheader_inset_end: f32
+    pub item_horizontal_padding: f32
+    pub item_vertical_padding: f32
+    pub item_icon_padding: f32
+    pub item_icon_size: f32
+    pub item_max_lines: u32
+    pub active_bold: bool
+    pub item_shape_fill_color: Option<zrowui_core_tree.Color>
+    pub item_shape_inset_start: f32
+    pub item_shape_inset_end: f32
+    pub item_icon_tint: Option<zrowui_core_tree.Color>
+    pub item_text_color: Option<zrowui_core_tree.Color>
+    pub subheader_color: Option<zrowui_core_tree.Color>
+    pub scrim_opacity: f32
+    /// Fills the box it stands in instead of the window: for a window inside a window. No focus trap, and only the scrim dismisses.
+    pub contained: bool
+}
+
+pub fn NavigationDrawerProps.new(
+    test_id: str,
+    label: str,
+    mode: DrawerMode,
+    move items: Vec<DrawerItem>,
+) -> NavigationDrawerProps {
+    NavigationDrawerProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        mode: mode,
+        edge: .Start,
+        items: move items,
+        max_width: D_M3_COMP_NAVIGATION_DRAWER_CONTAINER_WIDTH,
+        corner_radius: D_M3_NAVIGATION_DRAWER_LAYOUT_CORNER_SIZE,
+        header_title: "",
+        header_subtitle: "",
+        divider_inset_start: D_M3_NAVIGATION_MENU_DIVIDER_HORIZONTAL_PADDING,
+        divider_inset_end: D_M3_NAVIGATION_MENU_DIVIDER_HORIZONTAL_PADDING,
+        subheader_inset_start: D_M3_NAVIGATION_MENU_HEADLINE_HORIZONTAL_PADDING,
+        subheader_inset_end: D_M3_NAVIGATION_MENU_HEADLINE_HORIZONTAL_PADDING,
+        item_horizontal_padding: D_M3_NAVIGATION_ITEM_HORIZONTAL_PADDING,
+        item_vertical_padding: D_M3_NAVIGATION_ITEM_VERTICAL_PADDING,
+        item_icon_padding: D_M3_NAVIGATION_ITEM_ICON_PADDING,
+        item_icon_size: D_M3_COMP_NAVIGATION_DRAWER_ICON_SIZE,
+        item_max_lines: 1u32,
+        active_bold: true,
+        item_shape_fill_color: .None,
+        item_shape_inset_start: D_M3_NAVIGATION_ITEM_SHAPE_INSET_START,
+        item_shape_inset_end: D_M3_NAVIGATION_ITEM_SHAPE_INSET_END,
+        item_icon_tint: .None,
+        item_text_color: .None,
+        subheader_color: .None,
+        scrim_opacity: D_M3_COMP_SCRIM_CONTAINER_OPACITY,
+        contained: false,
+    }
+}
+
+/// Interactive state for `navigation_drawer`, mirroring `NavigationViewRef` commands and predictive back.
+@derive(Eq, Show)
+pub struct NavigationDrawerState {
+    pub open: bool
+    pub checked_id: str
+    pub back_progress: f32
+    pub back_edge_left: bool
+    pub extra_headers: Vec<str>
+}
+
+pub fn NavigationDrawerState.new(checked_id: str, open: bool) -> NavigationDrawerState {
+    NavigationDrawerState {
+        open: open,
+        checked_id: checked_id.clone(),
+        back_progress: 0.0f32,
+        back_edge_left: true,
+        extra_headers: [],
+    }
+}
+
+pub fn NavigationDrawerState.get_checked_item(st: NavigationDrawerState) -> str {
+    st.checked_id.clone()
+}
+
+pub fn NavigationDrawerState.set_checked_item(mut st: NavigationDrawerState, id: str) {
+    st.checked_id = id.clone()
+}
+
+pub fn NavigationDrawerState.open_drawer(mut st: NavigationDrawerState) {
+    st.open = true
+    st.back_progress = 0.0f32
+}
+
+pub fn NavigationDrawerState.close_drawer(mut st: NavigationDrawerState) {
+    st.open = false
+    st.back_progress = 0.0f32
+}
+
+/// Handles predictive back commit: closes the drawer and resets back progress if open.
+pub fn NavigationDrawerState.handle_back_invoked(mut st: NavigationDrawerState) -> bool {
+    if !st.open { return false }
+    st.open = false
+    st.back_progress = 0.0f32
+    true
+}
+
+pub fn NavigationDrawerState.set_back_progress(mut st: NavigationDrawerState, progress: f32) {
+    st.back_progress = std.f32.clamp(progress, 0.0f32, 1.0f32)
+}
+
+pub fn NavigationDrawerState.set_back_progress_from_edge(
+    mut st: NavigationDrawerState,
+    progress: f32,
+    edge_left: bool,
+) {
+    st.back_progress = std.f32.clamp(progress, 0.0f32, 1.0f32)
+    st.back_edge_left = edge_left
+}
+
+pub fn NavigationDrawerState.add_header(mut st: NavigationDrawerState, header_title: str) {
+    st.extra_headers.push(header_title.clone())
+}
+
+pub fn NavigationDrawerState.header_count(st: NavigationDrawerState, props: NavigationDrawerProps) -> u64 {
+    let base = if !props.header_title.is_empty() || !props.header_subtitle.is_empty() { 1u64 } else { 0u64 }
+    base + st.extra_headers.len()
+}
+
+struct DrawerResolvedRow {
+    item: DrawerItem
+    reserve_icon: bool
+    auto_divider: bool
+}
+
+/// Aligns iconless labels within each group and inserts dividers on group changes (matching TS `drawerRows`).
+fn drw_resolve_rows(items: [DrawerItem]) -> Vec<DrawerResolvedRow> {
+    let out: Vec<DrawerResolvedRow> = []
+    let pending: Vec<DrawerItem> = []
+    for i in 0u64..items.len() {
+        let it = items[i]
+        match it.kind {
+            .Heading | .Divider => {
+                if !pending.is_empty() {
+                    let has_icon = false
+                    for p in 0u64..pending.len() {
+                        if pending[p].icon.is_some() { has_icon = true }
+                    }
+                    for p in 0u64..pending.len() {
+                        out.push(DrawerResolvedRow {
+                            item: pending[p].clone(),
+                            reserve_icon: has_icon && pending[p].icon.is_none(),
+                            auto_divider: false,
+                        })
+                    }
+                    pending.clear()
+                }
+                out.push(DrawerResolvedRow { item: it.clone(), reserve_icon: false, auto_divider: false })
+            },
+            .Item => {
+                if !pending.is_empty() && pending[0].group != it.group {
+                    let has_icon = false
+                    for p in 0u64..pending.len() {
+                        if pending[p].icon.is_some() { has_icon = true }
+                    }
+                    for p in 0u64..pending.len() {
+                        out.push(DrawerResolvedRow {
+                            item: pending[p].clone(),
+                            reserve_icon: has_icon && pending[p].icon.is_none(),
+                            auto_divider: false,
+                        })
+                    }
+                    pending.clear()
+                    out.push(DrawerResolvedRow {
+                        item: DrawerItem.divider("auto-group-${it.id}"),
+                        reserve_icon: false,
+                        auto_divider: true,
+                    })
+                }
+                pending.push(it.clone())
+            },
+        }
+    }
+    if !pending.is_empty() {
+        let has_icon = false
+        for p in 0u64..pending.len() {
+            if pending[p].icon.is_some() { has_icon = true }
+        }
+        for p in 0u64..pending.len() {
+            out.push(DrawerResolvedRow {
+                item: pending[p].clone(),
+                reserve_icon: has_icon && pending[p].icon.is_none(),
+                auto_divider: false,
+            })
+        }
+    }
+    out
+}
+
+fn drw_build_content<Msg>(
+    th: MaterialTheme,
+    props: NavigationDrawerProps,
+    st: NavigationDrawerState,
+    is_left: bool,
+    on_select: (str) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let sub_l = if th.rtl { props.subheader_inset_end } else { props.subheader_inset_start }
+    let sub_r = if th.rtl { props.subheader_inset_start } else { props.subheader_inset_end }
+    let hdr_align = logical_text_align(th, true, false)
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if !props.header_title.is_empty() || !props.header_subtitle.is_empty() {
+        let h_kids: Vec<zrowui_ui.View<Msg>> = []
+        if !props.header_title.is_empty() {
+            h_kids.push(
+                zrowui_ui.text<Msg>(
+                    props.header_title,
+                    type_role_style(th, .TitleLarge)
+                        .color(th.colors.on_surface)
+                        .text_align(hdr_align)
+                        .no_wrap()
+                        .ellipsis(),
+                ).with_key("${props.test_id}-hdr-title"),
+            )
+        }
+        if !props.header_subtitle.is_empty() {
+            h_kids.push(
+                zrowui_ui.text<Msg>(
+                    props.header_subtitle,
+                    type_role_style(th, .BodyMedium)
+                        .color(th.colors.on_surface_variant)
+                        .text_align(hdr_align)
+                        .no_wrap()
+                        .ellipsis(),
+                ).with_key("${props.test_id}-hdr-sub"),
+            )
+        }
+        kids.push(
+            zrowui_ui.col<Msg>(
+                zrowui_ui.Style.new()
+                    .align_items(if th.rtl { .End } else { .Start })
+                    .padding_tblr(20.0f32, sub_r, 12.0f32, sub_l)
+                    .gap(2.0f32),
+                move h_kids,
+            ).with_key("${props.test_id}-header"),
+        )
+    }
+    for h in 0u64..st.extra_headers.len() {
+        kids.push(
+            zrowui_ui.text<Msg>(
+                st.extra_headers[h],
+                type_role_style(th, .TitleSmall)
+                    .color(th.colors.primary)
+                    .text_align(hdr_align)
+                    .no_wrap()
+                    .ellipsis(),
+            )
+                .with_key("${props.test_id}-ehdr-$h")
+                .merge_style(
+                    zrowui_ui.Style.new()
+                        .padding_tblr(8.0f32, sub_r, 8.0f32, sub_l),
+                ),
+        )
+    }
+    let rows = drw_resolve_rows(props.items.view_of())
+    let pill_bg = props.item_shape_fill_color ?? th.colors.secondary_container
+    let row_h = D_M3_COMP_NAV_RAIL_ITEM_SHORT_CONTAINER_HEIGHT
+    let pill_rad = row_h * 0.5f32
+    let div_l = if th.rtl { props.divider_inset_end } else { props.divider_inset_start }
+    let div_r = if th.rtl { props.divider_inset_start } else { props.divider_inset_end }
+    let pill_l = if th.rtl { props.item_shape_inset_end } else { props.item_shape_inset_start }
+    let pill_r = if th.rtl { props.item_shape_inset_start } else { props.item_shape_inset_end }
+    for i in 0u64..rows.len() {
+        let row = rows[i]
+        let it = row.item
+        match it.kind {
+            .Divider => {
+                kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .height(D_M3_COMP_DIVIDER_THICKNESS)
+                            .margin_tblr(
+                                D_DESIGN_NAVIGATION_SEPARATOR_VERTICAL_PADDING,
+                                div_r,
+                                if row.auto_divider { D_DESIGN_NAVIGATION_SEPARATOR_VERTICAL_PADDING } else { 0.0f32 },
+                                div_l,
+                            )
+                            .background_color(th.colors.outline_variant),
+                        [],
+                    ).with_key("${props.test_id}-div-${it.id}").with_test_id("${props.test_id}-divider-${it.id}"),
+                )
+            },
+            .Heading => {
+                let h_st = type_role_style(th, .TitleSmall)
+                    .color(props.subheader_color ?? th.colors.on_surface_variant)
+                    .no_wrap()
+                    .ellipsis()
+                kids.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .min_height(D_MTRL_MIN_TOUCH_TARGET_SIZE)
+                            .justify_content(.Center)
+                            .align_items(if th.rtl { .End } else { .Start })
+                            .padding_tblr(0.0f32, sub_r, 0.0f32, sub_l),
+                        [
+                            zrowui_ui.text<Msg>(it.label, h_st)
+                                .with_test_id("${props.test_id}-subheader-${it.id}")
+                                .with_role("heading"),
+                        ],
+                    ).with_key("${props.test_id}-hdr-${it.id}"),
+                )
+            },
+            .Item => {
+                let selected = it.id == st.checked_id
+                let disabled = it.disabled
+                let ink = if disabled {
+                    th.colors.on_surface
+                } else if selected {
+                    th.colors.on_secondary_container
+                } else {
+                    th.colors.on_surface_variant
+                }
+                let icon_ink = props.item_icon_tint ?? ink
+                let txt_ink = props.item_text_color ?? ink
+                let tid = "${props.test_id}-${it.id}"
+                let group_name = "m3-drw-$tid"
+                let inner: Vec<zrowui_ui.View<Msg>> = []
+                if selected {
+                    inner.push(
+                        zrowui_ui.box_view<Msg>(
+                            zrowui_ui.Style.new()
+                                .position(.Absolute)
+                                .top(0.0f32)
+                                .bottom(0.0f32)
+                                .left(pill_l)
+                                .right(pill_r)
+                                .border_radius(pill_rad)
+                                .background_color(pill_bg)
+                                .pointer_events(.None),
+                            [],
+                        )
+                            .with_key("m3-drw-pill-${props.test_id}")
+                            .with_test_id("$tid-indicator")
+                            .with_layout_id_transition("m3-drw-pill-${props.test_id}", m3_spring_fast()),
+                    )
+                }
+                inner.push(
+                    zrowui_ui.box_view<Msg>(
+                        zrowui_ui.Style.new()
+                            .position(.Absolute)
+                            .top(0.0f32)
+                            .bottom(0.0f32)
+                            .left(pill_l)
+                            .right(pill_r)
+                            .border_radius(pill_rad)
+                            .clip(true)
+                            .pointer_events(.None),
+                        [
+                            m3_state_layer<Msg>(group_name, ink, pill_rad, disabled, true),
+                        ],
+                    ).with_key("$tid-state-wrap"),
+                )
+                if it.icon is .Some(ic) {
+                    inner.push(material_icon<Msg>(ic, props.item_icon_size, icon_ink))
+                } else if row.reserve_icon {
+                    inner.push(zrowui_ui.box_view<Msg>(zrowui_ui.Style.new().size(props.item_icon_size, props.item_icon_size), []))
+                }
+                let lbl_st = type_role_style(th, .LabelLarge)
+                    .color(txt_ink)
+                    .flex_grow(1.0f32)
+                    .flex_shrink(1.0f32)
+                    .ellipsis()
+                    .max_lines(props.item_max_lines)
+                if props.item_max_lines <= 1u32 {
+                    lbl_st = lbl_st.no_wrap()
+                }
+                if selected && props.active_bold {
+                    lbl_st = lbl_st.font_weight(700u16)
+                }
+                let tip_place = if is_left {
+                    zrowui_ui.AnchoredPlacement.right()
+                } else {
+                    zrowui_ui.AnchoredPlacement.left()
+                }
+                inner.push(zrowui_ui.text<Msg>(it.label, lbl_st).tooltip_when_cut(tip_place))
+                if it.badge.is_visible() {
+                    let b_txt = it.badge.text_label()
+                    if b_txt.is_empty() {
+                        inner.push(
+                            zrowui_ui.box_view<Msg>(
+                                zrowui_ui.Style.new()
+                                    .size(D_MTRL_BADGE_SIZE, D_MTRL_BADGE_SIZE)
+                                    .border_radius(D_MTRL_BADGE_SIZE * 0.5f32)
+                                    .background_color(th.colors.error)
+                                    .flex_shrink(0.0f32),
+                                [],
+                            ).with_key("$tid-badge"),
+                        )
+                    } else {
+                        inner.push(
+                            zrowui_ui.text<Msg>(
+                                b_txt,
+                                type_role_style(th, .LabelLarge).color(if selected { th.colors.on_secondary_container } else { th.colors.on_surface_variant }).no_wrap(),
+                            ).with_key("$tid-badge"),
+                        )
+                    }
+                }
+                let row_st = th.row_style(
+                    zrowui_ui.Style.new()
+                        .min_height(row_h)
+                        .padding_xy(props.item_horizontal_padding, props.item_vertical_padding)
+                        .gap(props.item_icon_padding)
+                        .align_items(.Center)
+                        .opacity(if disabled { D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY } else { 1.0f32 })
+                        .cursor(if disabled { .NotAllowed } else { .Pointer })
+                        .flex_shrink(0.0f32),
+                )
+                let item_v = zrowui_ui.box_view<Msg>(row_st, move inner)
+                    .with_key(tid)
+                    .with_test_id(tid)
+                    .with_role("button")
+                    .with_ax_label(nav_a11y_label(it.label, it.content_description, it.badge))
+                    .with_state(.Selected, selected)
+                    .with_disabled(disabled)
+                    .with_focusable(!disabled)
+                    .group(group_name)
+                    .when(.FocusVisible, m3_focus_ring(th))
+                    .with_cue("press")
+                if !disabled {
+                    item_v = item_v.on_click(on_select(it.id.clone()))
+                }
+                kids.push(move item_v)
+            },
+        }
+    }
+    zrowui_ui.scroll_area<Msg>(
+        zrowui_ui.Style.new()
+            .flex_grow(1.0f32)
+            .min_height(0.0f32)
+            .padding_xy(0.0f32, 8.0f32)
+            .edge_fade(zrowui_core_tree.EdgeFade.y(16.0f32)),
+        move kids,
+    ).with_key("${props.test_id}-scroll").roving(.Vertical)
+}
+
+/// Material 3 Navigation Drawer (`Standard` persistent or `Modal` overlay with scrim, `on_top`,
+/// `on_dismiss`, `with_focus_trap(true)`, and predictive back scaling via `sheet_back_transform`).
+pub fn navigation_drawer<Msg: std.Clone>(
+    th: MaterialTheme,
+    props: NavigationDrawerProps,
+    st: NavigationDrawerState,
+    on_select: (str) -> Msg,
+    move on_close: Msg,
+) -> zrowui_ui.View<Msg> {
+    let is_left = (props.edge != .End) != th.rtl
+    if props.mode == .Standard {
+        let body = drw_build_content<Msg>(th, props, st, is_left, on_select)
+        let panel_st = zrowui_ui.Style.new()
+            .flex_col()
+            .width(props.max_width)
+            .max_width(props.max_width)
+            .flex_shrink(0.0f32)
+            .background_color(th.colors.surface)
+            .clip(true)
+        return zrowui_ui.box_view<Msg>(panel_st, [move body])
+            .with_key("${props.test_id}-panel")
+            .with_test_id("${props.test_id}-panel")
+            .with_role("navigation")
+            .with_ax_label(props.label)
+    }
+    let align_end = !is_left
+    let host_kids: Vec<zrowui_ui.View<Msg>> = []
+    if st.open {
+        let body = drw_build_content<Msg>(th, props, st, is_left, on_select)
+        let bp = std.f32.clamp(st.back_progress, 0.0f32, 1.0f32)
+        let bt = sheet_back_transform(bp, props.max_width, 720.0f32, true, is_left, st.back_edge_left)
+        let slide_from = if is_left { -props.max_width } else { props.max_width }
+        let rad = props.corner_radius
+        let scrim_a = props.scrim_opacity
+        let scrim = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .position(.Absolute)
+                .inset(0.0f32)
+                .background_color(alpha(hex_color(0x000000u32), scrim_a))
+                .cursor(.Default),
+            [],
+        )
+            .with_key("${props.test_id}-scrim")
+            .with_test_id("${props.test_id}-scrim")
+            .with_role("button")
+            .with_ax_label("Dismiss")
+            .with_cue("close")
+            .with_transition(m3_standard(D_M3_SYS_MOTION_DURATION_MEDIUM2.to_u16()))
+            .with_enter(zrowui_engine.EnterMotion.fade())
+            .with_exit(zrowui_engine.ExitMotion.fade(m3_standard(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16())))
+            .on_click(on_close.clone())
+        let content_wrap = zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new()
+                .flex_grow(1.0f32)
+                .min_height(0.0f32)
+                .transform_origin(if is_left { 1.0f32 } else { 0.0f32 }, 0.0f32)
+                .scale_xy(bt.content_x, bt.content_y),
+            [move body],
+        ).with_key("${props.test_id}-content")
+        let panel_st = zrowui_ui.Style.new()
+            .flex_col()
+            .width_pct(100.0f32)
+            .max_width(props.max_width)
+            .flex_shrink(1.0f32)
+            .height_pct(100.0f32)
+            .background_color(th.colors.surface_container_low)
+            .clip(true)
+            .transform_origin(if is_left { 0.0f32 } else { 1.0f32 }, 0.5f32)
+            .scale_xy(bt.scale_x, bt.scale_y)
+        if is_left {
+            panel_st = panel_st
+                .border_radius_each(0.0f32, rad, rad, 0.0f32)
+                .margin_right(64.0f32)
+        } else {
+            panel_st = panel_st
+                .border_radius_each(rad, 0.0f32, 0.0f32, rad)
+                .margin_left(64.0f32)
+        }
+        let panel = with_elevation<Msg>(
+            zrowui_ui.box_view<Msg>(panel_st, [move content_wrap])
+                .with_key("${props.test_id}-panel")
+                .with_test_id("${props.test_id}-panel")
+                .with_role("dialog")
+                .with_ax_label(props.label)
+                .with_transition(m3_emphasized_decel(D_M3_SYS_MOTION_DURATION_MEDIUM2.to_u16()))
+                .with_enter(zrowui_engine.EnterMotion.still().from_offset(slide_from, 0.0f32))
+                .with_exit(zrowui_engine.ExitMotion.still(m3_emphasized_accel(D_M3_SYS_MOTION_DURATION_SHORT4.to_u16())).to_offset(slide_from, 0.0f32)),
+            1u32,
+            th.dark,
+        )
+        host_kids.push(move scrim)
+        host_kids.push(move panel)
+    }
+    let overlay_st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .inset(0.0f32)
+        .flex_row()
+        .align_items(.Stretch)
+        .justify_content(if align_end { .End } else { .Start })
+        .pointer_events(if st.open { .BoxNone } else { .None })
+    let host = zrowui_ui.box_view<Msg>(overlay_st, move host_kids)
+        .with_key("${props.test_id}-modal-host")
+    if props.contained { return if st.open { host.with_test_id(props.test_id) } else { host } }
+    host = host.on_top().with_focus_trap(st.open)
+    if st.open {
+        host = host
+            .with_test_id(props.test_id)
+            .on_dismiss(move on_close)
+    }
+    host
+}

@@ -1,0 +1,1236 @@
+namespace zrowui_material
+
+// Material 3 Linear & Circular Progress Indicators:
+// - Determinate & indeterminate modes (disjoint/contiguous linear, advance/retreat circular)
+// - Critically damped spring retargeting in `ProgressState.advance_ms`
+// - Crisp cubic Bezier vector arcs and wavy sine-path vectors via `vector_builder_*`
+// - Show/hide delay timers, track gaps, stop indicator dots, RTL mirroring
+// - Duration scale 0 / reduced motion fallbacks (track-only linear, static arrow circular)
+// - Declarative Keyframes fallback when state is not being ticked.
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum LinearIndeterminateMode {
+    Disjoint,
+    Contiguous,
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub enum CircularIndeterminateMode {
+    Advance,
+    Retreat,
+}
+
+/// Shared configuration for `linear_progress_indicator` and `circular_progress_indicator`.
+@derive(Eq, Show)
+pub struct ProgressIndicatorProps {
+    pub test_id: str
+    pub label: str
+    pub value: Option<f32>
+    pub indeterminate: bool
+    pub linear_mode: LinearIndeterminateMode
+    pub circular_mode: CircularIndeterminateMode
+    pub circular_track_visible: bool
+    pub track_thickness: f32
+    pub track_color: Option<zrowui_core_tree.Color>
+    pub indicator_colors: Vec<zrowui_core_tree.Color>
+    pub track_corner_radius: Option<f32>
+    pub track_inner_corner_radius: Option<f32>
+    pub track_gap_size: f32
+    pub wave_amplitude: f32
+    pub wavelength: f32
+    pub wave_speed: f32
+    pub wave_ramp_min: f32
+    pub wave_ramp_max: f32
+    pub stop_indicator_size: f32
+    pub stop_indicator_color: Option<zrowui_core_tree.Color>
+    pub stop_indicator_padding: Option<f32>
+    pub show_delay_ms: f32
+    pub min_hide_delay_ms: f32
+    pub animator_duration_scale: f32
+    pub indeterminate_scale: f32
+    pub circular_diameter: f32
+    pub circular_inset: f32
+    pub counterclockwise: bool
+    pub linear_width: f32
+    pub visible: bool
+    pub rtl: bool
+}
+
+pub fn ProgressIndicatorProps.new() -> ProgressIndicatorProps {
+    ProgressIndicatorProps {
+        test_id: "",
+        label: "Progress",
+        value: .None,
+        indeterminate: false,
+        linear_mode: .Disjoint,
+        circular_mode: .Advance,
+        circular_track_visible: false,
+        track_thickness: D_M3_COMP_PROGRESS_INDICATOR_LINEAR_TRACK_THICKNESS,
+        track_color: .None,
+        indicator_colors: [],
+        track_corner_radius: .None,
+        track_inner_corner_radius: .None,
+        track_gap_size: D_M3_COMP_PROGRESS_INDICATOR_LINEAR_TRACK_ACTIVE_INDICATOR_SPACE,
+        wave_amplitude: 0.0f32,
+        wavelength: 0.0f32,
+        wave_speed: 0.0f32,
+        wave_ramp_min: 0.1f32,
+        wave_ramp_max: 0.9f32,
+        stop_indicator_size: D_M3_COMP_PROGRESS_INDICATOR_LINEAR_STOP_INDICATOR_SIZE,
+        stop_indicator_color: .None,
+        stop_indicator_padding: .None,
+        show_delay_ms: 0.0f32,
+        min_hide_delay_ms: 0.0f32,
+        animator_duration_scale: 1.0f32,
+        indeterminate_scale: 1.0f32,
+        circular_diameter: D_M3_COMP_PROGRESS_INDICATOR_CIRCULAR_SIZE,
+        circular_inset: D_MTRL_PROGRESS_CIRCULAR_INSET,
+        counterclockwise: false,
+        linear_width: 240.0f32,
+        visible: true,
+        rtl: false,
+    }
+}
+
+pub fn ProgressIndicatorProps.with_test_id(move p: ProgressIndicatorProps, id: str) -> ProgressIndicatorProps {
+    p.test_id = id.clone()
+    p
+}
+
+pub fn ProgressIndicatorProps.with_label(move p: ProgressIndicatorProps, label: str) -> ProgressIndicatorProps {
+    p.label = label.clone()
+    p
+}
+
+pub fn ProgressIndicatorProps.with_value(move p: ProgressIndicatorProps, v: f32) -> ProgressIndicatorProps {
+    p.value = .Some(v)
+    p.indeterminate = false
+    p
+}
+
+pub fn ProgressIndicatorProps.with_indeterminate(move p: ProgressIndicatorProps, on: bool) -> ProgressIndicatorProps {
+    p.indeterminate = on
+    p
+}
+
+pub fn ProgressIndicatorProps.with_linear_mode(move p: ProgressIndicatorProps, mode: LinearIndeterminateMode) -> ProgressIndicatorProps {
+    p.linear_mode = mode
+    p
+}
+
+pub fn ProgressIndicatorProps.with_circular_mode(move p: ProgressIndicatorProps, mode: CircularIndeterminateMode) -> ProgressIndicatorProps {
+    p.circular_mode = mode
+    p
+}
+
+pub fn ProgressIndicatorProps.with_wave(move p: ProgressIndicatorProps, amp: f32, wavelength: f32, speed: f32) -> ProgressIndicatorProps {
+    p.wave_amplitude = amp
+    p.wavelength = wavelength
+    p.wave_speed = speed
+    p
+}
+
+pub fn ProgressIndicatorProps.with_colors(move p: ProgressIndicatorProps, move indicators: Vec<zrowui_core_tree.Color>, track: zrowui_core_tree.Color) -> ProgressIndicatorProps {
+    p.indicator_colors = move indicators
+    p.track_color = .Some(track)
+    p
+}
+
+pub fn ProgressIndicatorProps.with_duration_scale(move p: ProgressIndicatorProps, scale: f32) -> ProgressIndicatorProps {
+    p.animator_duration_scale = scale
+    p
+}
+
+pub fn ProgressIndicatorProps.with_linear_width(move p: ProgressIndicatorProps, w: f32) -> ProgressIndicatorProps {
+    p.linear_width = w
+    p
+}
+
+pub fn ProgressIndicatorProps.with_circular(move p: ProgressIndicatorProps, diameter: f32, inset: f32) -> ProgressIndicatorProps {
+    p.circular_diameter = diameter
+    p.circular_inset = inset
+    p
+}
+
+pub fn ProgressIndicatorProps.with_rtl(move p: ProgressIndicatorProps, on: bool) -> ProgressIndicatorProps {
+    p.rtl = on
+    p
+}
+
+/// Animation, spring, and visibility state for linear and circular progress indicators.
+@derive(Copy, Eq, Show)
+pub struct ProgressState {
+    pub shown: bool
+    pub requested_shown: bool
+    pub shown_elapsed_ms: f32
+    pub pending_show: bool
+    pub pending_hide: bool
+    pub delay_remaining_ms: f32
+    pub show_delay_ms: f32
+    pub min_hide_delay_ms: f32
+    pub value: f32
+    pub target_value: f32
+    pub displayed_value: f32
+    pub velocity: f32
+    pub indeterminate: bool
+    pub phase_ms: f32
+    pub retreat_ms: f32
+    pub wave_ms: f32
+    pub wavelength: f32
+    pub spring_stiffness: f32
+    pub spring_damping_ratio: f32
+    pub animator_duration_scale: f32
+    pub indeterminate_scale: f32
+    pub length_px: f32
+    pub ticking: bool
+}
+
+fn prog_clamp01(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 0.0f32 }
+    std.f32.clamp(v, 0.0f32, 1.0f32)
+}
+
+fn prog_valid_scale(scale: f32) -> f32 {
+    if std.f32.is_finite(scale) && scale >= 0.0f32 { scale } else { 1.0f32 }
+}
+
+fn prog_effective_scale(props_scale: f32, st_scale: f32) -> f32 {
+    let p_scale = prog_valid_scale(props_scale)
+    let s_scale = prog_valid_scale(st_scale)
+    if p_scale == 0.0f32 || s_scale == 0.0f32 {
+        0.0f32
+    } else if p_scale != 1.0f32 {
+        p_scale
+    } else {
+        s_scale
+    }
+}
+
+fn prog_fmod_pos(x: f32, m: f32) -> f32 {
+    if m <= 0.0f32 || !std.f32.is_finite(x) { return 0.0f32 }
+    let q = std.f32.floor(x / m)
+    let r = x - q * m
+    if r < 0.0f32 { r + m } else if r >= m { r - m } else { r }
+}
+
+pub fn ProgressState.new(indeterminate: bool) -> ProgressState {
+    ProgressState {
+        shown: true,
+        requested_shown: true,
+        shown_elapsed_ms: 0.0f32,
+        pending_show: false,
+        pending_hide: false,
+        delay_remaining_ms: 0.0f32,
+        show_delay_ms: 0.0f32,
+        min_hide_delay_ms: 0.0f32,
+        value: 0.0f32,
+        target_value: 0.0f32,
+        displayed_value: 0.0f32,
+        velocity: 0.0f32,
+        indeterminate: indeterminate,
+        phase_ms: 0.0f32,
+        retreat_ms: 0.0f32,
+        wave_ms: 0.0f32,
+        wavelength: 0.0f32,
+        spring_stiffness: 50.0f32,
+        spring_damping_ratio: 1.0f32,
+        animator_duration_scale: 1.0f32,
+        indeterminate_scale: 1.0f32,
+        length_px: 240.0f32,
+        ticking: false,
+    }
+}
+
+pub fn ProgressState.determinate(value: f32) -> ProgressState {
+    let c = prog_clamp01(value)
+    let st = ProgressState.new(false)
+    st.value = c
+    st.target_value = c
+    st.displayed_value = c
+    st
+}
+
+pub fn ProgressState.indeterminate() -> ProgressState {
+    ProgressState.new(true)
+}
+
+pub fn ProgressState.show(mut st: ProgressState) {
+    st.requested_shown = true
+    st.pending_hide = false
+    if st.shown {
+        st.pending_show = false
+        st.delay_remaining_ms = 0.0f32
+        return
+    }
+    let delay = std.f32.max(0.0f32, st.show_delay_ms)
+    if delay <= 0.0f32 {
+        st.shown = true
+        st.shown_elapsed_ms = 0.0f32
+        st.pending_show = false
+        st.delay_remaining_ms = 0.0f32
+    } else {
+        st.pending_show = true
+        st.delay_remaining_ms = delay
+    }
+}
+
+pub fn ProgressState.hide(mut st: ProgressState) {
+    st.requested_shown = false
+    st.pending_show = false
+    if !st.shown {
+        st.pending_hide = false
+        st.delay_remaining_ms = 0.0f32
+        return
+    }
+    let min_hide = std.f32.min(1000.0f32, std.f32.max(0.0f32, st.min_hide_delay_ms))
+    let rem = min_hide - st.shown_elapsed_ms
+    if rem <= 0.0f32 {
+        st.shown = false
+        st.pending_hide = false
+        st.delay_remaining_ms = 0.0f32
+    } else {
+        st.pending_hide = true
+        st.delay_remaining_ms = rem
+    }
+}
+
+pub fn ProgressState.is_shown(st: ProgressState) -> bool {
+    st.shown
+}
+
+pub fn ProgressState.is_indeterminate(st: ProgressState) -> bool {
+    st.indeterminate
+}
+
+pub fn ProgressState.set_progress(mut st: ProgressState, value: f32) {
+    let c = prog_clamp01(value)
+    st.value = c
+    st.target_value = c
+    st.displayed_value = c
+    st.velocity = 0.0f32
+}
+
+pub fn ProgressState.set_progress_compat(mut st: ProgressState, value: f32, animated: bool) {
+    let c = prog_clamp01(value)
+    st.indeterminate = false
+    st.value = c
+    st.target_value = c
+    if !animated || prog_valid_scale(st.animator_duration_scale) <= 0.0f32 {
+        st.displayed_value = c
+        st.velocity = 0.0f32
+    }
+}
+
+pub fn ProgressState.get_progress(st: ProgressState) -> f32 {
+    if st.indeterminate { 0.0f32 } else { st.target_value }
+}
+
+pub fn ProgressState.set_indeterminate(mut st: ProgressState, busy: bool) {
+    st.indeterminate = busy
+    if !busy {
+        st.displayed_value = st.target_value
+        st.velocity = 0.0f32
+    }
+}
+
+pub fn ProgressState.set_wavelength(mut st: ProgressState, w: f32) {
+    if std.f32.is_finite(w) && w >= 0.0f32 {
+        st.wavelength = w
+    }
+}
+
+/// Advances visibility timers, indeterminate clocks, wave phase, and critically damped progress spring.
+pub fn ProgressState.advance_ms(mut st: ProgressState, dt_ms: f32) {
+    if !std.f32.is_finite(dt_ms) || dt_ms <= 0.0f32 {
+        return
+    }
+    if st.shown {
+        st.shown_elapsed_ms += dt_ms
+    }
+    if st.pending_show {
+        st.delay_remaining_ms -= dt_ms
+        if st.delay_remaining_ms <= 0.0f32 {
+            st.pending_show = false
+            st.delay_remaining_ms = 0.0f32
+            st.shown = true
+            st.shown_elapsed_ms = 0.0f32
+        }
+    } else if st.pending_hide {
+        st.delay_remaining_ms -= dt_ms
+        if st.delay_remaining_ms <= 0.0f32 {
+            st.pending_hide = false
+            st.delay_remaining_ms = 0.0f32
+            st.shown = false
+        }
+    }
+    let sys_scale = prog_valid_scale(st.animator_duration_scale)
+    if sys_scale <= 0.0f32 {
+        st.displayed_value = st.target_value
+        st.velocity = 0.0f32
+        return
+    }
+    st.ticking = true
+    st.wave_ms += dt_ms / sys_scale
+    let ind_scale = prog_valid_scale(st.indeterminate_scale) * sys_scale
+    if ind_scale > 0.0f32 {
+        let delta = dt_ms / ind_scale
+        st.phase_ms += delta
+        st.retreat_ms += delta
+    }
+    if !st.indeterminate {
+        let target = prog_clamp01(st.target_value)
+        let raw_k = if std.f32.is_finite(st.spring_stiffness) { st.spring_stiffness } else { 50.0f32 }
+        let stiffness = std.f32.max(1.0f32, raw_k / sys_scale)
+        let raw_zeta = if std.f32.is_finite(st.spring_damping_ratio) { st.spring_damping_ratio } else { 1.0f32 }
+        let damping_ratio = std.f32.max(0.05f32, raw_zeta)
+        let omega = std.f32.sqrt(stiffness)
+        let damping = 2.0f32 * omega * damping_ratio
+        let threshold = 0.75f32 / std.f32.max(1.0f32, st.length_px)
+        let v_threshold = threshold / 0.016f32
+        let x = st.displayed_value
+        let v = st.velocity
+        if x != x || v != v || !std.f32.is_finite(x) || !std.f32.is_finite(v) || !std.f32.is_finite(stiffness) || !std.f32.is_finite(damping) {
+            st.displayed_value = target
+            st.velocity = 0.0f32
+        } else {
+            let max_h = std.f32.min(0.004f32, 0.25f32 / omega)
+            if damping * max_h > 1.0f32 {
+                max_h = 0.5f32 / damping
+            }
+            let remaining = std.f32.min(dt_ms, 1000.0f32) * 0.001f32
+            let max_steps = 4096u32
+            let steps = 0u32
+            while remaining > 0.0f32 && steps < max_steps {
+                let h = std.f32.min(remaining, max_h)
+                let acc = stiffness * (target - x) - damping * v
+                v = v + acc * h
+                x = x + v * h
+                if x != x || v != v || !std.f32.is_finite(x) || !std.f32.is_finite(v) {
+                    x = target
+                    v = 0.0f32
+                    remaining = 0.0f32
+                } else {
+                    remaining -= h
+                    steps += 1u32
+                }
+            }
+            if remaining > 0.0f32 && steps >= max_steps {
+                if damping * 0.001f32 >= 0.5f32 || (std.f32.abs(target - x) <= threshold && std.f32.abs(v) <= v_threshold) {
+                    st.displayed_value = target
+                    st.velocity = 0.0f32
+                } else {
+                    st.displayed_value = prog_clamp01(x)
+                    st.velocity = v
+                }
+            } else if std.f32.abs(target - x) <= threshold && std.f32.abs(v) <= v_threshold {
+                st.displayed_value = target
+                st.velocity = 0.0f32
+            } else {
+                st.displayed_value = prog_clamp01(x)
+                st.velocity = v
+            }
+        }
+    }
+}
+
+/// Android cubic ease interpolator (y1=0, y2=1) matching `range.tsx:interpolate`.
+fn android_cubic_ease(ms: f32, duration: f32, x1: f32, x2: f32) -> f32 {
+    if duration <= 0.0f32 || ms <= 0.0f32 { return 0.0f32 }
+    if ms >= duration { return 1.0f32 }
+    let target = ms / duration
+    let low = 0.0f32
+    let high = 1.0f32
+    for _i in 0u32..14u32 {
+        let t = (low + high) * 0.5f32
+        let inv = 1.0f32 - t
+        let x = 3.0f32 * t * inv * (inv * x1 + t * x2) + t * t * t
+        if x < target { low = t } else { high = t }
+    }
+    low * low * (3.0f32 - 2.0f32 * low)
+}
+
+fn progress_standard_ease(ms: f32, duration: f32) -> f32 {
+    android_cubic_ease(
+        ms,
+        duration,
+        D_M3_SYS_MOTION_EASING_STANDARD_CONTROL_X1,
+        D_M3_SYS_MOTION_EASING_STANDARD_CONTROL_X2,
+    )
+}
+
+fn progress_ramp(fraction: f32) -> f32 {
+    std.f32.min(1.0f32, std.f32.max(0.0f32, fraction) / 0.01f32)
+}
+
+fn resolve_progress_palette(th: MaterialTheme, props: ProgressIndicatorProps) -> Vec<zrowui_core_tree.Color> {
+    if !props.indicator_colors.is_empty() {
+        props.indicator_colors.clone()
+    } else {
+        [th.colors.primary]
+    }
+}
+
+fn progress_palette_color(
+    palette: [zrowui_core_tree.Color],
+    fallback: zrowui_core_tree.Color,
+    busy: bool,
+    time_ms: f32,
+    cycle_ms: f32,
+    fade: f32,
+) -> zrowui_core_tree.Color {
+    let n = palette.len()
+    if n == 0u64 { return fallback }
+    if !busy || n == 1u64 || cycle_ms <= 0.0f32 { return palette[0] }
+    let idx_f = std.f32.floor(time_ms / cycle_ms)
+    let idx = if idx_f < 0.0f32 { 0u64 } else { idx_f.to_u64() }
+    let a = palette[idx % n]
+    if fade <= 0.0f32 {
+        a
+    } else {
+        interpolate_color(a, palette[(idx + 1u64) % n], std.f32.clamp(fade, 0.0f32, 1.0f32))
+    }
+}
+
+fn linear_cap_radius(distance: f32, outer_r: f32, inner_r: f32) -> f32 {
+    let span = std.f32.max(outer_r, inner_r)
+    if distance >= span { return inner_r }
+    if distance <= 0.0f32 { return outer_r }
+    outer_r + (inner_r - outer_r) * (distance / span)
+}
+
+const PROGRESS_WAVE_SMOOTHNESS: f32 = 0.48f32
+const LINEAR_CONTIGUOUS_CYCLE_MS: f32 = 333.0f32
+const LINEAR_CONTIGUOUS_DUR_MS: f32 = 667.0f32
+const LINEAR_DISJOINT_CYCLE_MS: f32 = 1800.0f32
+const CIRCULAR_RETREAT_SPIN_MS: f32 = 1500.0f32
+
+/// Builds a sinusoidal/cubic horizontal wave stroke vector spanning `width + period`.
+fn linear_wave_vector(
+    width: f32,
+    total_h: f32,
+    thickness: f32,
+    wave_amp: f32,
+    cycles: u64,
+    round_cap: bool,
+    rtl: bool,
+) -> Vec<u8> {
+    let cyc = std.num.max(1u64, std.num.min(cycles, 64u64))
+    let period = width / cyc.to_f32()
+    let len = width + period
+    let half = period * 0.5f32
+    let control = half * PROGRESS_WAVE_SMOOTHNESS
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, len, total_h])
+    let cap: zrowui_core_anim.VectorCap = if round_cap { .Round } else { .Butt }
+    zrowui_core_anim.vector_builder_layer(mut vb, .Stroke, 0xFFFFFFFFu32, thickness, cap, .Round, 4.0f32, .Nonzero)
+    let mid_y = total_h * 0.5f32
+    let y0 = mid_y + wave_amp
+    let x0 = if rtl { len } else { 0.0f32 }
+    zrowui_core_anim.vector_builder_move_to(mut vb, x0, y0)
+    let halves = 2u64 * (cyc + 1u64)
+    for i in 0u64..halves {
+        let fi = i.to_f32()
+        let fn1 = (i + 1u64).to_f32()
+        let yi = mid_y + (if i % 2u64 == 1u64 { -wave_amp } else { wave_amp })
+        let yn = mid_y + (if (i + 1u64) % 2u64 == 1u64 { -wave_amp } else { wave_amp })
+        let c1x = fi * half + control
+        let c2x = fn1 * half - control
+        let ex = fn1 * half
+        zrowui_core_anim.vector_builder_cubic_to(
+            mut vb,
+            if rtl { len - c1x } else { c1x },
+            yi,
+            if rtl { len - c2x } else { c2x },
+            yn,
+            if rtl { len - ex } else { ex },
+            yn,
+        )
+    }
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+fn linear_segment_view<Msg>(
+    key: str,
+    left_px: f32,
+    right_px: f32,
+    width_px: f32,
+    top_px: f32,
+    height_px: f32,
+    total_h: f32,
+    left_r: f32,
+    right_r: f32,
+    color: zrowui_core_tree.Color,
+    rtl: bool,
+    wave_amp: f32,
+    wave_cycles: u64,
+    wave_period: f32,
+    wave_phase_px: f32,
+    round_cap: bool,
+    animate_wave_idle: bool,
+    wave_period_ms: u32,
+    wave_reverse: bool,
+) -> zrowui_ui.View<Msg> {
+    let span = std.f32.max(0.0f32, right_px - left_px)
+    let phys_left = if rtl { width_px - right_px } else { left_px }
+    if wave_amp > 0.0f32 && span > 0.0f32 && wave_cycles > 0u64 {
+        let len = width_px + wave_period
+        let q_w = std.f32.round(width_px).to_i64()
+        let q_a = std.f32.round(wave_amp * 10.0f32).to_i64()
+        let q_t = std.f32.round(height_px * 10.0f32).to_i64()
+        let cap_tag = if round_cap { 1u32 } else { 0u32 }
+        let rtl_tag = if rtl { 1u32 } else { 0u32 }
+        let wave_bytes = linear_wave_vector(width_px, total_h, height_px, wave_amp, wave_cycles, round_cap, rtl)
+        let move_right = rtl != wave_reverse
+        let base_shift = if animate_wave_idle {
+            if move_right { -wave_period } else { 0.0f32 }
+        } else if rtl {
+            wave_phase_px - wave_period
+        } else {
+            -wave_phase_px
+        }
+        let inner_left = base_shift - phys_left
+        let wave_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(inner_left)
+            .top(0.0f32)
+            .size(len, total_h)
+            .pointer_events(.None)
+        let wave_v = zrowui_ui.box_view<Msg>(wave_st, [])
+            .with_key("$key-wave")
+            .with_vector("m3-lwave-$q_w-$q_a-$q_t-$wave_cycles-$cap_tag-$rtl_tag", move wave_bytes, .Some(color))
+        if animate_wave_idle && wave_period_ms > 0u32 {
+            let shift = if move_right { wave_period } else { -wave_period }
+            let kf = zrowui_ui.Keyframes.new(wave_period_ms)
+                .easing(.Linear)
+                .repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).translate(0.0f32, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).translate(shift, 0.0f32))
+            wave_v = wave_v.with_keyframes(move kf)
+        }
+        let clip_st = zrowui_ui.Style.new()
+            .position(.Absolute)
+            .left(phys_left)
+            .top(0.0f32)
+            .size(span, total_h)
+            .clip(true)
+            .pointer_events(.None)
+        return zrowui_ui.box_view<Msg>(clip_st, [move wave_v]).with_key(key)
+    }
+    let tl = if rtl { right_r } else { left_r }
+    let tr = if rtl { left_r } else { right_r }
+    let st = zrowui_ui.Style.new()
+        .position(.Absolute)
+        .left(phys_left)
+        .top(top_px)
+        .size(span, height_px)
+        .border_radius_each(tl, tr, tr, tl)
+        .background_color(color)
+        .pointer_events(.None)
+    zrowui_ui.box_view<Msg>(st, []).with_key(key)
+}
+
+/// Renders a Material 3 LinearProgressIndicator.
+///
+/// Supports determinate bar + stop indicator dot + gap, wavy cubic Bezier path when `wave_amplitude > 0.0`,
+/// indeterminate disjoint (2 segments / 1800ms) & contiguous (3-color cycling / 333ms),
+/// duration scale 0 / reduced motion track-only mode, and pure Keyframes fallback when unticked.
+pub fn linear_progress_indicator<Msg>(
+    th: MaterialTheme,
+    props: ProgressIndicatorProps,
+    st: ProgressState,
+) -> zrowui_ui.View<Msg> {
+    let thickness = std.f32.max(1.0f32, props.track_thickness)
+    let corner = std.f32.clamp(props.track_corner_radius ?? (thickness * 0.5f32), 0.0f32, thickness * 0.5f32)
+    let inner_r = std.f32.clamp(props.track_inner_corner_radius ?? corner, 0.0f32, thickness * 0.5f32)
+    let round_cap = props.track_corner_radius is .None && inner_r >= thickness * 0.499f32
+    let gap = std.f32.max(0.0f32, props.track_gap_size)
+    let track_col = props.track_color ?? th.colors.secondary_container
+    let palette = resolve_progress_palette(th, props)
+    let stop_req = std.f32.max(0.0f32, props.stop_indicator_size)
+    let stop_sz = std.f32.min(thickness, stop_req)
+    let stop_col = props.stop_indicator_color ?? palette[0]
+    let sys_scale = prog_effective_scale(props.animator_duration_scale, st.animator_duration_scale)
+    let reduced = th.reduced_motion || sys_scale == 0.0f32
+    let busy = props.indeterminate || (props.value is .None && st.indeterminate)
+    let rtl = props.rtl || th.rtl
+    let frac = if props.value is .Some(v) {
+        let cv = prog_clamp01(v)
+        if st.ticking && std.f32.abs(st.target_value - cv) < 0.001f32 { st.displayed_value } else { cv }
+    } else {
+        prog_clamp01(st.displayed_value)
+    }
+    let width_px = std.f32.max(thickness * 4.0f32, if props.linear_width > 0.0f32 { props.linear_width } else { 240.0f32 })
+    let raw_wave_amp = std.f32.abs(props.wave_amplitude)
+    let raw_wl = if props.wavelength > 0.0f32 {
+        props.wavelength
+    } else if st.wavelength > 0.0f32 {
+        st.wavelength
+    } else if raw_wave_amp > 0.0f32 {
+        if busy {
+            D_M3_COMP_PROGRESS_INDICATOR_LINEAR_INDETERMINATE_ACTIVE_INDICATOR_WAVE_WAVELENGTH
+        } else {
+            D_M3_COMP_PROGRESS_INDICATOR_LINEAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH
+        }
+    } else {
+        0.0f32
+    }
+    let wave_enabled = raw_wave_amp > 0.0f32 && raw_wl > 0.0f32 && (busy || (frac >= props.wave_ramp_min && frac <= props.wave_ramp_max))
+    let wave_amp = if wave_enabled { raw_wave_amp } else { 0.0f32 }
+    let total_h = thickness + 2.0f32 * raw_wave_amp
+    let top_px = raw_wave_amp
+    let wave_cycles = if wave_enabled {
+        std.num.max(1u64, std.f32.floor(width_px / std.f32.max(1.0f32, raw_wl)).to_u64())
+    } else {
+        0u64
+    }
+    let wave_period = if wave_cycles > 0u64 { width_px / wave_cycles.to_f32() } else { 1.0f32 }
+    let wave_clock_ms = if busy { st.phase_ms } else { st.wave_ms }
+    let wave_reverse = props.wave_speed < 0.0f32
+    let wave_phase_px = if wave_enabled && props.wave_speed != 0.0f32 && !reduced {
+        prog_fmod_pos(wave_clock_ms * 0.001f32 * props.wave_speed, wave_period)
+    } else {
+        0.0f32
+    }
+    let wave_period_ms = if wave_enabled && props.wave_speed != 0.0f32 && !reduced {
+        std.f32.max(120.0f32, std.f32.round(1000.0f32 * wave_period / std.f32.abs(props.wave_speed) * sys_scale)).to_u32()
+    } else {
+        0u32
+    }
+    let anim_wave_idle = wave_enabled && !st.ticking && props.wave_speed != 0.0f32 && !reduced
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    let idle_busy = busy && reduced
+    if idle_busy {
+        // Duration scale 0 / reduced motion shows track only.
+        kids.push(linear_segment_view<Msg>(
+            "m3-lp-idle-track", 0.0f32, width_px, width_px, top_px, thickness, total_h,
+            corner, corner, track_col, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+        ))
+    } else if !busy {
+        let active_r = std.f32.floor(frac * width_px)
+        let active_right_r = linear_cap_radius(width_px - active_r, corner, inner_r)
+        if gap == 0.0f32 {
+            kids.push(linear_segment_view<Msg>(
+                "m3-lp-track", 0.0f32, width_px, width_px, top_px, thickness, total_h,
+                corner, corner, track_col, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+            ))
+        } else {
+            let t_left = active_r + std.f32.floor(gap * progress_ramp(frac))
+            let t_right = width_px - std.f32.floor(gap * progress_ramp(0.0f32))
+            if t_right > t_left {
+                let t_lr = linear_cap_radius(t_left, corner, inner_r)
+                kids.push(linear_segment_view<Msg>(
+                    "m3-lp-track", t_left, t_right, width_px, top_px, thickness, total_h,
+                    t_lr, corner, track_col, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+                ))
+            }
+        }
+        if active_r > 0.0f32 {
+            kids.push(linear_segment_view<Msg>(
+                "m3-lp-active", 0.0f32, active_r, width_px, top_px, thickness, total_h,
+                corner, active_right_r, palette[0], rtl, wave_amp, wave_cycles, wave_period, wave_phase_px, round_cap, anim_wave_idle, wave_period_ms, wave_reverse,
+            ))
+        }
+        if stop_sz > 0.0f32 {
+            let dot_center = if props.stop_indicator_padding is .Some(pad) {
+                pad + stop_req * 0.5f32
+            } else {
+                thickness * 0.5f32
+            }
+            let dot_left = (if rtl { dot_center } else { width_px - dot_center }) - stop_sz * 0.5f32
+            let dot_r = corner * (stop_sz / thickness)
+            let dot_st = zrowui_ui.Style.new()
+                .position(.Absolute)
+                .left(dot_left)
+                .top(top_px + (thickness - stop_sz) * 0.5f32)
+                .size(stop_sz, stop_sz)
+                .border_radius(dot_r)
+                .background_color(stop_col)
+                .pointer_events(.None)
+            kids.push(zrowui_ui.box_view<Msg>(dot_st, []).with_key("m3-lp-stop"))
+        }
+    } else if props.linear_mode == .Contiguous {
+        // Contiguous 3-color cycling bars (gracefully cycles even if < 3 colors passed).
+        let c0 = palette[0]
+        let c1 = if palette.len() > 1u64 { palette[1] } else { track_col }
+        let c2 = if palette.len() > 2u64 { palette[2] } else { th.colors.tertiary }
+        let pal_len = if palette.len() >= 3u64 { palette.len() } else { 3u64 }
+        let ms = prog_fmod_pos(st.phase_ms, LINEAR_CONTIGUOUS_CYCLE_MS)
+        let cyc_f = std.f32.floor(st.phase_ms / LINEAR_CONTIGUOUS_CYCLE_MS)
+        let cyc = if cyc_f < 0.0f32 { 0u64 } else { cyc_f.to_u64() }
+        let p1 = android_cubic_ease(ms, LINEAR_CONTIGUOUS_DUR_MS, 0.4f32, 0.2f32)
+        let p2 = android_cubic_ease(ms + LINEAR_CONTIGUOUS_CYCLE_MS, LINEAR_CONTIGUOUS_DUR_MS, 0.4f32, 0.2f32)
+        let edges: [f32; 4] = [0.0f32, p1, p2, 1.0f32]
+        let half_gap = std.f32.floor(gap * 0.5f32)
+        if !st.ticking {
+            // Smooth pure-engine fallback without ticking state.
+            let seg_w = width_px * 0.34f32
+            let dur_ms = std.f32.max(200.0f32, std.f32.round(1000.0f32 * sys_scale)).to_u32()
+            let sign = if rtl { -1.0f32 } else { 1.0f32 }
+            let kf = zrowui_ui.Keyframes.new(dur_ms)
+                .easing(.EaseInOut)
+                .repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).translate(-seg_w * sign, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).translate(width_px * sign, 0.0f32))
+            kids.push(linear_segment_view<Msg>(
+                "m3-lp-contig-bg", 0.0f32, width_px, width_px, top_px, thickness, total_h,
+                corner, corner, c0, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+            ))
+            let slide_v = linear_segment_view<Msg>(
+                "m3-lp-contig-slide", 0.0f32, seg_w, width_px, top_px, thickness, total_h,
+                corner, corner, c1, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+            ).with_keyframes(move kf)
+            kids.push(move slide_v)
+        } else {
+            for seg in 0u64..3u64 {
+                let s0 = edges[seg]
+                let s1 = edges[seg + 1u64]
+                let l = std.f32.floor(s0 * width_px) + std.f32.floor(half_gap * progress_ramp(s0))
+                let r = std.f32.floor(s1 * width_px) - std.f32.floor(half_gap * progress_ramp(1.0f32 - s1))
+                if r > l {
+                    let c_idx = (cyc + (2u64 - seg)) % pal_len
+                    let seg_col = if palette.len() >= 3u64 {
+                        palette[c_idx]
+                    } else {
+                        match c_idx % 3u64 {
+                            0u64 => c0,
+                            1u64 => c1,
+                            _ => c2,
+                        }
+                    }
+                    let lr = linear_cap_radius(l, corner, inner_r)
+                    let rr = linear_cap_radius(width_px - r, corner, inner_r)
+                    kids.push(linear_segment_view<Msg>(
+                        "m3-lp-contig-$seg", l, r, width_px, top_px, thickness, total_h,
+                        lr, rr, seg_col, rtl, wave_amp, wave_cycles, wave_period, wave_phase_px, round_cap, anim_wave_idle, wave_period_ms, wave_reverse,
+                    ))
+                }
+            }
+        }
+    } else {
+        // Indeterminate Disjoint: 2 moving active bars over 1800ms cycle.
+        let ind_col = progress_palette_color(palette.view_of(), th.colors.primary, true, st.phase_ms, LINEAR_DISJOINT_CYCLE_MS, 0.0f32)
+        if !st.ticking {
+            kids.push(linear_segment_view<Msg>(
+                "m3-lp-dtrack", 0.0f32, width_px, width_px, top_px, thickness, total_h,
+                corner, corner, track_col, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+            ))
+            let bar_w = width_px * 0.35f32
+            let dur_ms = std.f32.max(200.0f32, std.f32.round(LINEAR_DISJOINT_CYCLE_MS * sys_scale)).to_u32()
+            let sign = if rtl { -1.0f32 } else { 1.0f32 }
+            let kf1 = zrowui_ui.Keyframes.new(dur_ms)
+                .easing(.EaseInOut)
+                .repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).translate(-bar_w * sign, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(0.65f32).translate(width_px * sign, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).translate(width_px * sign, 0.0f32))
+            let kf2 = zrowui_ui.Keyframes.new(dur_ms)
+                .easing(.EaseInOut)
+                .repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).translate(-bar_w * 1.4f32 * sign, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(0.35f32).translate(-bar_w * 1.4f32 * sign, 0.0f32))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).translate(width_px * sign, 0.0f32))
+            let b1 = linear_segment_view<Msg>(
+                "m3-lp-dbar-0", 0.0f32, bar_w, width_px, top_px, thickness, total_h,
+                corner, corner, ind_col, rtl, wave_amp, wave_cycles, wave_period, wave_phase_px, round_cap, anim_wave_idle, wave_period_ms, wave_reverse,
+            ).with_keyframes(move kf1)
+            let b2 = linear_segment_view<Msg>(
+                "m3-lp-dbar-1", 0.0f32, bar_w * 0.7f32, width_px, top_px, thickness, total_h,
+                corner, corner, ind_col, rtl, wave_amp, wave_cycles, wave_period, wave_phase_px, round_cap, anim_wave_idle, wave_period_ms, wave_reverse,
+            ).with_keyframes(move kf2)
+            kids.push(move b1)
+            kids.push(move b2)
+        } else {
+            let ms = prog_fmod_pos(st.phase_ms, LINEAR_DISJOINT_CYCLE_MS)
+            let e0 = 0.0f32
+            let e1 = android_cubic_ease(ms - 1267.0f32, 533.0f32, 0.2f32, 0.8f32)
+            let e2 = android_cubic_ease(ms - 1000.0f32, 567.0f32, 0.4f32, 1.0f32)
+            let e3 = android_cubic_ease(ms - 333.0f32, 850.0f32, 0.0f32, 0.65f32)
+            let e4 = android_cubic_ease(ms, 750.0f32, 0.1f32, 0.45f32)
+            let e5 = 1.0f32
+            let edges: [f32; 6] = [e0, e1, e2, e3, e4, e5]
+            let actives: [bool; 5] = [false, true, false, true, false]
+            let continuous_bg = gap == 0.0f32 && !wave_enabled
+            if continuous_bg {
+                kids.push(linear_segment_view<Msg>(
+                    "m3-lp-dtrack-full", 0.0f32, width_px, width_px, top_px, thickness, total_h,
+                    corner, corner, track_col, rtl, 0.0f32, 0u64, 1.0f32, 0.0f32, round_cap, false, 0u32, false,
+                ))
+            }
+            for i in 0u64..5u64 {
+                let is_active = actives[i]
+                if !is_active && continuous_bg { continue }
+                let s0 = edges[i]
+                let s1 = edges[i + 1u64]
+                let sp = if is_active { 0.0f32 } else { gap }
+                let l = std.f32.floor(s0 * width_px) + std.f32.floor(sp * progress_ramp(s0))
+                let r = std.f32.floor(s1 * width_px) - std.f32.floor(sp * progress_ramp(1.0f32 - s1))
+                if r > l {
+                    let lr = linear_cap_radius(l, corner, inner_r)
+                    let rr = linear_cap_radius(width_px - r, corner, inner_r)
+                    let col = if is_active { ind_col } else { track_col }
+                    let wa = if is_active { wave_amp } else { 0.0f32 }
+                    kids.push(linear_segment_view<Msg>(
+                        "m3-lp-dj-$i", l, r, width_px, top_px, thickness, total_h,
+                        lr, rr, col, rtl, wa, wave_cycles, wave_period, wave_phase_px, round_cap, anim_wave_idle && is_active, wave_period_ms, wave_reverse,
+                    ))
+                }
+            }
+        }
+    }
+    let shown = st.shown
+    let pct = std.f32.round(frac * 100.0f32).to_u32()
+    let ax_label = if busy {
+        props.label.clone()
+    } else {
+        "${props.label} $pct%"
+    }
+    let root_st = zrowui_ui.Style.new()
+        .width(width_px)
+        .height(total_h)
+        .clip(true)
+        .flex_shrink(0.0f32)
+        .opacity(if shown { 1.0f32 } else { 0.0f32 })
+    if !shown {
+        root_st = root_st.pointer_events(.None)
+    }
+    let root = zrowui_ui.box_view<Msg>(root_st, move kids)
+        .with_role("progress")
+        .with_state(.Busy, busy && shown)
+        .with_ax_label(ax_label)
+    if !props.test_id.is_empty() {
+        root = root.with_test_id(props.test_id).with_key(props.test_id)
+    } else {
+        root = root.with_key("m3-linear-progress")
+    }
+    root
+}
+
+/// Builds a circular arc vector using cubic Bezier segments (<= 45 deg per segment).
+fn circular_arc_vector(
+    size: f32,
+    radius: f32,
+    thickness: f32,
+    start_frac: f32,
+    sweep_frac: f32,
+    round_cap: bool,
+    ccw: bool,
+) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, size, size])
+    let cap: zrowui_core_anim.VectorCap = if round_cap { .Round } else { .Butt }
+    zrowui_core_anim.vector_builder_layer(mut vb, .Stroke, 0xFFFFFFFFu32, thickness, cap, .Round, 4.0f32, .Nonzero)
+    let sweep = std.f32.clamp(sweep_frac, 0.0f32, 1.0f32)
+    if sweep <= 0.0001f32 || radius <= 0.0f32 {
+        return zrowui_core_anim.vector_builder_finish(move vb)
+    }
+    let cx = size * 0.5f32
+    let cy = size * 0.5f32
+    let sign = if ccw { -1.0f32 } else { 1.0f32 }
+    let two_pi = 2.0f32 * std.f32.PI
+    let a_start = start_frac * two_pi
+    let a_sweep = sweep * two_pi
+    let max_chunk = std.f32.PI * 0.25f32
+    let n_chunks = std.num.max(1u64, std.f32.ceil(a_sweep / max_chunk).to_u64())
+    let da = a_sweep / n_chunks.to_f32()
+    let half_half = da * 0.25f32
+    let k = (4.0f32 / 3.0f32) * (std.f32.sin(half_half) / std.f32.cos(half_half))
+    let p0x = cx + sign * radius * std.f32.sin(a_start)
+    let p0y = cy - radius * std.f32.cos(a_start)
+    zrowui_core_anim.vector_builder_move_to(mut vb, p0x, p0y)
+    for i in 0u64..n_chunks {
+        let a0 = a_start + da * i.to_f32()
+        let a1 = a_start + da * (i + 1u64).to_f32()
+        let s0 = std.f32.sin(a0)
+        let c0 = std.f32.cos(a0)
+        let s1 = std.f32.sin(a1)
+        let c1 = std.f32.cos(a1)
+        let x0 = cx + sign * radius * s0
+        let y0 = cy - radius * c0
+        let x1 = cx + sign * radius * s1
+        let y1 = cy - radius * c1
+        let tx0 = sign * c0
+        let ty0 = s0
+        let tx1 = sign * c1
+        let ty1 = s1
+        zrowui_core_anim.vector_builder_cubic_to(
+            mut vb,
+            x0 + k * radius * tx0,
+            y0 + k * radius * ty0,
+            x1 - k * radius * tx1,
+            y1 - k * radius * ty1,
+            x1,
+            y1,
+        )
+    }
+    if sweep >= 0.999f32 {
+        zrowui_core_anim.vector_builder_close(mut vb)
+    }
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Builds a wavy circular progress arc with smooth Hermite-cubic radial oscillation.
+fn circular_wave_arc_vector(
+    size: f32,
+    base_radius: f32,
+    thickness: f32,
+    wave_amp: f32,
+    cycles: u64,
+    phase_frac: f32,
+    start_frac: f32,
+    sweep_frac: f32,
+    round_cap: bool,
+    ccw: bool,
+) -> Vec<u8> {
+    let vb = zrowui_core_anim.vector_builder_new([0.0f32, 0.0f32, size, size])
+    let cap: zrowui_core_anim.VectorCap = if round_cap { .Round } else { .Butt }
+    zrowui_core_anim.vector_builder_layer(mut vb, .Stroke, 0xFFFFFFFFu32, thickness, cap, .Round, 4.0f32, .Nonzero)
+    let sweep = std.f32.clamp(sweep_frac, 0.0f32, 1.0f32)
+    if sweep <= 0.0001f32 || base_radius <= 0.0f32 {
+        return zrowui_core_anim.vector_builder_finish(move vb)
+    }
+    let cx = size * 0.5f32
+    let cy = size * 0.5f32
+    let sign = if ccw { -1.0f32 } else { 1.0f32 }
+    let two_pi = 2.0f32 * std.f32.PI
+    let cyc_f = std.num.max(3u64, std.num.min(cycles, 48u64)).to_f32()
+    let a_start = start_frac * two_pi
+    let a_sweep = sweep * two_pi
+    let steps = std.num.max(8u64, std.num.min(256u64, std.f32.ceil(sweep * cyc_f * 8.0f32).to_u64()))
+    let da = a_sweep / steps.to_f32()
+    let phase_rad = phase_frac * two_pi
+    let amp = std.f32.min(wave_amp, base_radius * 0.35f32)
+    for i in 0u64..(steps + 1u64) {
+        let a = a_start + da * i.to_f32()
+        let wave_arg = cyc_f * a - phase_rad
+        let r = base_radius - amp * (1.0f32 - std.f32.cos(wave_arg))
+        let x = cx + sign * r * std.f32.sin(a)
+        let y = cy - r * std.f32.cos(a)
+        if i == 0u64 {
+            zrowui_core_anim.vector_builder_move_to(mut vb, x, y)
+        } else {
+            let ap = a_start + da * (i - 1u64).to_f32()
+            let wp = cyc_f * ap - phase_rad
+            let rp = base_radius - amp * (1.0f32 - std.f32.cos(wp))
+            let drp = -amp * cyc_f * std.f32.sin(wp)
+            let dr = -amp * cyc_f * std.f32.sin(wave_arg)
+            let px = cx + sign * rp * std.f32.sin(ap)
+            let py = cy - rp * std.f32.cos(ap)
+            let sp = std.f32.sin(ap)
+            let cp = std.f32.cos(ap)
+            let s = std.f32.sin(a)
+            let c = std.f32.cos(a)
+            let dpx = sign * (drp * sp + rp * cp)
+            let dpy = -(drp * cp - rp * sp)
+            let dx = sign * (dr * s + r * c)
+            let dy = -(dr * c - r * s)
+            let scale_t = da / 3.0f32
+            zrowui_core_anim.vector_builder_cubic_to(
+                mut vb,
+                px + dpx * scale_t,
+                py + dpy * scale_t,
+                x - dx * scale_t,
+                y - dy * scale_t,
+                x,
+                y,
+            )
+        }
+    }
+    if sweep >= 0.999f32 {
+        zrowui_core_anim.vector_builder_close(mut vb)
+    }
+    zrowui_core_anim.vector_builder_finish(move vb)
+}
+
+/// Renders a Material 3 CircularProgressIndicator.
+///
+/// Supports crisp cubic Bezier arcs, wavy circular rings when `wave_amplitude > 0.0`,
+/// indeterminate advance (5400ms) & retreat (6000ms) cycles with color interpolation,
+/// diameter clamped to `>= 2 * track_thickness`, static arrow when duration scale == 0 or reduced motion,
+/// and pure Keyframes rotation fallback when unticked.
+pub fn circular_progress_indicator<Msg>(
+    th: MaterialTheme,
+    props: ProgressIndicatorProps,
+    st: ProgressState,
+) -> zrowui_ui.View<Msg> {
+    let thickness = std.f32.max(1.0f32, props.track_thickness)
+    let size = std.f32.max(2.0f32 * thickness, props.circular_diameter)
+    let inset = std.f32.max(0.0f32, props.circular_inset)
+    let outer = size + 2.0f32 * inset
+    let base_r = (size - thickness) * 0.5f32
+    let circumference = std.f32.PI * std.f32.max(0.001f32, size - thickness)
+    let corner = std.f32.clamp(props.track_corner_radius ?? (thickness * 0.5f32), 0.0f32, thickness * 0.5f32)
+    let round_cap = props.track_corner_radius is .None || corner >= thickness * 0.499f32
+    let gap = std.f32.max(0.0f32, props.track_gap_size)
+    let track_col = props.track_color ?? th.colors.secondary_container
+    let palette = resolve_progress_palette(th, props)
+    let sys_scale = prog_effective_scale(props.animator_duration_scale, st.animator_duration_scale)
+    let reduced = th.reduced_motion || sys_scale == 0.0f32
+    let busy = props.indeterminate || (props.value is .None && st.indeterminate)
+    let ccw = props.counterclockwise
+    let shown = st.shown
+    let frac = if props.value is .Some(v) {
+        let cv = prog_clamp01(v)
+        if st.ticking && std.f32.abs(st.target_value - cv) < 0.001f32 { st.displayed_value } else { cv }
+    } else {
+        prog_clamp01(st.displayed_value)
+    }
+    let kids: Vec<zrowui_ui.View<Msg>> = []
+    if busy && reduced {
+        // Duration scale 0 / reduced motion shows static arrow.
+        let arrow_bytes = loading_arrow_vector(0xFFFFFFFFu32)
+        kids.push(
+            zrowui_ui.box_view<Msg>(
+                zrowui_ui.Style.new().size(outer, outer).pointer_events(.None),
+                [],
+            ).with_key("m3-cp-static-arrow")
+                .with_vector("m3-progress-arrow", move arrow_bytes, .Some(palette[0])),
+        )
+    } else {
+        let raw_wave_amp = std.f32.abs(props.wave_amplitude)
+        let raw_wl = if props.wavelength > 0.0f32 {
+            props.wavelength
+        } else if st.wavelength > 0.0f32 {
+            st.wavelength
+        } else if raw_wave_amp > 0.0f32 {
+            D_M3_COMP_PROGRESS_INDICATOR_CIRCULAR_ACTIVE_INDICATOR_WAVE_WAVELENGTH
+        } else {
+            0.0f32
+        }
+        let wave_enabled = raw_wave_amp > 0.0f32 && raw_wl > 0.0f32 && (busy || (frac >= props.wave_ramp_min && frac <= props.wave_ramp_max))
+        let cycles = if wave_enabled {
+            std.num.max(3u64, std.f32.floor(circumference / std.f32.max(1.0f32, raw_wl)).to_u64())
+        } else {
+            0u64
+        }
+        let wave_clock_ms = if busy { st.phase_ms } else { st.wave_ms }
+        let wave_phase = if wave_enabled && props.wave_speed != 0.0f32 && !reduced {
+            prog_fmod_pos(wave_clock_ms * 0.001f32 * props.wave_speed / std.f32.max(1.0f32, raw_wl), 1.0f32)
+        } else {
+            0.0f32
+        }
+        let start_frac = 0.0f32
+        let sweep_frac = frac
+        let active_col = palette[0]
+        if busy {
+            match props.circular_mode {
+                .Retreat => {
+                    let ms = prog_fmod_pos(st.retreat_ms, 6000.0f32)
+                    let spins = std.f32.floor(ms / CIRCULAR_RETREAT_SPIN_MS) + progress_standard_ease(prog_fmod_pos(ms, CIRCULAR_RETREAT_SPIN_MS), 500.0f32)
+                    let growth = progress_standard_ease(ms, 3000.0f32) - progress_standard_ease(ms - 3000.0f32, 3000.0f32)
+                    start_frac = if st.ticking { prog_fmod_pos(ms / 2000.0f32 + spins * 0.25f32, 1.0f32) } else { 0.0f32 }
+                    sweep_frac = if st.ticking { 0.1f32 + 0.77f32 * growth } else { 0.35f32 }
+                    let fade = progress_standard_ease(prog_fmod_pos(ms, CIRCULAR_RETREAT_SPIN_MS), 100.0f32)
+                    active_col = progress_palette_color(palette.view_of(), th.colors.primary, true, st.retreat_ms, CIRCULAR_RETREAT_SPIN_MS, fade)
+                },
+                .Advance => {
+                    let ms = prog_fmod_pos(st.phase_ms, 5400.0f32)
+                    let phase = prog_fmod_pos(ms, 1350.0f32)
+                    let turn = 1520.0f32 * ms / 5400.0f32 + 250.0f32 * std.f32.floor(ms / 1350.0f32)
+                    let expand = 250.0f32 * android_cubic_ease(phase, 667.0f32, 0.4f32, 0.2f32)
+                    let collapse = 250.0f32 * android_cubic_ease(phase - 667.0f32, 667.0f32, 0.4f32, 0.2f32)
+                    let sweep_deg = 20.0f32 + expand - collapse
+                    start_frac = if st.ticking { prog_fmod_pos(turn + collapse - 20.0f32 + 360.0f32, 360.0f32) / 360.0f32 } else { 0.0f32 }
+                    sweep_frac = if st.ticking { sweep_deg / 360.0f32 } else { 0.28f32 }
+                    let fade = android_cubic_ease(phase - 1000.0f32, 333.0f32, 0.4f32, 0.2f32)
+                    active_col = progress_palette_color(palette.view_of(), th.colors.primary, true, st.phase_ms, 1350.0f32, fade)
+                },
+            }
+        }
+        let show_track = !busy || props.circular_track_visible
+        let q_sz = std.f32.round(size).to_i64()
+        let q_th = std.f32.round(thickness * 10.0f32).to_i64()
+        let cap_tag = if round_cap { 1u32 } else { 0u32 }
+        let ccw_tag = if ccw { 1u32 } else { 0u32 }
+        if show_track {
+            let space_frac = if gap > 0.0f32 && sweep_frac > 0.0f32 {
+                std.f32.floor(gap * progress_ramp(sweep_frac)) / circumference
+            } else {
+                0.0f32
+            }
+            let no_gap = gap == 0.0f32 || sweep_frac <= 0.001f32
+            let cap_pad = if round_cap && !no_gap { thickness / circumference } else { 0.0f32 }
+            let track_start = if no_gap {
+                0.0f32
+            } else {
+                prog_fmod_pos(start_frac + sweep_frac + space_frac + cap_pad, 1.0f32)
+            }
+            let track_sweep = if no_gap {
+                1.0f32
+            } else {
+                std.f32.max(0.0f32, 1.0f32 - sweep_frac - 2.0f32 * space_frac - 2.0f32 * cap_pad)
+            }
+            if track_sweep > 0.002f32 {
+                let q_ts = std.f32.round(track_start * 1000.0f32).to_i64()
+                let q_tl = std.f32.round(track_sweep * 1000.0f32).to_i64()
+                let track_bytes = circular_arc_vector(size, base_r, thickness, track_start, track_sweep, round_cap, ccw)
+                let track_v = zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().position(.Absolute).size(size, size).origin_center().pointer_events(.None),
+                    [],
+                ).with_key("m3-cp-track")
+                    .with_vector("m3-cptrk-$q_sz-$q_th-$q_ts-$q_tl-$cap_tag-$ccw_tag", move track_bytes, .Some(track_col))
+                if busy && !st.ticking && !reduced {
+                    let spin_ms = std.f32.max(200.0f32, std.f32.round(CIRCULAR_RETREAT_SPIN_MS * sys_scale)).to_u32()
+                    let dir_deg = if ccw { -360.0f32 } else { 360.0f32 }
+                    let tkf = zrowui_ui.Keyframes.new(spin_ms)
+                        .easing(.Linear)
+                        .repeat(.Infinite)
+                        .stop(zrowui_ui.KeyframeStop.at(0.0f32).rotate(0.0f32))
+                        .stop(zrowui_ui.KeyframeStop.at(1.0f32).rotate(dir_deg))
+                    track_v = track_v.with_keyframes(move tkf)
+                }
+                kids.push(move track_v)
+            }
+        }
+        if sweep_frac > 0.001f32 {
+            let q_as = std.f32.round(start_frac * 1000.0f32).to_i64()
+            let q_al = std.f32.round(sweep_frac * 1000.0f32).to_i64()
+            let active_v = if wave_enabled {
+                let q_amp = std.f32.round(raw_wave_amp * 10.0f32).to_i64()
+                let q_ph = std.f32.round(wave_phase * 1000.0f32).to_i64()
+                let arc_bytes = circular_wave_arc_vector(size, base_r, thickness, raw_wave_amp, cycles, wave_phase, start_frac, sweep_frac, round_cap, ccw)
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().position(.Absolute).size(size, size).origin_center().pointer_events(.None),
+                    [],
+                ).with_key("m3-cp-active")
+                    .with_vector("m3-cpwave-$q_sz-$q_th-$q_amp-$cycles-$q_ph-$q_as-$q_al-$cap_tag-$ccw_tag", move arc_bytes, .Some(active_col))
+            } else {
+                let arc_bytes = circular_arc_vector(size, base_r, thickness, start_frac, sweep_frac, round_cap, ccw)
+                zrowui_ui.box_view<Msg>(
+                    zrowui_ui.Style.new().position(.Absolute).size(size, size).origin_center().pointer_events(.None),
+                    [],
+                ).with_key("m3-cp-active")
+                    .with_vector("m3-cparc-$q_sz-$q_th-$q_as-$q_al-$cap_tag-$ccw_tag", move arc_bytes, .Some(active_col))
+            }
+            if busy && !st.ticking && !reduced {
+                let spin_ms = std.f32.max(200.0f32, std.f32.round(CIRCULAR_RETREAT_SPIN_MS * sys_scale)).to_u32()
+                let dir_deg = if ccw { -360.0f32 } else { 360.0f32 }
+                let kf = zrowui_ui.Keyframes.new(spin_ms)
+                    .easing(.Linear)
+                    .repeat(.Infinite)
+                    .stop(zrowui_ui.KeyframeStop.at(0.0f32).rotate(0.0f32))
+                    .stop(zrowui_ui.KeyframeStop.at(1.0f32).rotate(dir_deg))
+                active_v = active_v.with_keyframes(move kf)
+            }
+            kids.push(move active_v)
+        }
+    }
+    let pct = std.f32.round(frac * 100.0f32).to_u32()
+    let ax_label = if busy { props.label.clone() } else { "${props.label} $pct%" }
+    let root_st = zrowui_ui.Style.new()
+        .size(outer, outer)
+        .flex_shrink(0.0f32)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .opacity(if shown { 1.0f32 } else { 0.0f32 })
+    if !shown {
+        root_st = root_st.pointer_events(.None)
+    }
+    let root = zrowui_ui.box_view<Msg>(root_st, move kids)
+        .with_role("progress")
+        .with_state(.Busy, busy && shown)
+        .with_ax_label(ax_label)
+    if !props.test_id.is_empty() {
+        root = root.with_test_id(props.test_id).with_key(props.test_id)
+    } else {
+        root = root.with_key("m3-circular-progress")
+    }
+    root
+}

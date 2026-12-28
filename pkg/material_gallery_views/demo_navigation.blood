@@ -1,0 +1,651 @@
+namespace zrowui_material_gallery_views
+
+// Six demos: AppBar, BottomAppBar, NavigationBar, NavigationDrawer, NavigationRail and Tabs.
+
+pub struct NavDemosState {
+    pub tabs_st: zrowui_material.TabsState
+    pub tabs_secondary: bool
+    pub tabs_scrollable: bool
+    pub tabs_indicator_idx: u64
+    pub bar_selected: str
+    pub bar_mode_idx: u64
+    pub bar_shift: bool
+    pub bar_wide: bool
+    pub drawer_modal: bool
+    pub adaptive_rail_st: zrowui_material.NavigationRailState
+    pub rail_selected: str
+    pub rail_st: zrowui_material.NavigationRailState
+    pub rail_gravity_idx: u64
+    pub modal_drawer_st: zrowui_material.NavigationDrawerState
+    pub drawer_end_edge: bool
+    pub app_bar_folder: str
+    pub app_bar_collapsed: bool
+    pub app_bar_variant_idx: u64
+    pub app_bar_st: zrowui_material.AppBarState
+    pub app_bar_menu: zrowui_material.MenuState
+    pub bab_draft: bool
+    pub bab_placement_idx: u64
+    pub bab_starred: bool
+    pub bab_status: str
+    pub bab_st: zrowui_material.BottomAppBarState
+}
+
+pub fn NavDemosState.init() -> NavDemosState {
+    NavDemosState {
+        tabs_st: zrowui_material.TabsState.new("inbox"),
+        tabs_secondary: false,
+        tabs_scrollable: false,
+        tabs_indicator_idx: 0u64,
+        bar_selected: "inbox",
+        bar_mode_idx: 0u64,
+        bar_shift: false,
+        bar_wide: true,
+        drawer_modal: true,
+        adaptive_rail_st: zrowui_material.NavigationRailState.new(false),
+        rail_selected: "inbox",
+        rail_st: zrowui_material.NavigationRailState.new(false),
+        rail_gravity_idx: 0u64,
+        modal_drawer_st: zrowui_material.NavigationDrawerState.new("inbox", true),
+        drawer_end_edge: false,
+        app_bar_folder: "All mail",
+        app_bar_collapsed: false,
+        app_bar_variant_idx: 0u64,
+        app_bar_st: zrowui_material.AppBarState.new(false),
+        app_bar_menu: zrowui_material.MenuState.new(),
+        bab_draft: false,
+        bab_placement_idx: 0u64,
+        bab_starred: false,
+        bab_status: "Inbox",
+        bab_st: zrowui_material.BottomAppBarState.new(.End, nav_bab_actions(false)),
+    }
+}
+
+pub enum NavDemosMsg {
+    Noop,
+    DrawerPick(str),
+    BarShiftToggle,
+    BarWide(u64),
+    DrawerKind(u64),
+    DrawerToggle,
+    TabSelect(str),
+    TabVariant(u64),
+    TabMode(u64),
+    TabIndicator(u64),
+    BarSelect(str),
+    BarMode(u64),
+    AdaptiveToggle,
+    RailSelect(str),
+    RailToggle,
+    RailGravity(u64),
+    DrawerCloseModal,
+    DrawerEdge(u64),
+    AppBarNav,
+    AppBarAction(str),
+    AppBarMenuSelect(str),
+    AppBarMenuSub(str),
+    AppBarMenuDismiss,
+    AppBarMenuKey,
+    AppBarVariant(u64),
+    AppBarToggleScrolled,
+    BabPlacement(u64),
+    BabNav,
+    BabAction(str),
+    BabFab,
+    BabToggleVisible,
+}
+
+fn nav_tab_select(id: str) -> NavDemosMsg { .TabSelect(id.clone()) }
+fn nav_tab_variant(idx: u64) -> NavDemosMsg { .TabVariant(idx) }
+fn nav_tab_mode(idx: u64) -> NavDemosMsg { .TabMode(idx) }
+fn nav_tab_indicator(idx: u64) -> NavDemosMsg { .TabIndicator(idx) }
+fn nav_bar_select(id: str) -> NavDemosMsg { .BarSelect(id.clone()) }
+fn nav_bar_mode(idx: u64) -> NavDemosMsg { .BarMode(idx) }
+fn nav_rail_select(id: str) -> NavDemosMsg { .RailSelect(id.clone()) }
+fn nav_rail_gravity(idx: u64) -> NavDemosMsg { .RailGravity(idx) }
+fn nav_drawer_pick(id: str) -> NavDemosMsg { .DrawerPick(id.clone()) }
+fn nav_drawer_edge(idx: u64) -> NavDemosMsg { .DrawerEdge(idx) }
+fn nav_app_bar_action(id: str) -> NavDemosMsg { .AppBarAction(id.clone()) }
+fn nav_app_bar_menu_select(id: str) -> NavDemosMsg { .AppBarMenuSelect(id.clone()) }
+fn nav_app_bar_menu_sub(id: str) -> NavDemosMsg { .AppBarMenuSub(id.clone()) }
+fn nav_app_bar_variant(idx: u64) -> NavDemosMsg { .AppBarVariant(idx) }
+fn nav_bab_placement(idx: u64) -> NavDemosMsg { .BabPlacement(idx) }
+fn nav_bab_action(id: str) -> NavDemosMsg { .BabAction(id.clone()) }
+
+fn nav_tab_items(scrollable: bool) -> Vec<zrowui_material.TabItem> {
+    let items: Vec<zrowui_material.TabItem> = [
+        zrowui_material.TabItem.new("inbox", "Inbox")
+            .with_icon(.Inbox)
+            .with_badge(.Count(8u32)),
+        zrowui_material.TabItem.new("sent", "Sent")
+            .with_icon(.Send),
+        zrowui_material.TabItem.new("archive", "Archive")
+            .with_icon(.Archive),
+    ]
+    if scrollable {
+        items.push(zrowui_material.TabItem.new("starred", "Starred").with_icon(.Star).with_badge(.Dot))
+        items.push(zrowui_material.TabItem.new("snoozed", "Snoozed").with_icon(.Clock))
+        items.push(zrowui_material.TabItem.new("drafts", "Drafts").with_icon(.File))
+        items.push(zrowui_material.TabItem.new("trash", "Trash").with_icon(.Trash))
+    }
+    items
+}
+
+fn nav_folder_label(id: str) -> str {
+    match id {
+        "inbox" => "Inbox",
+        "sent" => "Sent",
+        "archive" => "Archive",
+        "starred" => "Starred",
+        "snoozed" => "Snoozed",
+        "drafts" => "Drafts",
+        "trash" => "Trash",
+        _ => id.clone(),
+    }
+}
+
+fn nav_bar_destinations() -> Vec<zrowui_material.NavDestination> {
+    [
+        zrowui_material.NavDestination.new("inbox", "Inbox", .Inbox).with_badge(.Count(8u32)),
+        zrowui_material.NavDestination.new("sent", "Sent", .Send),
+        zrowui_material.NavDestination.new("archive", "Archive", .Archive),
+    ]
+}
+
+fn nav_rail_destinations() -> Vec<zrowui_material.NavDestination> {
+    [
+        zrowui_material.NavDestination.new("inbox", "Inbox", .Inbox).with_badge(.Count(8u32)),
+        zrowui_material.NavDestination.new("starred", "Starred", .Star)
+            .with_badge(.Dot)
+            .with_submenu_group("Follow up"),
+        zrowui_material.NavDestination.new("snoozed", "Snoozed", .Clock)
+            .with_submenu_group("Follow up"),
+        zrowui_material.NavDestination.new("sent", "Sent", .Send),
+        zrowui_material.NavDestination.new("archive", "Archive", .Archive),
+        zrowui_material.NavDestination.new("drafts", "Drafts", .File)
+            .with_submenu_group("Other folders"),
+        zrowui_material.NavDestination.new("trash", "Trash", .Trash)
+            .with_submenu_group("Other folders"),
+    ]
+}
+
+fn nav_drawer_items() -> Vec<zrowui_material.DrawerItem> {
+    [
+        zrowui_material.DrawerItem.item("inbox", "Inbox", .Some(.Inbox))
+            .with_badge(.Count(8u32))
+            .with_group("main"),
+        zrowui_material.DrawerItem.item("sent", "Sent", .Some(.Send))
+            .with_group("main"),
+        zrowui_material.DrawerItem.heading("storage-hdr", "Storage"),
+        zrowui_material.DrawerItem.item("drafts", "Drafts", .Some(.File))
+            .with_group("storage"),
+        zrowui_material.DrawerItem.item("archive", "Archive", .Some(.Archive))
+            .with_group("storage"),
+    ]
+}
+
+fn nav_app_bar_menu_items(collapsed: bool) -> Vec<zrowui_material.MenuItemSpec> {
+    let lbl = if collapsed { "Large title" } else { "Small title" }
+    [zrowui_material.MenuItemSpec.item("size", lbl)]
+}
+
+fn nav_bab_actions(draft: bool) -> Vec<zrowui_material.AppBarAction> {
+    if draft {
+        return []
+    }
+    [
+        zrowui_material.AppBarAction.new("star", "Star message", .Star),
+        zrowui_material.AppBarAction.new("archive", "Archive message", .Archive),
+    ]
+}
+
+
+pub fn update_nav_demos(
+    mut st: NavDemosState,
+    move msg: NavDemosMsg,
+    move ev: zrowui_ui.UiEvent,
+) -> bool {
+    match msg {
+        .Noop => false,
+        .BarShiftToggle => { st.bar_shift = !st.bar_shift; true },
+        .BarWide(i) => { st.bar_wide = i == 1u64; true },
+        .DrawerKind(i) => {
+            st.drawer_modal = i == 0u64
+            st.modal_drawer_st.open_drawer()
+            true
+        },
+        .DrawerToggle => {
+            if st.modal_drawer_st.open { st.modal_drawer_st.close_drawer() } else { st.modal_drawer_st.open_drawer() }
+            true
+        },
+        .TabSelect(id) => {
+            let _ = st.tabs_st.select_tab(nav_tab_items(st.tabs_scrollable).view_of(), id)
+            true
+        },
+        .TabVariant(idx) => {
+            st.tabs_secondary = idx == 1u64
+            true
+        },
+        .TabMode(idx) => {
+            st.tabs_scrollable = idx == 1u64
+            true
+        },
+        .TabIndicator(idx) => {
+            st.tabs_indicator_idx = idx
+            true
+        },
+        .BarSelect(id) => {
+            st.bar_selected = id
+            true
+        },
+        .BarMode(idx) => {
+            st.bar_mode_idx = idx
+            true
+        },
+        .AdaptiveToggle => {
+            st.adaptive_rail_st.toggle_expanded()
+            true
+        },
+        .RailSelect(id) => {
+            st.rail_selected = id
+            true
+        },
+        .RailToggle => {
+            st.rail_st.toggle_expanded()
+            true
+        },
+        .RailGravity(idx) => {
+            st.rail_gravity_idx = idx
+            let g = if idx == 1u64 {
+                zrowui_material.RailMenuGravity.Center
+            } else if idx == 2u64 {
+                zrowui_material.RailMenuGravity.Bottom
+            } else {
+                zrowui_material.RailMenuGravity.Top
+            }
+            st.rail_st.menu_gravity = g
+            true
+        },
+        .DrawerCloseModal => {
+            let _ = st.modal_drawer_st.handle_back_invoked()
+            true
+        },
+        .DrawerPick(id) => {
+            st.modal_drawer_st.set_checked_item(id)
+            if st.drawer_modal { st.modal_drawer_st.close_drawer() }
+            true
+        },
+        .DrawerEdge(idx) => {
+            st.drawer_end_edge = idx == 1u64
+            true
+        },
+        .AppBarNav => {
+            if st.app_bar_folder != "All mail" {
+                st.app_bar_folder = "All mail"
+            } else {
+                st.app_bar_folder = "Inbox"
+            }
+            true
+        },
+        .AppBarAction(id) => {
+            if id == "star" {
+                st.app_bar_folder = if st.app_bar_folder == "Starred" { "All mail" } else { "Starred" }
+            } else if id == "overflow" {
+                if st.app_bar_menu.open {
+                    st.app_bar_menu.close_menu()
+                } else {
+                    st.app_bar_menu.open_menu()
+                }
+            }
+            true
+        },
+        .AppBarMenuSelect(id) => {
+            if id == "size" {
+                st.app_bar_collapsed = !st.app_bar_collapsed
+                st.app_bar_st.set_scrolled(st.app_bar_collapsed)
+            }
+            st.app_bar_menu.close_menu()
+            true
+        },
+        .AppBarMenuSub(_id) => false,
+        .AppBarMenuDismiss => {
+            st.app_bar_menu.close_menu()
+            true
+        },
+        .AppBarMenuKey => {
+            let items = nav_app_bar_menu_items(st.app_bar_collapsed)
+            st.app_bar_menu.handle_key_nav(items, ev.key, ev.alt, false)
+        },
+        .AppBarVariant(idx) => {
+            st.app_bar_variant_idx = idx
+            true
+        },
+        .AppBarToggleScrolled => {
+            let next = !st.app_bar_st.scrolled
+            st.app_bar_collapsed = next
+            st.app_bar_st.set_scrolled(next)
+            true
+        },
+        .BabPlacement(idx) => {
+            st.bab_placement_idx = idx
+            true
+        },
+        .BabNav => {
+            st.bab_status = "Folders"
+            true
+        },
+        .BabAction(id) => {
+            if id == "star" {
+                st.bab_starred = !st.bab_starred
+                st.bab_status = if st.bab_starred { "Starred" } else { "Inbox" }
+            } else if id == "archive" {
+                st.bab_status = "Archived"
+            }
+            true
+        },
+        .BabFab => {
+            let was_draft = st.bab_draft
+            st.bab_draft = !was_draft
+            if was_draft {
+                st.bab_status = "Sent"
+            }
+            let align = if st.bab_draft {
+                zrowui_material.FabAlignmentMode.Center
+            } else {
+                zrowui_material.FabAlignmentMode.End
+            }
+            st.bab_st.set_fab_alignment_and_replace_menu(align, nav_bab_actions(st.bab_draft))
+            st.bab_st.commit_pending_swap()
+            true
+        },
+        .BabToggleVisible => {
+            if st.bab_st.is_shown() {
+                st.bab_st.perform_hide()
+            } else {
+                st.bab_st.perform_show()
+            }
+            true
+        },
+    }
+}
+
+fn view_demo_tabs(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let props = zrowui_material.TabsProps.new("tabs", "Mail folders", nav_tab_items(st.tabs_scrollable))
+    props.variant = if st.tabs_secondary { .Secondary } else { .Primary }
+    props.mode = if st.tabs_scrollable { .Scrollable } else { .Fixed }
+    props.indicator_mode = if st.tabs_indicator_idx == 1u64 { .Linear } else if st.tabs_indicator_idx == 2u64 { .Fade } else { .Elastic }
+    demo_frame<NavDemosMsg>(
+        th,
+        "demo-tabs",
+        [
+            demo_window<NavDemosMsg>(th, "tabs-window", 560.0f32, 420.0f32, [
+                zrowui_material.tabs<NavDemosMsg>(th, props, st.tabs_st, nav_tab_select),
+                nav_page(th, "tabs-status", st.tabs_st.selected_id),
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "tabs-variant", "Kind", [zrowui_material.SegmentItem.new("0", "Primary"), zrowui_material.SegmentItem.new("1", "Secondary")],
+                if st.tabs_secondary { "1" } else { "0" }, nav_tab_variant,
+            ),
+            demo_choice<NavDemosMsg>(
+                th, "tabs-mode", "Width", [zrowui_material.SegmentItem.new("0", "Fixed"), zrowui_material.SegmentItem.new("1", "Scrolling")],
+                if st.tabs_scrollable { "1" } else { "0" }, nav_tab_mode,
+            ),
+            demo_choice<NavDemosMsg>(
+                th, "tabs-indicator-mode", "Mark moves", [zrowui_material.SegmentItem.new("0", "Elastic"), zrowui_material.SegmentItem.new("1", "Linear"), zrowui_material.SegmentItem.new("2", "Fade")],
+                "${st.tabs_indicator_idx}", nav_tab_indicator,
+            ),
+        ],
+    )
+}
+
+fn view_demo_nav_bar(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let mode = match st.bar_mode_idx {
+        1u64 => zrowui_material.LabelVisibilityMode.Selected,
+        2u64 => zrowui_material.LabelVisibilityMode.Unlabeled,
+        _ => zrowui_material.LabelVisibilityMode.Labeled,
+    }
+    let bar_props = zrowui_material.NavigationBarProps.new("bar-standalone", "Mail folders", nav_bar_destinations())
+    bar_props.label_visibility_mode = mode
+    bar_props.item_horizontal_translation_enabled = st.bar_shift
+    let ad_props = zrowui_material.AdaptiveNavigationProps.new("bar", "Mail folders", nav_bar_destinations())
+    ad_props.label_visibility_mode = mode
+    let bar = demo_frame<NavDemosMsg>(
+        th,
+        "demo-nav-bar",
+        [
+            demo_window<NavDemosMsg>(th, "bar-window", 412.0f32, 460.0f32, [
+                nav_page(th, "bar-status", st.bar_selected),
+                zrowui_material.navigation_bar<NavDemosMsg>(th, bar_props, st.bar_selected, nav_bar_select),
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "bar-label-mode", "Labels",
+                [zrowui_material.SegmentItem.new("0", "All"), zrowui_material.SegmentItem.new("1", "Selected"), zrowui_material.SegmentItem.new("2", "None")],
+                "${st.bar_mode_idx}", nav_bar_mode,
+            ),
+            demo_toggle<NavDemosMsg>(th, "bar-shift", "Labels beside icons", st.bar_shift, .BarShiftToggle),
+        ],
+    )
+    let adaptive = demo_frame<NavDemosMsg>(
+        th,
+        "demo-nav-adaptive",
+        [
+            demo_window<NavDemosMsg>(th, "adaptive-window", if st.bar_wide { 680.0f32 } else { 400.0f32 }, 420.0f32, [
+                zrowui_material.adaptive_navigation<NavDemosMsg>(
+                    th, ad_props, st.adaptive_rail_st, st.bar_selected, .AdaptiveToggle, nav_bar_select,
+                    nav_page(th, "adaptive-status", st.bar_selected),
+                ),
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "adaptive-width", "Window", [zrowui_material.SegmentItem.new("0", "Narrow"), zrowui_material.SegmentItem.new("1", "Wide")],
+                if st.bar_wide { "1" } else { "0" }, nav_bar_wide,
+            ),
+        ],
+    )
+    zrowui_ui.col<NavDemosMsg>(zrowui_ui.Style.new().width_pct(100.0f32).gap(24.0f32), [
+        move bar,
+        zrowui_ui.col<NavDemosMsg>(zrowui_ui.Style.new().gap(4.0f32).padding_top(16.0f32), [
+            zrowui_material.m3_text<NavDemosMsg>(th, "Adaptive navigation", .TitleLarge, th.colors.on_surface),
+            zrowui_material.m3_text<NavDemosMsg>(th, "The same places as a bar, a rail or a drawer, by the room there is.", .BodyMedium, th.colors.on_surface_variant),
+        ]).with_key("adaptive-head"),
+        move adaptive,
+    ]).with_key("demo-nav-bar-page")
+}
+
+fn view_demo_nav_rail(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let props = zrowui_material.NavigationRailProps.new("rail", "Mail folders", nav_rail_destinations())
+    props.scrolling_enabled = true
+    props.submenu_dividers_enabled = true
+    props.show_header_toggle = true
+    props.show_fab = true
+    props.fab_id = "inbox"
+    props.fab_icon = .Pencil
+    props.fab_label = "Compose"
+    props.header_toggle_label = if st.rail_st.is_expanded() { "Make it narrow" } else { "Make it wide" }
+    props.label_visibility_mode = .Labeled
+    demo_frame<NavDemosMsg>(
+        th,
+        "demo-nav-rail",
+        [
+            demo_window<NavDemosMsg>(th, "rail-window", 680.0f32, 520.0f32, [
+                zrowui_ui.box_view<NavDemosMsg>(
+                    th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).height_pct(100.0f32)),
+                    [
+                        zrowui_material.navigation_rail<NavDemosMsg>(th, props, st.rail_st, st.rail_selected, .RailToggle, nav_rail_select),
+                        nav_page(th, "rail-status", st.rail_selected),
+                    ],
+                ).with_key("rail-row"),
+            ]),
+        ],
+        [
+            demo_toggle<NavDemosMsg>(th, "rail-wide", "Expanded", st.rail_st.is_expanded(), .RailToggle),
+            demo_choice<NavDemosMsg>(
+                th, "rail-gravity", "Items stand",
+                [zrowui_material.SegmentItem.new("0", "Top"), zrowui_material.SegmentItem.new("1", "Middle"), zrowui_material.SegmentItem.new("2", "Bottom")],
+                "${st.rail_gravity_idx}", nav_rail_gravity,
+            ),
+        ],
+    )
+}
+
+fn view_demo_nav_drawer(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let folder = st.modal_drawer_st.get_checked_item()
+    let props = zrowui_material.NavigationDrawerProps.new("drawer", "Mail folders", if st.drawer_modal { .Modal } else { .Standard }, nav_drawer_items())
+    props.header_title = "Mail"
+    props.edge = if st.drawer_end_edge { .End } else { .Start }
+    props.max_width = 280.0f32
+    props.contained = true
+    let open = st.modal_drawer_st.open
+    let head = zrowui_ui.box_view<NavDemosMsg>(th.row_style(zrowui_ui.Style.new().align_items(.Center).gap(4.0f32).padding_xy(4.0f32, 8.0f32)), [
+        zrowui_material.icon_button<NavDemosMsg>(th, zrowui_material.IconButtonProps.new(.Menu, "Folders").with_test_id("open-drawer"), .DrawerToggle),
+        zrowui_material.m3_text<NavDemosMsg>(th, nav_folder_label(folder), .TitleLarge, th.colors.on_surface).with_test_id("drawer-status"),
+    ]).with_key("drawer-head")
+    let page = zrowui_ui.col<NavDemosMsg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).flex_basis(0.0f32).min_width(0.0f32).clip(true),
+        [move head, demo_mail_list<NavDemosMsg>(th)],
+    ).with_key("drawer-page").inert(st.drawer_modal && open)
+    let drawer = zrowui_material.navigation_drawer<NavDemosMsg>(
+        th, props, st.modal_drawer_st, nav_drawer_pick, .DrawerCloseModal,
+    )
+    let kids: Vec<zrowui_ui.View<NavDemosMsg>> = if st.drawer_modal {
+        [move page, move drawer]
+    } else if !open {
+        [move page]
+    } else if st.drawer_end_edge {
+        [move page, move drawer]
+    } else {
+        [move drawer, move page]
+    }
+    demo_frame<NavDemosMsg>(
+        th,
+        "demo-nav-drawer",
+        [
+            demo_window<NavDemosMsg>(th, "drawer-window", 680.0f32, 440.0f32, [
+                zrowui_ui.box_view<NavDemosMsg>(th.row_style(zrowui_ui.Style.new().width_pct(100.0f32).height_pct(100.0f32)), move kids).with_key("drawer-row"),
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "drawer-kind", "Kind", [zrowui_material.SegmentItem.new("0", "Modal"), zrowui_material.SegmentItem.new("1", "Standard")],
+                if st.drawer_modal { "0" } else { "1" }, nav_drawer_kind,
+            ),
+            demo_choice<NavDemosMsg>(
+                th, "drawer-edge", "Edge", [zrowui_material.SegmentItem.new("0", "Start"), zrowui_material.SegmentItem.new("1", "End")],
+                if st.drawer_end_edge { "1" } else { "0" }, nav_drawer_edge,
+            ),
+            demo_toggle<NavDemosMsg>(th, "drawer-open", "Open", open, .DrawerToggle),
+        ],
+    )
+}
+
+fn view_demo_app_bar(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let props = zrowui_material.AppBarProps.new("app-bar", st.app_bar_folder, match st.app_bar_variant_idx {
+        1u64 => .CenterAligned,
+        2u64 => .Medium,
+        3u64 => .Large,
+        _ => .Small,
+    })
+    props.collapsed = st.app_bar_collapsed
+    props.leading = if st.app_bar_folder != "All mail" {
+        .Some(zrowui_material.AppBarAction.new("back", "All mail", .ArrowLeft))
+    } else {
+        .Some(zrowui_material.AppBarAction.new("inbox", "Open inbox", .Menu))
+    }
+    props.actions = [
+        zrowui_material.AppBarAction.new("star", "Starred mail", .Star),
+        zrowui_material.AppBarAction.new("size", if st.app_bar_collapsed { "Large title" } else { "Small title" }, .MoreHoriz).with_show_mode(.Never),
+    ]
+    let menu = zrowui_material.material_menu<NavDemosMsg>(
+        th, zrowui_material.MenuProps.new("app-bar-ov", "app-bar-overflow").with_label("More").with_open(st.app_bar_menu.open),
+        nav_app_bar_menu_items(st.app_bar_collapsed), st.app_bar_menu,
+        nav_app_bar_menu_select, nav_app_bar_menu_sub, .AppBarMenuDismiss, .AppBarMenuKey,
+    )
+    demo_frame<NavDemosMsg>(
+        th,
+        "demo-app-bar",
+        [
+            demo_window<NavDemosMsg>(th, "app-bar-window", 480.0f32, 460.0f32, [
+                zrowui_material.app_bar<NavDemosMsg>(th, props, st.app_bar_st, .AppBarNav, nav_app_bar_action),
+                demo_mail_list<NavDemosMsg>(th),
+                move menu,
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "app-bar-variant", "Size",
+                [zrowui_material.SegmentItem.new("0", "Small"), zrowui_material.SegmentItem.new("1", "Centered"), zrowui_material.SegmentItem.new("2", "Medium"), zrowui_material.SegmentItem.new("3", "Large")],
+                "${st.app_bar_variant_idx}", nav_app_bar_variant,
+            ),
+            demo_toggle<NavDemosMsg>(th, "app-bar-scroll-toggle", "Page scrolled", st.app_bar_st.scrolled, .AppBarToggleScrolled),
+        ],
+    )
+}
+
+fn view_demo_bottom_app_bar(th: zrowui_material.MaterialTheme, st: NavDemosState) -> zrowui_ui.View<NavDemosMsg> {
+    let cradle = st.bab_placement_idx == 1u64
+    let props = zrowui_material.BottomAppBarProps.new("bottom-app-bar", "Mail actions", if cradle { .Cradle } else if st.bab_placement_idx == 2u64 { .Extended } else { .Embedded })
+    props.leading = .Some(zrowui_material.AppBarAction.new("menu", "Folders", .Menu))
+    props.fab_icon = if st.bab_draft { .Send } else { .Pencil }
+    props.fab_label = if st.bab_draft { "Send" } else { "Compose" }
+    props.fab_corner_radius = .Some(if cradle { zrowui_material.D_M3_COMP_FAB_CONTAINER_HEIGHT * 0.5f32 } else { zrowui_material.D_M3_SYS_SHAPE_CORNER_VALUE_LARGE })
+    demo_frame<NavDemosMsg>(
+        th,
+        "demo-bottom-app-bar",
+        [
+            demo_window<NavDemosMsg>(th, "bab-window", 412.0f32, 440.0f32, [
+                zrowui_ui.col<NavDemosMsg>(zrowui_ui.Style.new().flex_grow(1.0f32).flex_basis(0.0f32).min_height(0.0f32).clip(true), [
+                    zrowui_ui.box_view<NavDemosMsg>(zrowui_ui.Style.new().padding_tblr(20.0f32, 16.0f32, 4.0f32, 16.0f32), [
+                        zrowui_material.m3_text<NavDemosMsg>(th, if st.bab_draft { "New message" } else { st.bab_status.clone() }, .TitleLarge, th.colors.on_surface).with_test_id("bottom-app-bar-status"),
+                    ]).with_key("bab-head"),
+                    demo_mail_list<NavDemosMsg>(th),
+                ]).with_key("bab-page"),
+                zrowui_material.bottom_app_bar<NavDemosMsg>(th, props, st.bab_st, .BabNav, nav_bab_action, .BabFab),
+            ]),
+        ],
+        [
+            demo_choice<NavDemosMsg>(
+                th, "fab-position", "Main button",
+                [zrowui_material.SegmentItem.new("0", "In the bar"), zrowui_material.SegmentItem.new("1", "Cradled"), zrowui_material.SegmentItem.new("2", "With label")],
+                "${st.bab_placement_idx}", nav_bab_placement,
+            ),
+            demo_toggle<NavDemosMsg>(th, "bab-visibility-toggle", "Shown", st.bab_st.is_shown(), .BabToggleVisible),
+        ],
+    )
+}
+
+fn nav_bar_wide(i: u64) -> NavDemosMsg { .BarWide(i) }
+
+fn nav_drawer_kind(i: u64) -> NavDemosMsg { .DrawerKind(i) }
+
+/// A page of the mail app: the name of the folder and its messages.
+fn nav_page(th: zrowui_material.MaterialTheme, test_id: str, folder: str) -> zrowui_ui.View<NavDemosMsg> {
+    zrowui_ui.col<NavDemosMsg>(
+        zrowui_ui.Style.new().flex_grow(1.0f32).flex_shrink(1.0f32).flex_basis(0.0f32).min_width(0.0f32).min_height(0.0f32).clip(true),
+        [
+            zrowui_ui.box_view<NavDemosMsg>(zrowui_ui.Style.new().padding_tblr(20.0f32, 16.0f32, 4.0f32, 16.0f32), [
+                zrowui_material.m3_text<NavDemosMsg>(th, nav_folder_label(folder), .TitleLarge, th.colors.on_surface).with_test_id(test_id),
+            ]).with_key("$test_id-head"),
+            demo_mail_list<NavDemosMsg>(th),
+        ],
+    ).with_key("$test_id-page")
+}
+
+pub fn view_demo_navigation(
+    th: zrowui_material.MaterialTheme,
+    demo: DemoId,
+    st: NavDemosState,
+) -> zrowui_ui.View<NavDemosMsg> {
+    match demo {
+        .AppBar => view_demo_app_bar(th, st),
+        .BottomAppBar => view_demo_bottom_app_bar(th, st),
+        .NavigationBar => view_demo_nav_bar(th, st),
+        .NavigationDrawer => view_demo_nav_drawer(th, st),
+        .NavigationRail => view_demo_nav_rail(th, st),
+        .Tabs => view_demo_tabs(th, st),
+        _ => view_demo_tabs(th, st),
+    }
+}

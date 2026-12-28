@@ -1,0 +1,503 @@
+namespace zrowui_material
+
+// Material 3 Loading Indicator: morphing polygon shapes from AndroidX graphics-shapes
+// with spring+constant rotation, palette color cycling, show/hide delay timers,
+// contained variant, static arrow fallback for reduced motion / duration scale 0,
+// and declarative Keyframes rotation fallback when state is not being ticked.
+
+/// Props controlling a Material 3 `loading_indicator`.
+@derive(Eq, Show)
+pub struct LoadingIndicatorProps {
+    pub test_id: str
+    pub label: str
+    pub contained: bool
+    pub size: f32
+    pub container_width: f32
+    pub container_height: f32
+    pub width: Option<f32>
+    pub height: Option<f32>
+    pub scale_to_fit: bool
+    pub indicator_color: Option<zrowui_core_tree.Color>
+    pub container_color: Option<zrowui_core_tree.Color>
+    pub palette: Vec<zrowui_core_tree.Color>
+    pub animator_duration_scale: f32
+    pub show_delay_ms: f32
+    pub min_hide_delay_ms: f32
+    pub visible: bool
+}
+
+pub fn LoadingIndicatorProps.new() -> LoadingIndicatorProps {
+    LoadingIndicatorProps {
+        test_id: "",
+        label: "Loading",
+        contained: false,
+        size: LOADING_INDICATOR_SIZE,
+        container_width: D_M3_COMP_LOADING_INDICATOR_CONTAINER_WIDTH,
+        container_height: D_M3_COMP_LOADING_INDICATOR_CONTAINER_HEIGHT,
+        width: .None,
+        height: .None,
+        scale_to_fit: false,
+        indicator_color: .None,
+        container_color: .None,
+        palette: [],
+        animator_duration_scale: 1.0f32,
+        show_delay_ms: 0.0f32,
+        min_hide_delay_ms: 0.0f32,
+        visible: true,
+    }
+}
+
+pub fn LoadingIndicatorProps.with_test_id(move p: LoadingIndicatorProps, id: str) -> LoadingIndicatorProps {
+    p.test_id = id.clone()
+    p
+}
+
+pub fn LoadingIndicatorProps.with_label(move p: LoadingIndicatorProps, label: str) -> LoadingIndicatorProps {
+    p.label = label.clone()
+    p
+}
+
+pub fn LoadingIndicatorProps.with_contained(move p: LoadingIndicatorProps, on: bool) -> LoadingIndicatorProps {
+    p.contained = on
+    p
+}
+
+pub fn LoadingIndicatorProps.with_size(move p: LoadingIndicatorProps, sz: f32) -> LoadingIndicatorProps {
+    p.size = sz
+    p
+}
+
+pub fn LoadingIndicatorProps.with_container_size(move p: LoadingIndicatorProps, w: f32, h: f32) -> LoadingIndicatorProps {
+    p.container_width = w
+    p.container_height = h
+    p
+}
+
+pub fn LoadingIndicatorProps.with_bounds(move p: LoadingIndicatorProps, w: f32, h: f32) -> LoadingIndicatorProps {
+    p.width = .Some(w)
+    p.height = .Some(h)
+    p
+}
+
+pub fn LoadingIndicatorProps.with_scale_to_fit(move p: LoadingIndicatorProps, on: bool) -> LoadingIndicatorProps {
+    p.scale_to_fit = on
+    p
+}
+
+pub fn LoadingIndicatorProps.with_indicator_color(move p: LoadingIndicatorProps, c: zrowui_core_tree.Color) -> LoadingIndicatorProps {
+    p.indicator_color = .Some(c)
+    p
+}
+
+pub fn LoadingIndicatorProps.with_container_color(move p: LoadingIndicatorProps, c: zrowui_core_tree.Color) -> LoadingIndicatorProps {
+    p.container_color = .Some(c)
+    p
+}
+
+pub fn LoadingIndicatorProps.with_palette(move p: LoadingIndicatorProps, move colors: Vec<zrowui_core_tree.Color>) -> LoadingIndicatorProps {
+    p.palette = move colors
+    p
+}
+
+pub fn LoadingIndicatorProps.with_duration_scale(move p: LoadingIndicatorProps, scale: f32) -> LoadingIndicatorProps {
+    p.animator_duration_scale = scale
+    p
+}
+
+pub fn LoadingIndicatorProps.with_delays(move p: LoadingIndicatorProps, show_ms: f32, min_hide_ms: f32) -> LoadingIndicatorProps {
+    p.show_delay_ms = show_ms
+    p.min_hide_delay_ms = min_hide_ms
+    p
+}
+
+pub fn LoadingIndicatorProps.with_visible(move p: LoadingIndicatorProps, on: bool) -> LoadingIndicatorProps {
+    p.visible = on
+    p
+}
+
+fn loading_valid_scale(scale: f32) -> f32 {
+    if std.f32.is_finite(scale) && scale >= 0.0f32 { scale } else { 1.0f32 }
+}
+
+fn loading_wrap_deg(deg: f32) -> f32 {
+    let turns = std.f32.floor(deg / 360.0f32)
+    deg - turns * 360.0f32
+}
+
+/// Imperative animation and visibility state for `loading_indicator`.
+@derive(Eq, Show)
+pub struct LoadingIndicatorState {
+    pub shown: bool
+    pub requested: bool
+    pub shown_elapsed_ms: f32
+    pub pending_show: bool
+    pub pending_hide: bool
+    pub delay_remaining_ms: f32
+    pub show_delay_ms: f32
+    pub min_hide_delay_ms: f32
+    pub elapsed_ms: f32
+    pub morph_index: u64
+    pub cycle_fraction: f32
+    pub spring_progress: f32
+    pub rotation_deg: f32
+    pub indicator_size: f32
+    pub container_width: f32
+    pub container_height: f32
+    pub palette: Vec<zrowui_core_tree.Color>
+    pub container_color: Option<zrowui_core_tree.Color>
+    pub animator_duration_scale: f32
+    pub ticking: bool
+}
+
+pub fn LoadingIndicatorState.new() -> LoadingIndicatorState {
+    LoadingIndicatorState {
+        shown: true,
+        requested: true,
+        shown_elapsed_ms: 0.0f32,
+        pending_show: false,
+        pending_hide: false,
+        delay_remaining_ms: 0.0f32,
+        show_delay_ms: 0.0f32,
+        min_hide_delay_ms: 0.0f32,
+        elapsed_ms: 0.0f32,
+        morph_index: 0u64,
+        cycle_fraction: 0.0f32,
+        spring_progress: 0.0f32,
+        rotation_deg: LOADING_CANVAS_ROTATION,
+        indicator_size: LOADING_INDICATOR_SIZE,
+        container_width: D_M3_COMP_LOADING_INDICATOR_CONTAINER_WIDTH,
+        container_height: D_M3_COMP_LOADING_INDICATOR_CONTAINER_HEIGHT,
+        palette: [],
+        container_color: .None,
+        animator_duration_scale: 1.0f32,
+        ticking: false,
+    }
+}
+
+pub fn LoadingIndicatorState.from_props(p: LoadingIndicatorProps) -> LoadingIndicatorState {
+    let st = LoadingIndicatorState.new()
+    st.show_delay_ms = std.f32.max(0.0f32, p.show_delay_ms)
+    st.min_hide_delay_ms = std.f32.min(1000.0f32, std.f32.max(0.0f32, p.min_hide_delay_ms))
+    st.indicator_size = if p.size > 0.0f32 { p.size } else { LOADING_INDICATOR_SIZE }
+    st.container_width = std.f32.max(0.0f32, p.container_width)
+    st.container_height = std.f32.max(0.0f32, p.container_height)
+    st.container_color = p.container_color
+    st.animator_duration_scale = loading_valid_scale(p.animator_duration_scale)
+    if !p.palette.is_empty() {
+        st.palette = p.palette.clone()
+    } else if p.indicator_color is .Some(c) {
+        st.palette = [c]
+    }
+    if p.visible {
+        if st.show_delay_ms > 0.0f32 {
+            st.shown = false
+            st.requested = true
+            st.pending_show = true
+            st.delay_remaining_ms = st.show_delay_ms
+        }
+    } else {
+        st.shown = false
+        st.requested = false
+    }
+    st
+}
+
+pub fn LoadingIndicatorState.show(mut st: LoadingIndicatorState) {
+    st.requested = true
+    st.pending_hide = false
+    if st.shown {
+        st.pending_show = false
+        st.delay_remaining_ms = 0.0f32
+        return
+    }
+    let delay = std.f32.max(0.0f32, st.show_delay_ms)
+    if delay <= 0.0f32 {
+        st.shown = true
+        st.shown_elapsed_ms = 0.0f32
+        st.pending_show = false
+        st.delay_remaining_ms = 0.0f32
+    } else {
+        st.pending_show = true
+        st.delay_remaining_ms = delay
+    }
+}
+
+pub fn LoadingIndicatorState.hide(mut st: LoadingIndicatorState) {
+    st.requested = false
+    st.pending_show = false
+    if !st.shown {
+        st.pending_hide = false
+        st.delay_remaining_ms = 0.0f32
+        return
+    }
+    let min_hide = std.f32.min(1000.0f32, std.f32.max(0.0f32, st.min_hide_delay_ms))
+    let rem = min_hide - st.shown_elapsed_ms
+    if rem <= 0.0f32 {
+        st.shown = false
+        st.pending_hide = false
+        st.delay_remaining_ms = 0.0f32
+    } else {
+        st.pending_hide = true
+        st.delay_remaining_ms = rem
+    }
+}
+
+pub fn LoadingIndicatorState.is_shown(st: LoadingIndicatorState) -> bool {
+    st.shown
+}
+
+pub fn LoadingIndicatorState.set_indicator_size(mut st: LoadingIndicatorState, size: f32) {
+    if std.f32.is_finite(size) && size >= 0.0f32 {
+        st.indicator_size = size
+    }
+}
+
+pub fn LoadingIndicatorState.set_container_size(mut st: LoadingIndicatorState, width: f32, height: f32) {
+    if std.f32.is_finite(width) && width >= 0.0f32 {
+        st.container_width = width
+    }
+    if std.f32.is_finite(height) && height >= 0.0f32 {
+        st.container_height = height
+    }
+}
+
+/// Replaces the indicator color palette and resets the morph cycle (matching AndroidX).
+pub fn LoadingIndicatorState.set_palette(mut st: LoadingIndicatorState, move colors: Vec<zrowui_core_tree.Color>) {
+    st.palette = move colors
+    st.elapsed_ms = 0.0f32
+    st.morph_index = 0u64
+    st.cycle_fraction = 0.0f32
+    st.spring_progress = 0.0f32
+    st.rotation_deg = LOADING_CANVAS_ROTATION
+}
+
+pub fn LoadingIndicatorState.set_duration_scale(mut st: LoadingIndicatorState, scale: f32) {
+    st.animator_duration_scale = loading_valid_scale(scale)
+}
+
+pub fn LoadingIndicatorState.set_delays(mut st: LoadingIndicatorState, show_delay_ms: f32, min_hide_delay_ms: f32) {
+    st.show_delay_ms = std.f32.max(0.0f32, show_delay_ms)
+    st.min_hide_delay_ms = std.f32.min(1000.0f32, std.f32.max(0.0f32, min_hide_delay_ms))
+}
+
+/// Advances visibility timers, 650ms shape morph cycle, spring+constant rotation, and color step.
+pub fn LoadingIndicatorState.advance_ms(mut st: LoadingIndicatorState, dt_ms: f32) {
+    if !std.f32.is_finite(dt_ms) || dt_ms <= 0.0f32 {
+        return
+    }
+    if st.shown {
+        st.shown_elapsed_ms += dt_ms
+    }
+    if st.pending_show {
+        st.delay_remaining_ms -= dt_ms
+        if st.delay_remaining_ms <= 0.0f32 {
+            st.pending_show = false
+            st.delay_remaining_ms = 0.0f32
+            st.shown = true
+            st.shown_elapsed_ms = 0.0f32
+            st.elapsed_ms = 0.0f32
+        }
+    } else if st.pending_hide {
+        st.delay_remaining_ms -= dt_ms
+        if st.delay_remaining_ms <= 0.0f32 {
+            st.pending_hide = false
+            st.delay_remaining_ms = 0.0f32
+            st.shown = false
+        }
+    }
+    let scale = loading_valid_scale(st.animator_duration_scale)
+    if !st.shown || scale <= 0.0f32 {
+        return
+    }
+    st.ticking = true
+    st.elapsed_ms += dt_ms / scale
+    // Keep float precision sharp over long lifetimes: period LCM is 7 * 650ms = 4550ms for morphs,
+    // wrap elapsed_ms modulo 630 * 650ms = 409500ms only when huge (multiple of 7, 9, and 360 deg).
+    let step = std.f32.floor(st.elapsed_ms / LOADING_SHAPE_MS)
+    let in_cycle_ms = st.elapsed_ms - step * LOADING_SHAPE_MS
+    let sp = loading_spring_at(in_cycle_ms)
+    let factor = step + sp
+    let idx_floor = std.f32.floor(factor)
+    let idx_nonneg = if idx_floor < 0.0f32 { 0.0f32 } else { idx_floor }
+    let idx_u64 = idx_nonneg.to_u64()
+    st.morph_index = idx_u64 % LOADING_MORPH_COUNT
+    st.cycle_fraction = std.f32.clamp(factor - idx_floor, 0.0f32, 1.0f32)
+    st.spring_progress = sp
+    let deg = LOADING_CANVAS_ROTATION
+        + LOADING_CONSTANT_ROTATION * (st.elapsed_ms / LOADING_SHAPE_MS)
+        + LOADING_SPRING_ROTATION * factor
+    st.rotation_deg = loading_wrap_deg(deg)
+}
+
+/// Resolves the interpolated color across `palette` for the current morph step.
+pub fn LoadingIndicatorState.active_color(
+    st: LoadingIndicatorState,
+    palette: [zrowui_core_tree.Color],
+    fallback: zrowui_core_tree.Color,
+    stationary: bool,
+) -> zrowui_core_tree.Color {
+    let n = palette.len()
+    if n == 0u64 { return fallback }
+    let first = palette[0]
+    if stationary || n == 1u64 { return first }
+    let step_f = std.f32.floor(st.elapsed_ms / LOADING_SHAPE_MS)
+    let step = if step_f < 0.0f32 { 0u64 } else { step_f.to_u64() }
+    let a = palette[step % n]
+    let b = palette[(step + 1u64) % n]
+    interpolate_color(a, b, std.f32.clamp(st.spring_progress, 0.0f32, 1.0f32))
+}
+
+fn loading_resolve_palette(
+    th: MaterialTheme,
+    props: LoadingIndicatorProps,
+    st: LoadingIndicatorState,
+) -> Vec<zrowui_core_tree.Color> {
+    if !props.palette.is_empty() {
+        return props.palette.clone()
+    }
+    if props.indicator_color is .Some(c) {
+        return [c]
+    }
+    if !st.palette.is_empty() {
+        return st.palette.clone()
+    }
+    let default_ink = if props.contained { th.colors.on_primary_container } else { th.colors.primary }
+    [default_ink]
+}
+
+/// Renders a Material 3 Expressive LoadingIndicator.
+///
+/// Uses `loading_morph_vector` with spring+constant rotation when ticking,
+/// attaches a pure engine `Keyframes` rotation loop when `st.ticking` is false,
+/// and switches to the static `loading_arrow_vector` when `animator_duration_scale == 0.0`
+/// or `th.reduced_motion` is true.
+pub fn loading_indicator<Msg>(
+    th: MaterialTheme,
+    props: LoadingIndicatorProps,
+    st: LoadingIndicatorState,
+) -> zrowui_ui.View<Msg> {
+    let p_scale = loading_valid_scale(props.animator_duration_scale)
+    let s_scale = loading_valid_scale(st.animator_duration_scale)
+    let scale = if p_scale == 0.0f32 || s_scale == 0.0f32 {
+        0.0f32
+    } else if p_scale != 1.0f32 {
+        p_scale
+    } else {
+        s_scale
+    }
+    let stationary = th.reduced_motion || scale == 0.0f32
+    let shown = st.shown
+    let diameter = if props.size != LOADING_INDICATOR_SIZE && props.size > 0.0f32 {
+        props.size
+    } else if st.indicator_size > 0.0f32 {
+        st.indicator_size
+    } else {
+        LOADING_INDICATOR_SIZE
+    }
+    // LoadingIndicatorDrawingDelegate rotates the container by -90 deg before drawing.
+    let raw_cw = if props.container_width != D_M3_COMP_LOADING_INDICATOR_CONTAINER_WIDTH {
+        props.container_width
+    } else {
+        st.container_width
+    }
+    let raw_ch = if props.container_height != D_M3_COMP_LOADING_INDICATOR_CONTAINER_HEIGHT {
+        props.container_height
+    } else {
+        st.container_height
+    }
+    let box_w = std.f32.max(0.0f32, raw_ch)
+    let box_h = std.f32.max(0.0f32, raw_cw)
+    let pref_w = std.f32.max(diameter, box_w)
+    let pref_h = std.f32.max(diameter, box_h)
+    let bounds_w = props.width ?? pref_w
+    let bounds_h = props.height ?? pref_h
+    let fit = if props.scale_to_fit && pref_w > 0.0f32 && pref_h > 0.0f32 {
+        std.f32.min(bounds_w / pref_w, bounds_h / pref_h)
+    } else {
+        1.0f32
+    }
+    let default_container = if props.contained { th.colors.primary_container } else { zrowui_ui.transparent() }
+    let container_bg = if stationary {
+        zrowui_ui.transparent()
+    } else if props.container_color is .Some(c) {
+        c
+    } else if st.container_color is .Some(sc) {
+        sc
+    } else {
+        default_container
+    }
+    let palette = loading_resolve_palette(th, props, st)
+    let fallback_ink = if props.contained { th.colors.on_primary_container } else { th.colors.primary }
+    let fill = st.active_color(palette.view_of(), fallback_ink, stationary)
+    let cw_scaled = box_w * fit
+    let ch_scaled = box_h * fit
+    let pill_r = std.f32.min(cw_scaled, ch_scaled) * 0.5f32
+    let container_v = zrowui_ui.box_view<Msg>(
+        zrowui_ui.Style.new()
+            .position(.Absolute)
+            .size(cw_scaled, ch_scaled)
+            .border_radius(pill_r)
+            .background_color(container_bg)
+            .pointer_events(.None),
+        [],
+    ).with_key("m3-loading-bg")
+    let glyph_v = if stationary {
+        let arrow_bytes = loading_arrow_vector(0xFFFFFFFFu32)
+        zrowui_ui.box_view<Msg>(
+            zrowui_ui.Style.new().width_pct(100.0f32).height_pct(100.0f32).flex_shrink(0.0f32).pointer_events(.None),
+            [],
+        ).with_key("m3-loading-arrow")
+            .with_vector("m3-loading-arrow", move arrow_bytes, .Some(fill))
+    } else {
+        let draw_sz = std.f32.max(1.0f32, diameter * fit)
+        let q_t = std.f32.round(st.cycle_fraction * 1000.0f32).to_i64()
+        let q_sz = std.f32.round(draw_sz).to_i64()
+        let deg = if st.ticking { st.rotation_deg } else { 0.0f32 }
+        let q_deg = std.f32.round(deg * 10.0f32).to_i64()
+        let morph_bytes = loading_morph_vector(st.morph_index, st.cycle_fraction, draw_sz, deg, 0xFFFFFFFFu32)
+        let glyph_st = zrowui_ui.Style.new()
+            .size(draw_sz, draw_sz)
+            .flex_shrink(0.0f32)
+            .origin_center()
+            .pointer_events(.None)
+        if st.ticking {
+            zrowui_ui.box_view<Msg>(glyph_st, [])
+                .with_key("m3-loading-glyph")
+                .with_vector("m3-loading-m-${st.morph_index}-$q_t-$q_sz-$q_deg", move morph_bytes, .Some(fill))
+        } else {
+            // Pure engine Keyframes rotation fallback: 140 deg per 650ms => ~1671ms per full turn.
+            let turn_ms = std.f32.max(100.0f32, std.f32.round((360.0f32 / (LOADING_CONSTANT_ROTATION + LOADING_SPRING_ROTATION)) * LOADING_SHAPE_MS * scale)).to_u32()
+            let kf = zrowui_ui.Keyframes.new(turn_ms)
+                .easing(.Linear)
+                .repeat(.Infinite)
+                .stop(zrowui_ui.KeyframeStop.at(0.0f32).rotate(LOADING_CANVAS_ROTATION))
+                .stop(zrowui_ui.KeyframeStop.at(1.0f32).rotate(LOADING_CANVAS_ROTATION + 360.0f32))
+            zrowui_ui.box_view<Msg>(glyph_st, [])
+                .with_key("m3-loading-glyph")
+                .with_vector("m3-loading-m-${st.morph_index}-$q_t-$q_sz", move morph_bytes, .Some(fill))
+                .with_keyframes(move kf)
+        }
+    }
+    let ax_label = if !props.label.is_empty() { props.label.clone() } else { "Loading" }
+    let busy = true
+    let root_st = zrowui_ui.Style.new()
+        .size(bounds_w, bounds_h)
+        .clip(true)
+        .flex_shrink(0.0f32)
+        .align_items(.Center)
+        .justify_content(.Center)
+        .opacity(if shown { 1.0f32 } else { 0.0f32 })
+    if !shown {
+        root_st = root_st.pointer_events(.None)
+    }
+    let root = zrowui_ui.box_view<Msg>(root_st, [move container_v, move glyph_v])
+        .with_role("progress")
+        .with_state(.Busy, busy && shown)
+        .with_ax_label(ax_label)
+    if !props.test_id.is_empty() {
+        root = root.with_test_id(props.test_id).with_key(props.test_id)
+    } else {
+        root = root.with_key("m3-loading-indicator")
+    }
+    root
+}

@@ -1,0 +1,460 @@
+namespace zrowui_material
+
+// Material 3 SegmentedButtons / MaterialButtonToggleGroup.
+// Ports `SegmentedButtons` and `ButtonToggleGroupRef` from `packages/material/src/groups.tsx`.
+
+/// Single option inside `segmented_buttons`.
+@derive(Eq, Show)
+pub struct SegmentItem {
+    pub id: str
+    pub label: str
+    pub icon: Option<IconId>
+    pub checked_icon: Option<IconId>
+    pub hide_checked_icon: bool
+    pub icon_only: bool
+    pub disabled: bool
+    pub toggle_checked_on_click: bool
+    pub tooltip: str
+}
+
+pub fn SegmentItem.new(id: str, label: str) -> SegmentItem {
+    SegmentItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .None,
+        checked_icon: .None,
+        hide_checked_icon: false,
+        icon_only: false,
+        disabled: false,
+        toggle_checked_on_click: true,
+        tooltip: "",
+    }
+}
+
+pub fn SegmentItem.icon_only(id: str, icon: IconId, label: str) -> SegmentItem {
+    SegmentItem {
+        id: id.clone(),
+        label: label.clone(),
+        icon: .Some(icon),
+        checked_icon: .None,
+        hide_checked_icon: false,
+        icon_only: true,
+        disabled: false,
+        toggle_checked_on_click: true,
+        tooltip: "",
+    }
+}
+
+pub fn SegmentItem.with_icon(move it: SegmentItem, ic: IconId) -> SegmentItem { it.icon = .Some(ic); it }
+pub fn SegmentItem.with_checked_icon(move it: SegmentItem, ic: IconId) -> SegmentItem { it.checked_icon = .Some(ic); it.hide_checked_icon = false; it }
+pub fn SegmentItem.without_checked_icon(move it: SegmentItem) -> SegmentItem { it.hide_checked_icon = true; it.checked_icon = .None; it }
+pub fn SegmentItem.with_disabled(move it: SegmentItem, on: bool) -> SegmentItem { it.disabled = on; it }
+pub fn SegmentItem.with_toggle_on_click(move it: SegmentItem, on: bool) -> SegmentItem { it.toggle_checked_on_click = on; it }
+pub fn SegmentItem.with_tooltip(move it: SegmentItem, tip: str) -> SegmentItem { it.tooltip = tip.clone(); it }
+
+/// Configuration properties for `segmented_buttons`.
+@derive(Eq, Show)
+pub struct SegmentedButtonsProps {
+    pub test_id: str
+    pub label: str
+    pub items: Vec<SegmentItem>
+    pub selected_ids: Vec<str>
+    pub multi_select: bool
+    pub selection_required: bool
+    pub disabled: bool
+    pub show_checked_icon: bool
+    pub density: i32
+    pub corner_radius: Option<f32>
+    pub orientation_vertical: bool
+    pub scrollable: bool
+    pub expressive: bool
+    pub spacing: Option<f32>
+    pub inner_corner_size: Option<f32>
+    pub use_ripple: bool
+}
+
+pub fn SegmentedButtonsProps.new(test_id: str, label: str, move items: Vec<SegmentItem>) -> SegmentedButtonsProps {
+    SegmentedButtonsProps {
+        test_id: test_id.clone(),
+        label: label.clone(),
+        items: move items,
+        selected_ids: [],
+        multi_select: false,
+        selection_required: true,
+        disabled: false,
+        show_checked_icon: true,
+        density: 0i32,
+        corner_radius: .None,
+        orientation_vertical: false,
+        scrollable: false,
+        expressive: false,
+        spacing: .None,
+        inner_corner_size: .None,
+        use_ripple: true,
+    }
+}
+
+pub fn SegmentedButtonsProps.with_selected(move p: SegmentedButtonsProps, move ids: Vec<str>) -> SegmentedButtonsProps { p.selected_ids = move ids; p }
+pub fn SegmentedButtonsProps.with_multi_select(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.multi_select = on; p }
+pub fn SegmentedButtonsProps.with_selection_required(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.selection_required = on; p }
+pub fn SegmentedButtonsProps.with_disabled(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.disabled = on; p }
+pub fn SegmentedButtonsProps.with_show_checked_icon(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.show_checked_icon = on; p }
+pub fn SegmentedButtonsProps.with_density(move p: SegmentedButtonsProps, d: i32) -> SegmentedButtonsProps { p.density = d; p }
+pub fn SegmentedButtonsProps.with_corner_radius(move p: SegmentedButtonsProps, r: f32) -> SegmentedButtonsProps { p.corner_radius = .Some(std.f32.max(0.0f32, r)); p }
+pub fn SegmentedButtonsProps.with_vertical(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.orientation_vertical = on; p }
+pub fn SegmentedButtonsProps.with_scrollable(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.scrollable = on; p }
+pub fn SegmentedButtonsProps.with_expressive(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.expressive = on; p }
+pub fn SegmentedButtonsProps.with_spacing(move p: SegmentedButtonsProps, px: f32) -> SegmentedButtonsProps { p.spacing = .Some(px); p }
+pub fn SegmentedButtonsProps.with_inner_corner_size(move p: SegmentedButtonsProps, r: f32) -> SegmentedButtonsProps { p.inner_corner_size = .Some(std.f32.max(0.0f32, r)); p }
+pub fn SegmentedButtonsProps.with_ripple(move p: SegmentedButtonsProps, on: bool) -> SegmentedButtonsProps { p.use_ripple = on; p }
+
+/// State controller for `segmented_buttons` (mirrors TS `ButtonToggleGroupRef`).
+/// `uncheck` respects `selection_required`; `clear_checked` explicitly bypasses it.
+@derive(Eq, Show)
+pub struct SegmentedButtonsState {
+    pub checked_ids: Vec<str>
+    pub dirty: bool
+    pub multi_select: bool
+    pub selection_required: bool
+    pub enabled: bool
+    pub orientation_vertical: bool
+    pub spacing: Option<f32>
+    pub inner_corner_size: Option<f32>
+    pub outer_corner_size: Option<f32>
+    pub focused_id: str
+    pub ripple: RippleState
+}
+
+pub fn SegmentedButtonsState.new(multi_select: bool, selection_required: bool) -> SegmentedButtonsState {
+    SegmentedButtonsState {
+        checked_ids: [],
+        dirty: false,
+        multi_select: multi_select,
+        selection_required: selection_required,
+        enabled: true,
+        orientation_vertical: false,
+        spacing: .None,
+        inner_corner_size: .None,
+        outer_corner_size: .None,
+        focused_id: "",
+        ripple: RippleState.new(),
+    }
+}
+
+pub fn SegmentedButtonsState.from_selected(
+    move selected_ids: Vec<str>,
+    multi_select: bool,
+    selection_required: bool,
+) -> SegmentedButtonsState {
+    let st = SegmentedButtonsState.new(multi_select, selection_required)
+    st.dirty = true
+    for i in 0u64..selected_ids.len() {
+        st.check(selected_ids[i])
+    }
+    st
+}
+
+pub fn SegmentedButtonsState.is_checked(st: SegmentedButtonsState, id: str) -> bool {
+    for i in 0u64..st.checked_ids.len() {
+        if st.checked_ids[i] == id { return true }
+    }
+    false
+}
+
+/// Checks `id`. In single-selection mode, replaces the previously checked id.
+pub fn SegmentedButtonsState.check(mut st: SegmentedButtonsState, id: str) {
+    st.dirty = true
+    if st.is_checked(id) { return }
+    if !st.multi_select {
+        st.checked_ids.clear()
+    }
+    st.checked_ids.push(id.clone())
+}
+
+/// Unchecks `id`, honoring `selection_required` when it is the last checked item.
+pub fn SegmentedButtonsState.uncheck(mut st: SegmentedButtonsState, id: str) {
+    let found = st.checked_ids.len()
+    for i in 0u64..st.checked_ids.len() {
+        if st.checked_ids[i] == id { found = i }
+    }
+    if found == st.checked_ids.len() { return }
+    if st.selection_required && st.checked_ids.len() == 1u64 { return }
+    st.dirty = true
+    let _ = try st.checked_ids.remove(found)
+}
+
+/// Toggles `id` using `check` / `uncheck` rules.
+pub fn SegmentedButtonsState.toggle(mut st: SegmentedButtonsState, id: str) {
+    if st.is_checked(id) {
+        st.uncheck(id)
+    } else {
+        st.check(id)
+    }
+}
+
+/// Explicitly clears all checked ids, bypassing `selection_required` (matches `ButtonToggleGroupRef.clearChecked`).
+pub fn SegmentedButtonsState.clear_checked(mut st: SegmentedButtonsState) {
+    st.dirty = true
+    st.checked_ids.clear()
+}
+
+pub fn SegmentedButtonsState.get_checked_ids(st: SegmentedButtonsState) -> Vec<str> {
+    st.checked_ids.clone()
+}
+
+pub fn SegmentedButtonsState.get_checked_id(st: SegmentedButtonsState) -> Option<str> {
+    if st.multi_select || st.checked_ids.is_empty() {
+        .None
+    } else {
+        .Some(st.checked_ids[0].clone())
+    }
+}
+
+pub fn SegmentedButtonsState.is_single_selection(st: SegmentedButtonsState) -> bool { !st.multi_select }
+pub fn SegmentedButtonsState.is_selection_required(st: SegmentedButtonsState) -> bool { st.selection_required }
+pub fn SegmentedButtonsState.set_selection_required(mut st: SegmentedButtonsState, required: bool) { st.selection_required = required }
+pub fn SegmentedButtonsState.is_enabled(st: SegmentedButtonsState) -> bool { st.enabled }
+pub fn SegmentedButtonsState.set_enabled(mut st: SegmentedButtonsState, enabled: bool) { st.enabled = enabled }
+
+/// Seeds `checked_ids` from `props.selected_ids` when `!st.dirty`, preserving prior selection
+/// before applying `check` / `uncheck` / `toggle` / `select_index`.
+pub fn SegmentedButtonsState.seed_from_props(mut st: SegmentedButtonsState, selected_ids: Vec<str>) {
+    if st.dirty { return }
+    st.dirty = true
+    for i in 0u64..selected_ids.len() {
+        if !st.multi_select && !st.checked_ids.is_empty() { break }
+        let id = selected_ids[i]
+        if !st.is_checked(id) {
+            st.checked_ids.push(id.clone())
+        }
+    }
+}
+
+/// Applies a user press on segment `idx` (no-op if disabled or `toggle_checked_on_click` is false).
+/// When `!st.dirty`, callers that seed initial selection via `props.selected_ids` should call
+/// `seed_from_props(props.selected_ids)` first (or use `select_index_with_props`).
+pub fn SegmentedButtonsState.select_index(mut st: SegmentedButtonsState, items: Vec<SegmentItem>, idx: u64) {
+    if !st.enabled || idx >= items.len() { return }
+    if items[idx].disabled { return }
+    st.focused_id = items[idx].id.clone()
+    if items[idx].toggle_checked_on_click {
+        st.toggle(items[idx].id)
+    }
+}
+
+/// Seeds selection from `props.selected_ids` if `!st.dirty`, then applies `select_index`.
+pub fn SegmentedButtonsState.select_index_with_props(mut st: SegmentedButtonsState, props: SegmentedButtonsProps, idx: u64) {
+    st.seed_from_props(props.selected_ids)
+    st.select_index(props.items, idx)
+}
+
+fn seg_is_selected(props: SegmentedButtonsProps, st: SegmentedButtonsState, id: str) -> bool {
+    if st.dirty { return st.is_checked(id) }
+    for i in 0u64..props.selected_ids.len() {
+        if props.selected_ids[i] == id { return true }
+    }
+    false
+}
+
+/// Renders Material 3 `SegmentedButtons` with connected outer/inner corners, checked checkmark icon,
+/// overlapping 1dp dividers (or expressive spacing), focus ring, roving arrow keys, and ripple overlay.
+pub fn segmented_buttons<Msg>(
+    th: MaterialTheme,
+    props: SegmentedButtonsProps,
+    st: SegmentedButtonsState,
+    on_select_index: fn(u64) -> Msg,
+) -> zrowui_ui.View<Msg> {
+    let cs = th.colors
+    let group_enabled = !props.disabled && st.enabled
+    let vertical = props.orientation_vertical || st.orientation_vertical
+    let base_h = D_MTRL_MIN_TOUCH_TARGET_SIZE - 2.0f32 * D_M3_BTN_INSET
+    let clamped_density = if props.density < -3i32 { -3i32 } else if props.density > 0i32 { 0i32 } else { props.density }
+    let seg_h = std.f32.max(24.0f32, base_h + clamped_density.to_f32() * 4.0f32)
+    let stroke = D_M3_COMP_BUTTON_SMALL_OUTLINED_OUTLINE_WIDTH
+    let raw_spacing = props.spacing ?? st.spacing ?? (if props.expressive { D_M3_COMP_BUTTON_GROUP_CONNECTED_SMALL_BETWEEN_SPACE } else { 0.0f32 })
+    let margin_step = if raw_spacing > 0.0f32 { raw_spacing } else { raw_spacing - stroke }
+    let outer_r = props.corner_radius ?? st.outer_corner_size ?? (seg_h * 0.5f32)
+    let inactive = alpha(cs.on_surface, D_M3_COMP_OUTLINED_CARD_DISABLED_OUTLINE_OPACITY)
+    let n = props.items.len()
+    let kids: Vec<zrowui_ui.View<Msg>> = Vec.with_capacity(n)
+
+    for i in 0u64..n {
+        let is_first = i == 0u64
+        let is_last = i + 1u64 == n
+        let disabled = !group_enabled || props.items[i].disabled
+        let selected = seg_is_selected(props, st, props.items[i].id)
+        let ink = if disabled {
+            alpha(cs.on_surface, D_M3_SYS_STATE_DISABLED_STATE_LAYER_OPACITY)
+        } else if selected {
+            cs.on_secondary_container
+        } else {
+            cs.on_surface
+        }
+        let fill = if !selected {
+            zrowui_ui.transparent()
+        } else if disabled {
+            inactive
+        } else {
+            cs.secondary_container
+        }
+        let border_col = if disabled { inactive } else { cs.outline }
+
+        let inner_r = props.inner_corner_size ?? st.inner_corner_size ?? (if !props.expressive {
+            0.0f32
+        } else if selected {
+            seg_h * 0.5f32
+        } else {
+            D_M3_SYS_SHAPE_CORNER_VALUE_SMALL
+        })
+        let start_r = if is_first { outer_r } else { inner_r }
+        let end_r = if is_last { outer_r } else { inner_r }
+
+        let icon_to_show: Option<IconId> = if props.items[i].icon_only || !selected {
+            props.items[i].icon
+        } else if props.items[i].hide_checked_icon || !props.show_checked_icon {
+            props.items[i].icon
+        } else if props.items[i].checked_icon is .Some(ci) {
+            .Some(ci)
+        } else {
+            .Some(.Check)
+        }
+        let icon_sz = if props.items[i].icon_only { D_M3_BTN_ICON_ONLY_DEFAULT_SIZE } else { D_M3_COMP_BUTTON_SMALL_ICON_SIZE }
+        let pad_x = D_M3_COMP_BUTTON_SMALL_ICON_LABEL_SPACE
+        let seg_icon_w = if icon_to_show.is_some() {
+            icon_sz + (if props.items[i].icon_only { 0.0f32 } else { D_M3_COMP_BUTTON_SMALL_ICON_LABEL_SPACE })
+        } else {
+            0.0f32
+        }
+        let seg_label_w = if props.items[i].icon_only {
+            0.0f32
+        } else {
+            let face = th.type_style(.LabelLarge)
+            let sc = if th.font_scale > 0.0f32 { th.font_scale } else { 1.0f32 }
+            let fs = std.f32.max(1.0f32, std.f32.round(scaled_font_size(face.font_size, sc)))
+            std.f32.ceil(estimate_label_width(props.items[i].label, fs))
+        }
+        let min_seg_w = std.f32.max(seg_h, seg_label_w + seg_icon_w + 2.0f32 * pad_x + 2.0f32 * stroke)
+
+        let seg_st = zrowui_ui.Style.new()
+            .height(seg_h)
+            .align_items(.Center)
+            .justify_content(.Center)
+            .gap(D_M3_COMP_BUTTON_SMALL_ICON_LABEL_SPACE)
+            .background_color(fill)
+            .border(stroke, border_col)
+            .clip(true)
+            .z_index(if st.focused_id == props.items[i].id { 2i32 } else if selected { 1i32 } else { 0i32 })
+            .hit_slop(std.f32.max(0.0f32, (D_MTRL_MIN_TOUCH_TARGET_SIZE - seg_h) * 0.5f32))
+
+        if vertical {
+            seg_st = th.row_style(move seg_st)
+            seg_st = logical_radii_style(move seg_st, th.rtl, start_r, start_r, end_r, end_r)
+            seg_st = seg_st.padding_xy(pad_x, 0.0f32)
+            if !is_first {
+                seg_st = seg_st.margin_top(margin_step)
+            }
+        } else {
+            seg_st = th.row_style(move seg_st)
+            seg_st = logical_radii_style(move seg_st, th.rtl, start_r, end_r, end_r, start_r)
+            seg_st = seg_st.padding_xy(pad_x, 0.0f32)
+            if !props.scrollable {
+                seg_st = seg_st.flex_grow(1.0f32).flex_shrink(0.0f32).min_width(min_seg_w)
+            } else {
+                seg_st = seg_st.flex_shrink(0.0f32)
+            }
+            if !is_first {
+                seg_st = logical_margin_start(move seg_st, th.rtl, margin_step)
+            }
+        }
+        if !disabled {
+            seg_st = seg_st.cursor(.Pointer)
+        }
+
+        let (r_tl, r_tr, r_br, r_bl) = if vertical {
+            (start_r, start_r, end_r, end_r)
+        } else if th.rtl {
+            (end_r, start_r, start_r, end_r)
+        } else {
+            (start_r, end_r, end_r, start_r)
+        }
+        let seg_group = "m3-seg-${props.test_id}-${props.items[i].id}"
+        let seg_ripple: Option<RippleState> = if st.focused_id == props.items[i].id { .Some(st.ripple) } else { .None }
+
+        let seg_kids: Vec<zrowui_ui.View<Msg>> = []
+        if props.use_ripple {
+            seg_kids.push(ripple_overlay_corners<Msg>(seg_group, ink, r_tl, r_tr, r_br, r_bl, disabled, true, th.reduced_motion, seg_ripple, default_sparkle_color(th.dark)))
+        }
+        if icon_to_show is .Some(ic) {
+            seg_kids.push(material_icon<Msg>(ic, icon_sz, ink))
+        }
+        if !props.items[i].icon_only {
+            seg_kids.push(zrowui_ui.text<Msg>(
+                props.items[i].label.clone(),
+                resolve_material_text_style(th, MaterialTextProps.new(props.items[i].label.clone(), .LabelLarge).with_color(ink).with_no_wrap(true).with_ellipsis(true)).flex_shrink(1.0f32),
+            ).with_key("${seg_group}-label"))
+        }
+
+        let role = if props.multi_select { "button" } else { "radio" }
+        let v = zrowui_ui.box_view<Msg>(seg_st, move seg_kids)
+            .group(seg_group)
+            .with_test_id("${props.test_id}-${props.items[i].id}")
+            .with_key("${props.test_id}-${props.items[i].id}")
+            .with_role(role)
+            .with_ax_label(props.items[i].label)
+            .with_state(.Selected, selected)
+            .with_state(.Checked, selected)
+            .with_disabled(disabled)
+            .with_focusable(!disabled)
+            .with_cue(if disabled { "dead" } else if props.multi_select { if selected { "switch-off" } else { "switch-on" } } else if selected { "release" } else { "pick" })
+
+        if !disabled {
+            v = v.on_click(on_select_index(i))
+                .when(.FocusVisible, m3_focus_ring(th))
+            if props.expressive && props.inner_corner_size.is_none() {
+                let p_inner = D_M3_SYS_SHAPE_CORNER_VALUE_EXTRA_SMALL
+                let p_start = if is_first { outer_r } else { p_inner }
+                let p_end = if is_last { outer_r } else { p_inner }
+                let p_st = if vertical {
+                    logical_radii_style(zrowui_ui.Style.new(), th.rtl, p_start, p_start, p_end, p_end)
+                } else {
+                    logical_radii_style(zrowui_ui.Style.new(), th.rtl, p_start, p_end, p_end, p_start)
+                }
+                v = v.when(.Pressed, p_st)
+            }
+            if !th.reduced_motion {
+                v = v.with_transition(
+                    zrowui_engine.Transition.ease_out(D_M3_SYS_MOTION_DURATION_SHORT2.to_u16()).only(zrowui_engine.MOTION_LOOK),
+                )
+            }
+            if !props.items[i].tooltip.is_empty() {
+                v = v.tooltip(props.items[i].tooltip, zrowui_ui.AnchoredPlacement.above().align(.Center))
+            }
+        }
+        kids.push(move v)
+    }
+
+    let container_st = zrowui_ui.Style.new().align_items(.Stretch)
+    if vertical {
+        container_st = container_st.flex_col()
+    } else {
+        container_st = th.row_style(move container_st)
+    }
+    let axis = if vertical { zrowui_ui.RovingAxis.Vertical } else { zrowui_ui.RovingAxis.Horizontal }
+    let group_v = zrowui_ui.box_view<Msg>(container_st, move kids)
+        .with_test_id(props.test_id)
+        .with_key(props.test_id)
+        .with_role(if props.multi_select { "group" } else { "radioGroup" })
+        .with_ax_label(props.label)
+        .with_disabled(!group_enabled)
+        .roving(axis)
+
+    if props.scrollable && !vertical {
+        zrowui_ui.scroll_area_x<Msg>(
+            zrowui_ui.Style.new().max_width_pct(100.0f32).flex_shrink(1.0f32),
+            [move group_v],
+        ).with_test_id("${props.test_id}-viewport")
+            .with_key("${props.test_id}-viewport")
+    } else {
+        group_v
+    }
+}
