@@ -16,16 +16,20 @@
 
 ## Get started
 
-You need Blood 0.0.25 in `PATH`. In the `app` folder of a project made with `zrowui new`:
+You need Blood 0.0.26 in `PATH`. An app made with `zrowui new` names zrowui by the tag `latest`. This kit names `v0.3.0`, and Blood wants one name for one package, so say in `package.blood` of your app:
+
+```blood
+source: .Git { url: "https://github.com/StringNick/zrowui.git", tag: "v0.3.0", path: "pkg/zrowui_ui" }
+```
+
+Then, in the `app` folder:
 
 ```sh
-blood pkg add github:StringNick/zrowui-material@latest --name zrowui_material --path pkg/material --caps Clock,Env,Fs,Random,Scheduler,Stdio --allow-ffi
+blood pkg add github:StringNick/zrowui-material@v0.1.2 --name zrowui_material --path pkg/material --caps Clock,Env,Fs,Random,Scheduler,Stdio --allow-ffi
 blood pkg lock
 ```
 
-`latest` is the newest release, built with the newest zrowui. `package.lock` keeps your commit until you run `blood pkg update`.
-
-Blood wants one name for one package, so your app has to say `latest` for `zrowui_ui` too. If it names a version, take the pair that belongs together: `zrowui-material@v0.1.1` goes with `zrowui@v0.2.4`. An app made with `zrowui new` 0.2.4 names its version.
+The versions belong together: `zrowui-material@v0.1.2` goes with `zrowui@v0.3.0` and Blood 0.0.26, `zrowui-material@v0.1.1` with `zrowui@v0.2.4` and Blood 0.0.25.
 
 ## A whole app
 

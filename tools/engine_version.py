@@ -2,7 +2,7 @@
 """Pins every package of zrowui in the manifests to one released version.
 
   tools/engine_version.py latest    writes it, then run `blood pkg lock`. `main` and the tag `latest` stay like this
-  tools/engine_version.py v0.2.4    the same with a version, for the commit that gets the tag of a version
+  tools/engine_version.py v0.3.0    the same with a version, for the commit that gets the tag of a version
   tools/engine_version.py --check   fails when two manifests name different versions
 """
 import re
