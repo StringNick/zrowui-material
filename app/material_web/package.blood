@@ -31,8 +31,8 @@ Package {
             "zrowui_wasm_text",
             "zrowui_wasm_command",
         ]
-        common: Link {
-            ld_flags: ["--allow-undefined", "--export-memory"]
-        }
+        links: [
+            Link { ld_flags: ["--allow-undefined", "--export-memory"] }
+        ]
     }
 }

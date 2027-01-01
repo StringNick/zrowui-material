@@ -16,7 +16,7 @@
 
 ## Get started
 
-You need Blood 0.0.28 in `PATH`. In the `app` folder of a project made with `zrowui new`:
+You need Blood 0.0.29 in `PATH`. In the `app` folder of a project made with `zrowui new`:
 
 ```sh
 blood pkg add github:StringNick/zrowui-material@latest --name zrowui_material --path pkg/material --caps Clock,Env,Fs,Scheduler,Stdio --allow-ffi
@@ -29,6 +29,7 @@ Blood wants one name for one package, so your app has to say `latest` for `zrowu
 
 | zrowui-material | zrowui | Blood |
 |---|---|---|
+| `main` (`@latest`) | `v0.4.2` | 0.0.29 |
 | `v0.1.2` | `v0.3.0` | 0.0.26 |
 | `v0.1.1` | `v0.2.4` | 0.0.25 |
 
